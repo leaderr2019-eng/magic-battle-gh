@@ -14,6 +14,10 @@
 
   const bc = (typeof BroadcastChannel !== 'undefined') ? new BroadcastChannel('mb_clan_sync_v1') : null;
 
+  function randomKey() {
+    try { const a = new Uint8Array(12); crypto.getRandomValues(a); return Array.prototype.map.call(a, b => ('0' + b.toString(16)).slice(-2)).join(''); }
+    catch (e) { return (Date.now().toString(36) + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2)).slice(0, 24); }
+  }
   function uid(prefix) {
     return (prefix || 'tx') + '_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
   }
@@ -36,7 +40,7 @@
   }
 
   function sanitizeName(raw) {
-    let n = String(raw == null ? '' : raw).replace(/[\u0000-\u001f\u007f]/g, '').trim();
+    let n = String(raw == null ? '' : raw).replace(/[\u0000-\u001f\u007f<>&"'`]/g, '').trim();
     n = n.replace(/\s+/g, ' ').slice(0, AUTH.nameMax);
     return n;
   }
@@ -169,7 +173,8 @@
     if (!entry || !entry.id) return false;
     const id = String(entry.id);
     if (!isValidIdFormat(id)) return false;
-    if (isGuestId(id) || isBannedId(id)) return false;
+    if (isBannedId(id)) return false;
+    if (isGuestId(id) && !cfg.allowGuests) return false;
     if (entry.name && AUTH.bannedNameRe.test(sanitizeName(entry.name))) return false;
     return true;
   }
@@ -178,6 +183,7 @@
   function resolvePlayerProfile(save) {
     const v = validateAccount(save || {});
     if (save) {
+      if (!save.cloudKey) save.cloudKey = randomKey();
       save.playerId = v.id;
       save.authSource = v.source;
       save.authVerified = !!v.verified;
@@ -212,6 +218,12 @@
     if (typeof snap.bossLvl === 'number') c.bossLvl = snap.bossLvl;
     if (typeof snap.bossDefeatedThisWeek === 'boolean') c.bossDefeatedThisWeek = snap.bossDefeatedThisWeek;
     if (snap.recruit) c.recruit = snap.recruit;
+    if (snap.id) c.id = snap.id;
+    if (typeof snap.desc === 'string') c.desc = snap.desc;
+    if (snap.icon) c.icon = snap.icon;
+    if (snap.emblem && typeof snap.emblem === 'object') c.emblem = Object.assign({}, snap.emblem);
+    if (typeof snap.maxMembers === 'number') c.maxMembers = snap.maxMembers;
+    if (typeof snap.membersTotal === 'number') c.membersTotal = snap.membersTotal;
     if (Array.isArray(snap.applicants)) c.applicants = snap.applicants;
     if (typeof snap.actPts === 'number') c.actPts = Math.max(0, snap.actPts);
     if (Array.isArray(snap.actClaimed)) c.actClaimed = snap.actClaimed.slice();
@@ -229,6 +241,7 @@
         // Отсекаем гостевые/фейковые записи; себя оставляем всегда
         .filter(m => m.id === save.playerId || m.isMe || isAuthenticPlayerEntry(m));
       const meRow = c.members.find(m => m.id === save.playerId || m.isMe);
+      if (meRow) c.synced = true;       // сервер знает, что я участник этого клана
       if (meRow) {
         c.myContrib = meRow.contrib || 0;
         c.myBossDmg = meRow.bossDmg || 0;
@@ -285,6 +298,7 @@
 
   const subscribers = new Set();
   let pollTimer = null;
+  let lastPollAt = 0;
   let ws = null;
   let currentSaveRef = null;
   let currentPersistRef = null;
@@ -295,25 +309,172 @@
     });
   }
 
-  async function apiPost(path, body) {
-    if (!cfg.apiUrl) return null;
-    const base = cfg.apiUrl.replace(/\/+$/, '');
-    const res = await fetch(base + path, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body || {})
-    });
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-    return res.json();
+  /* ---------- Сетевой слой ----------
+     • ключ игрока (x-player-key) — подтверждает, что действие совершает владелец id;
+     • тайм-ауты и повторы: бесплатный Render «засыпает» и первый запрос может идти до минуты (502/503/таймаут);
+     • идемпотентность: повторяются только запросы, безопасные к повтору (бой/донат защищены txId на сервере). */
+  const NET = { awake: false, ready: false, lastOkAt: 0, lastError: null, onAuthProblem: null };
+  const apiBase = () => String(cfg.apiUrl || '').replace(/\/+$/, '');
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const playerKey = () => (currentSaveRef && currentSaveRef.cloudKey) || '';
+
+  async function netFetch(path, init, opts) {
+    init = init || {}; opts = opts || {};
+    const base = apiBase();
+    if (!base) throw new Error('api disabled');
+    const method = String(init.method || 'GET').toUpperCase();
+    const retries = opts.retries != null ? opts.retries : (method === 'GET' || method === 'PUT' ? 2 : 1);
+    let lastErr = null;
+    for (let attempt = 0; attempt <= retries; attempt++) {
+      const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timer = ctrl ? setTimeout(() => ctrl.abort(), opts.timeoutMs || (NET.awake ? 20000 : 55000)) : 0;
+      try {
+        const headers = Object.assign({}, init.headers || {});
+        const key = opts.key !== undefined ? opts.key : playerKey();
+        if (key) headers['x-player-key'] = key;
+        const res = await fetch(base + path, Object.assign({}, init, { headers: headers, signal: ctrl ? ctrl.signal : undefined }));
+        if (timer) clearTimeout(timer);
+        if ((res.status === 502 || res.status === 503 || res.status === 504) && attempt < retries) { await sleep(1500 * (attempt + 1)); continue; }
+        NET.awake = true; NET.lastOkAt = Date.now(); NET.lastError = null;
+        return res;
+      } catch (e) {
+        if (timer) clearTimeout(timer);
+        lastErr = e; NET.lastError = String((e && e.message) || e);
+        if (attempt < retries) await sleep(1200 * (attempt + 1));
+      }
+    }
+    throw lastErr || new Error('network');
+  }
+  async function api(method, path, body, opts) {
+    const init = { method: method };
+    if (body !== undefined && body !== null) { init.headers = { 'Content-Type': 'application/json' }; init.body = JSON.stringify(body); }
+    const res = await netFetch(path, init, opts);
+    let data = null;
+    try { data = await res.json(); } catch (e) { data = null; }
+    if (!res.ok) {
+      const err = new Error((data && data.error) || ('HTTP ' + res.status));
+      err.status = res.status; err.code = data && data.error; err.data = data;
+      if (res.status === 403 && (err.code === 'bad_key' || err.code === 'auth_required') && typeof NET.onAuthProblem === 'function') NET.onAuthProblem(err.code);
+      throw err;
+    }
+    return data;
+  }
+  async function apiPost(path, body) { if (!cfg.apiUrl) return null; return api('POST', path, body || {}); }
+  async function apiGet(path) { if (!cfg.apiUrl) return null; return api('GET', path); }
+  /** «Разбудить» сервер заранее (Render засыпает через 15 мин простоя): к моменту открытия рейтинга/клана он уже отвечает. */
+  function wake() {
+    if (!apiBase()) return Promise.resolve(false);
+    return netFetch('/health', { method: 'GET' }, { timeoutMs: 60000, retries: 3, key: '' })
+      .then(r => r.json()).then(j => { NET.awake = true; NET.ready = !!(j && j.ready); return NET.ready; }).catch(() => false);
   }
 
-  async function apiGet(path) {
-    if (!cfg.apiUrl) return null;
-    const base = cfg.apiUrl.replace(/\/+$/, '');
-    const res = await fetch(base + path, { method: 'GET' });
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-    return res.json();
+  /* ---------- Облачное сохранение прогресса ----------
+     Ключ — playerId + секретный cloudKey (хранится только у игрока; на сервере — его хеш). Код восстановления = id + ключ:
+     по нему прогресс (и рейтинг, и клан) возвращается на любом устройстве, даже если localStorage очищен. */
+  const CLOUD = { state: 'off', lastOkAt: 0, lastError: null, rev: 0, score: 0, started: false, dirty: false, timer: 0, lastPushAt: 0, pushing: false, getSave: null, hooks: null };
+
+  /** Монотонный «счёт прогресса»: не падает при трате ресурсов. Сервер не даёт менее продвинутому сохранению затереть более продвинутое. */
+  function progressScore(save) {
+    let n = 0;
+    try {
+      Object.keys(save.progress || {}).forEach(k => { n += Math.max(0, Math.min(10, +save.progress[k] || 0)); });
+      Object.keys(save.bosses || {}).forEach(k => { if (save.bosses[k]) n += 10; });
+      const un = save.unlocked || [];
+      n += un.length * 5;
+      un.forEach(k => { const h = save.heroes && save.heroes[k]; if (h) n += Math.max(1, +h.lvl || 1); });
+      n += 3 * ((save.col && save.col.best) || 0);
+      n += 2 * Object.keys(save.skins || {}).filter(k => save.skins[k]).length;
+    } catch (e) { /* */ }
+    return Math.round(n);
   }
+  function cloudBlob(save) {
+    const o = JSON.parse(JSON.stringify(save));
+    delete o.cloudKey; delete o._appliedClanTx;          // секрет и служебное в облако не уходят
+    return o;
+  }
+  const b64url = str => btoa(unescape(encodeURIComponent(str))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const unb64url = str => { str = str.replace(/-/g, '+').replace(/_/g, '/'); while (str.length % 4) str += '='; return decodeURIComponent(escape(atob(str))); };
+  function recoveryCode(save) { return save && save.playerId && save.cloudKey ? 'HOA1-' + b64url(save.playerId + '|' + save.cloudKey) : ''; }
+  function parseRecoveryCode(code) {
+    try {
+      const c = String(code || '').trim().replace(/\s+/g, '');
+      if (!/^HOA1-/.test(c)) return null;
+      const p = unb64url(c.slice(5)).split('|');
+      if (p.length !== 2 || !isValidIdFormat(p[0]) || p[1].length < 16) return null;
+      return { id: p[0], key: p[1] };
+    } catch (e) { return null; }
+  }
+  async function cloudGet(id, key) {
+    try {
+      const d = await api('GET', '/saves/' + encodeURIComponent(id), undefined, { key: key, retries: 2 });
+      return { found: true, rev: d.rev, score: d.score, data: d.data, updatedAt: d.updatedAt };
+    } catch (e) { if (e.status === 404) return { found: false }; throw e; }
+  }
+  function cloudPut(save, force) {
+    return api('PUT', '/saves/' + encodeURIComponent(save.playerId), { data: cloudBlob(save), score: progressScore(save), force: !!force }, { timeoutMs: 40000 });
+  }
+  async function cloudPush(force) {
+    const save = CLOUD.getSave && CLOUD.getSave();
+    if (!save || !save.playerId || !save.cloudKey || CLOUD.pushing || !isRemoteEnabled()) return false;
+    CLOUD.pushing = true; CLOUD.state = 'syncing';
+    try {
+      const r = await cloudPut(save, force);
+      CLOUD.rev = r.rev; CLOUD.score = r.score; CLOUD.lastOkAt = Date.now(); CLOUD.lastPushAt = Date.now(); CLOUD.state = 'ok'; CLOUD.lastError = null; CLOUD.dirty = false;
+      return true;
+    } catch (e) {
+      if (e.status === 409) {       // на сервере прогресс продвинутее (играли с другого устройства) — предлагаем восстановить
+        CLOUD.state = 'conflict';
+        try { const remote = await cloudGet(save.playerId, save.cloudKey); if (remote.found && CLOUD.hooks && CLOUD.hooks.onRestore) CLOUD.hooks.onRestore(remote, { reason: 'conflict' }); } catch (e2) { /* */ }
+      } else { CLOUD.state = 'error'; CLOUD.lastError = e.message; setTimeout(() => cloudTouch(), 30000); }
+      return false;
+    } finally { CLOUD.pushing = false; }
+  }
+  /** Вызывается из persist(): откладываем отправку (не чаще раза в ~20 с). */
+  function cloudTouch() {
+    if (!CLOUD.started) return;
+    CLOUD.dirty = true;
+    if (CLOUD.timer) return;
+    const wait = Math.max(6000, 20000 - (Date.now() - CLOUD.lastPushAt));
+    CLOUD.timer = setTimeout(() => { CLOUD.timer = 0; cloudPush(false); }, wait);
+  }
+  /** Старт: сверяем локальное и облачное сохранение. Облако продвинутее → hooks.onRestore; иначе отправляем своё. */
+  async function cloudStart(getSave, hooks) {
+    if (!isRemoteEnabled()) return;
+    CLOUD.getSave = getSave; CLOUD.hooks = hooks || {};
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const save = getSave();
+      if (!save || !save.playerId || !save.cloudKey) { await sleep(1500); continue; }
+      try {
+        CLOUD.state = 'syncing';
+        const remote = await cloudGet(save.playerId, save.cloudKey);
+        CLOUD.started = true;
+        if (remote.found && remote.score > progressScore(save)) {
+          CLOUD.state = 'ok'; CLOUD.score = remote.score; CLOUD.rev = remote.rev;
+          if (CLOUD.hooks.onRestore) CLOUD.hooks.onRestore(remote, { reason: 'startup' });
+          return;
+        }
+        await cloudPush(false);
+        return;
+      } catch (e) {
+        CLOUD.state = 'error'; CLOUD.lastError = e.message;
+        if (e.status === 403) { CLOUD.started = false; return; }      // id привязан к другому ключу — нужен код восстановления
+        await sleep(Math.min(30000, 4000 * (attempt + 1)));
+      }
+    }
+    CLOUD.started = true;          // сеть недоступна: работаем локально, облако догонит позже
+  }
+  const cloudApi = {
+    start: cloudStart, touch: cloudTouch, pushNow: force => cloudPush(force), progressScore: progressScore,
+    recoveryCode: recoveryCode, parseRecoveryCode: parseRecoveryCode,
+    /** Для «Восстановить по коду»: возвращает { id, key, remote } или бросает ошибку. */
+    async fetchByCode(code) {
+      const c = parseRecoveryCode(code);
+      if (!c) { const e = new Error('bad_code'); e.code = 'bad_code'; throw e; }
+      const remote = await cloudGet(c.id, c.key);
+      return { id: c.id, key: c.key, remote: remote };
+    },
+    status() { return { state: CLOUD.state, lastOkAt: CLOUD.lastOkAt, lastError: CLOUD.lastError, rev: CLOUD.rev, score: CLOUD.score, dirty: CLOUD.dirty }; }
+  };
 
   function connectRealtime(clanId) {
     if (!isRemoteEnabled()) return;
@@ -330,6 +491,12 @@
               const msg = JSON.parse(evt.data);
               if (msg && msg.type === 'ping') {
                 ws.send(JSON.stringify({ type: 'pong', ts: Date.now() }));
+                return;
+              }
+              if (msg && msg.type === 'clan_disbanded' && currentSaveRef && currentSaveRef.clan && currentSaveRef.clan.id === msg.clanId) {
+                currentSaveRef.clan = null;
+                if (typeof currentPersistRef === 'function') currentPersistRef();
+                notifySubscribers({ source: 'ws', event: { kind: 'disbanded' }, clan: null });
                 return;
               }
               if (msg && msg.type === 'clan_state' && msg.clan && currentSaveRef) {
@@ -352,6 +519,9 @@
     if (cfg.apiUrl && cfg.pollMs > 0) {
       pollTimer = setInterval(() => {
         if (!currentSaveRef || !currentSaveRef.clan) return;
+        // пока открыт WebSocket, обновления приходят сами — опрашиваем редко (подстраховка)
+        if (ws && ws.readyState === 1 && Date.now() - lastPollAt < 20000) return;
+        lastPollAt = Date.now();
         MB.net.refreshClanState(currentSaveRef, currentPersistRef).catch(() => {});
       }, cfg.pollMs);
     }
@@ -415,6 +585,13 @@
       return !!(s && validateAccount(s, { requirePlatform: true }).ok);
     },
     isAuthenticEntry: isAuthenticPlayerEntry,
+    /** Сетевой слой: api(method, path, body) → JSON (бросает ошибку со status/code), fetch(path, init) → Response */
+    api: api,
+    fetch: netFetch,
+    wake: wake,
+    state: NET,
+    cloud: cloudApi,
+    applySnapshot: applyServerClanSnapshot,
     sanitizeName: sanitizeName,
     subscribe(fn) {
       subscribers.add(fn);

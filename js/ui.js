@@ -338,51 +338,147 @@
   const now = () => new Date();
 
   /* ---------- Сохранение ---------- */
+  function normalizeLoaded(s) {
+    if (!s || s.v !== 1) return null;
+    const d = MB.newSave(); for (const k in d) if (s[k] === undefined) s[k] = d[k];
+    MB.HERO_ORDER.forEach(k => { if (!s.heroes[k]) s.heroes[k] = d.heroes[k]; const h = s.heroes[k]; if (!h.tr) { h.tr = MB.newTree(); delete h.pts; } if (h.xp == null) h.xp = 0; });
+    s.bag.forEach(i => { if (i.rank == null) i.rank = 0; i.up = Math.min(i.up || 0, MB.RARITY[i.r].maxUp); i.rank = Math.min(i.rank, MB.rankCap(i)); });
+    if (MB.ensureClan) MB.ensureClan(s);
+    return s;
+  }
   function loadSave() {
     try {
-      const s = JSON.parse(localStorage.getItem(SAVE_KEY));
-      if (s && s.v === 1) { const d = MB.newSave(); for (const k in d) if (s[k] === undefined) s[k] = d[k];
-        MB.HERO_ORDER.forEach(k => { if (!s.heroes[k]) s.heroes[k] = d.heroes[k]; const h = s.heroes[k]; if (!h.tr) { h.tr = MB.newTree(); delete h.pts; } if (h.xp == null) h.xp = 0; });
-        s.bag.forEach(i => { if (i.rank == null) i.rank = 0; i.up = Math.min(i.up || 0, MB.RARITY[i.r].maxUp); i.rank = Math.min(i.rank, MB.rankCap(i)); });
-        if (MB.ensureClan) MB.ensureClan(s); return s; }
+      const n = normalizeLoaded(JSON.parse(localStorage.getItem(SAVE_KEY)));
+      if (n) return n;
     } catch (e) { /* нет сохранения */ }
     return MB.newSave();
   }
-  function cloudSaveGet() {
-    try {
-      const sdk = window.PikabuSDK;
-      if (sdk && sdk.storage && typeof sdk.storage.get === 'function') {
-        return sdk.storage.get('save');
-      }
-    } catch (e) { /* SDK недоступен */ }
+  // Хранилище SDK площадки (если есть). Работает и с синхронным, и с Promise-API (раньше результат get() читался синхронно,
+  // а у SDK это почти всегда Promise — облако молча не срабатывало).
+  function sdkStorage() {
+    try { const sdk = window.PikabuSDK; if (sdk && sdk.storage && typeof sdk.storage.get === 'function' && typeof sdk.storage.set === 'function') return sdk.storage; } catch (e) { /* */ }
     return null;
   }
-  function cloudSaveSet(data) {
+  function cloudSaveGet() {
     try {
-      const sdk = window.PikabuSDK;
-      if (sdk && sdk.storage && typeof sdk.storage.set === 'function') {
-        sdk.storage.set('save', data);
-      }
-    } catch (e) { /* SDK недоступен */ }
+      const st = sdkStorage();
+      if (!st) return Promise.resolve(null);
+      return Promise.resolve(st.get('save')).then(v => { if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = null; } } return v || null; }).catch(() => null);
+    } catch (e) { return Promise.resolve(null); }
+  }
+  function cloudSaveSet(data) {
+    try { const st = sdkStorage(); if (st) Promise.resolve(st.set('save', data)).catch(() => {}); } catch (e) { /* SDK недоступен */ }
   }
   let persistTimer = 0;
   function persist() {
     if (persistTimer) return;
     persistTimer = setTimeout(() => {
       persistTimer = 0;
-      try { 
-        localStorage.setItem(SAVE_KEY, JSON.stringify(save)); 
-        console.log('Saved to localStorage, ts:', save._ts, 'level:', MB.accountLevel(save));
-      } catch (e) { console.log('localStorage error:', e); }
       save._ts = Date.now();
+      try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) { /* хранилище недоступно */ }
       cloudSaveSet(save);
-      console.log('Sent to cloud, ts:', save._ts);
+      if (MB.net && MB.net.cloud) MB.net.cloud.touch();     // облачная копия на нашем сервере (с задержкой и защитой от затирания)
     }, 120);
   }
+  // досохранение при закрытии вкладки (в т.ч. то, что ещё ждёт в таймере persist)
   window.addEventListener('beforeunload', () => {
-    try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) {}
+    try { save._ts = Date.now(); localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) { /* */ }
     cloudSaveSet(save);
   });
+
+  /* ---------- Сетевые помощники ---------- */
+  const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const enc = encodeURIComponent;
+  const netOn = () => !!(MB.net && MB.net.isRemote && MB.net.isRemote() && MB.net.config && MB.net.config.apiUrl);
+  function errText(e) {
+    const c = (e && (e.code || e.message)) || '';
+    const m = {
+      forbidden: T('Недостаточно прав', 'Not enough rights'), not_member: T('Вы не состоите в этом клане', 'You are not in this clan'),
+      closed: T('Клан закрыт для вступления', 'The clan is closed'), clan_full: T('В клане нет свободных мест', 'The clan is full'),
+      name_taken: T('Клан с таким названием уже существует', 'A clan with this name already exists'), bad_name: T('Недопустимое название клана', 'Invalid clan name'),
+      clan_not_found: T('Клан больше не существует', 'The clan no longer exists'), boss_defeated: T('Босс уже повержен на этой неделе', 'The boss is already defeated this week'),
+      bad_key: T('Это устройство не привязано к аккаунту: введите код восстановления в Настройках', 'This device is not linked to the account: enter the recovery code in Settings'),
+      auth_required: T('Это устройство не привязано к аккаунту: введите код восстановления в Настройках', 'This device is not linked to the account: enter the recovery code in Settings'),
+      too_many_requests: T('Слишком часто, подождите немного', 'Too many requests, please wait')
+    };
+    return m[c] || T('Сервер недоступен, попробуйте позже', 'Server unavailable, try again later');
+  }
+  /** Заменяет текущее сохранение полученным из облака (локальное — в резервную копию). */
+  function applyRemoteSave(remote, source, opts) {
+    opts = opts || {};
+    let n = null;
+    try { n = normalizeLoaded(JSON.parse(JSON.stringify(remote))); } catch (e) { n = null; }
+    if (!n) return false;
+    try { localStorage.setItem(SAVE_KEY + '_backup', JSON.stringify(save)); } catch (e) { /* */ }
+    const keep = { playerId: save.playerId, cloudKey: save.cloudKey, authSource: save.authSource, authVerified: save.authVerified };
+    if (opts.identity) { n.playerId = opts.identity.id; n.cloudKey = opts.identity.key; n.authSource = 'guest'; n.authVerified = false; }
+    else { Object.assign(n, keep); }
+    save = n; syncSkins(); save._ts = Date.now();
+    try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) { /* */ }
+    if (MB.net && MB.net.attachContext) MB.net.attachContext(save, persist);
+    return true;
+  }
+  function handleCloudRestore(remote) {
+    const go = () => {
+      if (BV) { setTimeout(go, 5000); return; }          // бой не прерываем
+      if (applyRemoteSave(remote.data, 'cloud')) {
+        persist(); closeModal(); showHub(); pushRating(true);
+        toast(T('Прогресс восстановлен из облака', 'Progress restored from the cloud'));
+      }
+    };
+    go();
+  }
+  let authToastShown = false;
+  /** Запуск сетевой части: «будим» сервер, сверяем облачное сохранение, лечим регистрацию клана. */
+  function bootNetwork() {
+    if (!netOn()) return;
+    MB.net.state.onAuthProblem = code => { if (authToastShown) return; authToastShown = true; toast(errText({ code: code })); };
+    MB.net.wake().then(() => { pushRating(true); healClan(); });
+    MB.net.cloud.start(() => save, { onRestore: handleCloudRestore });
+    // «хвост» сохранения при закрытии/сворачивании вкладки
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && MB.net.cloud.status().dirty) MB.net.cloud.pushNow(false); });
+    setInterval(() => { if (save && save.clan && save.clan.id && !save.clan.synced) healClan(); }, 60000);
+  }
+  /** Сверка «мой клан» ↔ сервер. НИКОГДА не стирает клан из-за временной недоступности или потери данных сервером:
+   *  клан есть на сервере, но меня нет → пробуем вступить заново; клана нет (сервер потерял) и я лидер → создаём заново. */
+  async function healClan() {
+    const c = save && save.clan;
+    if (!c || !c.id || !netOn() || c.id === MB.net.config.sharedClanId) return 'none';
+    const prof = MB.net.getPlayerProfile(save);
+    const player = { id: prof.id, name: prof.name || save.name || 'Игрок', power: MB.accountPower(save) };
+    try {
+      const d = await MB.net.api('GET', '/clans/' + enc(c.id) + '?playerId=' + enc(prof.id));
+      if (d.clan.members.some(m => m.id === prof.id)) { c.synced = true; return 'ok'; }
+      try { await MB.net.api('POST', '/clans/' + enc(c.id) + '/join', { player: player }); c.synced = true; persist(); return 'rejoined'; }
+      catch (e) {
+        if (e.code === 'closed' || e.code === 'apply_required' || e.code === 'clan_full') { save.clan = null; persist(); return 'removed'; }
+        return 'error';
+      }
+    } catch (e) {
+      if (e.status === 404) {
+        if (c.own || c.myRole === 'leader') {
+          try {
+            await MB.net.api('POST', '/clans/' + enc(c.id) + '/create', { name: c.name, emblem: c.emblem, desc: c.desc, icon: c.icon, recruit: c.recruit || 'free', player: player });
+            c.synced = true; persist(); return 'recreated';
+          } catch (e2) { return 'error'; }
+        }
+        return 'missing';
+      }
+      return 'error';
+    }
+  }
+  /** Действие над кланом «сначала сервер»: роли, исключение, передача лидерства — иначе следующий снимок отменит локальную правку. */
+  function clanServerAction(path, body, okMsg, after) {
+    const c = save.clan;
+    return MB.net.api('POST', '/clans/' + enc(c.id) + path, Object.assign({ playerId: save.playerId, actorId: save.playerId }, body || {})).then(r => {
+      if (r && r.clan) MB.net.applySnapshot(save, r.clan, persist);
+      persist();
+      if (after) after(r); else showClanHall();
+      if (okMsg) toast(okMsg);
+      return r;
+    }).catch(e => { toast(errText(e)); throw e; });
+  }
+
   // активные облики героев -> префиксы спрайтов в ART (облик применяется только если он куплен)
   function syncSkins() { ART.heroArt = {}; if (save.skinUse) for (const k in save.skinUse) if (save.skins && save.skins[k] && save.skinUse[k]) ART.heroArt[k] = save.skinUse[k]; }
 
@@ -1412,6 +1508,20 @@
       '<div class="paper" style="margin-top:10px"><b>' + t('my_heroes') + '</b> <span class="note">' + t('my_heroes_hint') + '</span><div class="teampick" style="flex-wrap:wrap">' + heroes + '</div></div></div>');
   }
 
+  /** Строка «Облачное сохранение» в настройках: статус + код восстановления (перенос прогресса, защита от потери). */
+  function cloudSettingsRow() {
+    if (!netOn() || !MB.net.cloud) return '';
+    const st = MB.net.cloud.status();
+    const label = { ok: T('сохранено', 'saved'), syncing: T('синхронизация…', 'syncing…'), error: T('нет связи, повторим', 'offline, will retry'),
+      conflict: T('на сервере прогресс выше', 'server has more progress'), off: T('выключено', 'off') }[st.state] || T('ожидание', 'waiting');
+    return '<div class="settings-row" style="flex-direction:column;align-items:stretch;gap:8px">' +
+      '<div class="settings-label">☁ ' + T('Облачное сохранение', 'Cloud save') + ': <b>' + label + '</b></div>' +
+      '<div style="display:flex;flex-wrap:wrap;gap:6px">' +
+        '<button type="button" class="btn small gold" data-act="cloudsync">' + T('Сохранить сейчас', 'Save now') + '</button>' +
+        '<button type="button" class="btn small" data-act="cloudcode">' + T('Код восстановления', 'Recovery code') + '</button>' +
+        '<button type="button" class="btn small" data-act="cloudrestore">' + T('Восстановить по коду', 'Restore by code') + '</button>' +
+      '</div></div>';
+  }
   function showSettings() {
     const mVol = Math.round((save.musicVol != null ? save.musicVol : 0.3) * 100);
     const sVol = Math.round((save.sfxVol != null ? save.sfxVol : 0.2) * 100);
@@ -1442,6 +1552,7 @@
               '<button type="button" class="btn small ' + (lang === 'en' ? 'gold' : '') + '" data-act="setlang" data-l="en">' + t('lang_en') + '</button>' +
             '</div>' +
           '</div>' +
+          cloudSettingsRow() +
         '</div>' +
         '<div class="foot"><button class="btn green" data-act="close">' + t('done') + '</button></div>' +
       '</div>'
@@ -1975,7 +2086,7 @@
       }
       persist();
       if (MB.net.isRemote && MB.net.isRemote() && MB.net.config && MB.net.config.apiUrl) {
-        fetch(MB.net.config.apiUrl.replace(/\/+$/, '') + '/clans/' + encodeURIComponent(clan.id || MB.net.config.sharedClanId) + '/battle', {
+        MB.net.fetch('/clans/' + encodeURIComponent(clan.id || MB.net.config.sharedClanId) + '/battle', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ txId: txId, player: player, dealt: dealt, fled: !!fled, defeated: defeated })
@@ -2725,7 +2836,7 @@
           : recMode === 'apply'
             ? '<button class="btn small ' + (sent ? 'gold' : 'blue') + '" data-act="clanjoin" data-i="' + i + '">' + (sent ? 'Заявка подана' : 'Подать заявку') + '</button>'
             : '<button class="btn small green" data-act="clanjoin" data-i="' + i + '">Вступить</button>';
-        return '<div class="shopcard">' + ART.clanEmblem(em, 68) + '<b>' + c.name + '</b><span>Уровень ' + c.lvl + ' · мест: ' + curCnt + '/' + cap + '</span><span>Приём: ' + recLbl + ' · Искры +' + c.lvl + '%</span>' +
+        return '<div class="shopcard">' + ART.clanEmblem(em, 68) + '<b>' + esc(c.name) + '</b><span>Уровень ' + c.lvl + ' · мест: ' + curCnt + '/' + cap + '</span><span>Приём: ' + recLbl + ' · Искры +' + c.lvl + '%</span>' +
           btnHtml + '</div>';
       }).join('');
       const realCards = (serverClans || []).map(c => {
@@ -2744,8 +2855,8 @@
         } else {
           btnLbl = 'Вступить'; btnCls = 'green'; btnDis = '';
         }
-        return '<div class="shopcard clan-card" data-name="' + (c.name || '') + '">' + emblem + '<b>' + (c.name || 'Клан') + '</b><span>Уровень ' + (c.lvl || 1) + ' · ' + (c.members || 0) + ' уч.</span><span>Сила: ' + (c.power || 0) + '</span>' +
-          '<button class="btn small ' + btnCls + '" data-act="clanjoinreal" data-id="' + c.id + '" data-name="' + (c.name || '') + '" ' + btnDis + '>' + btnLbl + '</button></div>';
+        return '<div class="shopcard clan-card" data-name="' + esc(c.name || '') + '">' + emblem + '<b>' + esc(c.name || 'Клан') + '</b><span>Уровень ' + (c.lvl || 1) + ' · ' + (c.members || 0) + '/' + (c.maxMembers || 10) + ' уч.</span><span>Сила: ' + (c.power || 0) + '</span>' +
+          '<button class="btn small ' + btnCls + '" data-act="clanjoinreal" data-id="' + c.id + '" data-name="' + esc(c.name || '') + '" ' + btnDis + '>' + btnLbl + '</button></div>';
       }).join('');
       const allCards = realCards + npcCards;
       const emptyNote = allCards
@@ -2763,45 +2874,39 @@
     };
     if (api) {
       const myId = save.playerId || (MB.net && MB.net.getPlayerProfile && MB.net.getPlayerProfile(save).id);
-      fetch(api + '/clans/top').then(r => r.json()).then(data => {
+      MB.net.api('GET', '/clans/top').then(data => {
         const list = data && data.list ? data.list : [];
-        if (myId) {
-          console.log('Checking membership for:', myId);
-          fetch(api + '/clans/mymembership?id=' + encodeURIComponent(myId)).then(r => r.json()).then(mem => {
-            console.log('Membership response:', mem);
-            if (mem && mem.clanId && !save.clan) {
-              const found = list.find(c => c.id === mem.clanId);
-              const clanName = (found && found.name) || mem.clanName || 'Клан';
-              const clanLvl = (found && found.lvl) || 1;
-              const clanEmblem = (found && found.emblem) || 'axes_red';
-              const clanRecruit = (found && found.recruit) || 'free';
-              save.clan = MB.mkClan(save, clanName, false, clanLvl, null, '', clanEmblem, clanRecruit);
-              save.clan.id = mem.clanId;
-              save.clanApps = {};
-              persist();
-              showClanHall();
-              toast('Вы в клане «' + clanName + '»');
+        // ваша логика «Заявка отправлена»: статус заявок сверяется с сервером; при сбое сети заявка не сбрасывается
+        const finish = () => {
+          if (myId && save.clanApps && Object.keys(save.clanApps).length) {
+            Promise.all(Object.keys(save.clanApps).map(clanId =>
+              MB.net.api('GET', '/clans/' + enc(clanId) + '/appstatus?id=' + enc(myId)).then(d => ({ clanId: clanId, pending: !!(d && d.pending) })).catch(() => ({ clanId: clanId, pending: true }))
+            )).then(results => { results.forEach(r => { if (!r.pending) delete save.clanApps[r.clanId]; }); persist(); renderCards(list); });
+          } else renderCards(list);
+        };
+        if (!myId) { finish(); return; }
+        MB.net.api('GET', '/clans/mymembership?id=' + enc(myId)).then(mem => {
+          if (mem && mem.clanId && (!save.clan || save.clan.id !== mem.clanId)) {
+            // я в клане на сервере, а локально клана нет (другое устройство / восстановление прогресса) — подтягиваем
+            const found = list.find(c => c.id === mem.clanId);
+            if (found) {
+              save.clan = MB.mkClan(save, found.name, mem.role === 'leader', found.lvl || 1, found.emblem || null, found.desc || '', found.icon || 'axes_red', found.recruit || 'free');
+              save.clan.id = found.id; save.clan.myRole = mem.role || 'member'; save.clan.own = mem.role === 'leader'; save.clan.synced = true; save.clanApps = {};
+              persist(); showClanHall(); toast('Вы в клане «' + found.name + '»');
               return;
             }
-            if (save.clanApps && Object.keys(save.clanApps).length) {
-              const checks = Object.keys(save.clanApps).map(clanId =>
-                fetch(api + '/clans/' + encodeURIComponent(clanId) + '/appstatus?id=' + encodeURIComponent(myId))
-                  .then(r => r.json())
-                  .then(d => ({ clanId, pending: d && d.pending }))
-                  .catch(() => ({ clanId, pending: false }))
-              );
-              Promise.all(checks).then(results => {
-                results.forEach(r => { if (!r.pending) delete save.clanApps[r.clanId]; });
-                persist();
-                renderCards(list);
-              });
-            } else {
-              renderCards(list);
-            }
-          }).catch(() => renderCards(list));
-        } else {
-          renderCards(list);
-        }
+          } else if ((!mem || !mem.clanId) && save.clan && save.clan.id) {
+            // сервер не знает про мой клан. НЕ стираем его (раньше стирали: любая потеря данных на сервере стоила игроку клана) —
+            // пробуем восстановить регистрацию; убираем клан только если сервер явно отказал во вступлении
+            healClan().then(r => {
+              if (r === 'ok' || r === 'rejoined' || r === 'recreated') { showClanHall(); return; }
+              if (r === 'removed') toast('Вы больше не в клане');
+              finish();
+            });
+            return;
+          }
+          finish();
+        }).catch(() => renderCards(list));
       }).catch(() => renderCards([]));
     } else {
       renderCards([]);
@@ -2847,18 +2952,25 @@
     const api = (cfg.apiUrl || '').replace(/\/$/, '');
     const myId = save.playerId || (MB.net && MB.net.getPlayerProfile && MB.net.getPlayerProfile(save).id);
     if (api && myId && clan.id) {
-      fetch(api + '/clans/' + encodeURIComponent(clan.id)).then(r => r.json()).then(data => {
+      MB.net.api('GET', '/clans/' + enc(clan.id) + '?playerId=' + enc(myId)).then(data => {
         if (!data || !data.clan) return;
         const sc = data.clan;
         const members = sc.members || [];
         const me = members.find(m => m.id === myId);
         if (!me) {
-          save.clan = null;
-          persist();
-          showClans();
-          toast('Вы больше не в этом клане');
+          // сервер не числит меня участником: пробуем вступить заново; клан стираем, только если сервер ЯВНО отказал
+          healClan().then(r => {
+            if (r === 'removed') { showClans(); toast('Вы больше не в этом клане'); }
+            else if (r === 'rejoined' || r === 'recreated') showClanHall(clanTab);
+          });
           return;
         }
+        clan.synced = true;
+        // актуальный состав/заявки сразу, не дожидаясь опроса (перерисовываем, только если что-то изменилось — иначе цикл)
+        const sig = o => JSON.stringify([(o.members || []).map(m => [m.id, m.role, m.name]), (o.applicants || []).length]);
+        const before = sig(clan);
+        MB.net.applySnapshot(save, sc, persist);
+        if (sig(save.clan) !== before) { showClanHall(clanTab); return; }
         if (me.role && me.role !== clan.myRole) {
           clan.myRole = me.role;
           clan.own = me.role === 'leader';
@@ -2876,7 +2988,7 @@
           persist();
           showClanHall(clanTab);
         }
-      }).catch(() => {});
+      }).catch(e => { if (e && e.status === 404) healClan().then(r => { if (r === 'recreated') showClanHall(clanTab); }); });
     }
     if (MB.net && typeof MB.net.attachContext === 'function') {
       MB.net.attachContext(save, persist);
@@ -3087,7 +3199,7 @@
               '<b style="display:block;margin-bottom:4px">Заявки в клан (' + clan.applicants.length + ')</b>' +
               clan.applicants.map(ap =>
                 '<div class="clan-app-row">' +
-                  '<span class="clan-app-meta"><b>' + ap.name + '</b> <small>(ур. ' + (ap.level || 1) + ', <span class="app-pwr">' + ic('power') + '</span>' + ap.power + ')</small></span>' +
+                  '<span class="clan-app-meta"><b>' + esc(ap.name) + '</b> <small>(ур. ' + (ap.level || 1) + ', <span class="app-pwr">' + ic('power') + '</span>' + ap.power + ')</small></span>' +
                   '<div style="display:flex;gap:4px">' +
                     '<button type="button" class="btn small green" data-act="clanappok" data-id="' + ap.id + '">Принять</button>' +
                     '<button type="button" class="btn small red" data-act="clanappno" data-id="' + ap.id + '">Отклонить</button>' +
@@ -3106,7 +3218,7 @@
           const canRole = isLeader && !m.me && m.role !== 'leader';
           return '<div class="mrow' + (m.me ? ' me' : '') + '" data-act="viewprofile" data-id="' + m.id + '" style="cursor:pointer">' +
             pt(m.avatar || 'viking', '', '', 32) +
-            '<div class="m-info"><b>' + (idx + 1) + '. ' + m.name + '</b><span class="m-role role-' + (m.role || 'member') + '">' + rName + '</span></div>' +
+            '<div class="m-info"><b>' + (idx + 1) + '. ' + esc(m.name) + '</b><span class="m-role role-' + (m.role || 'member') + '">' + rName + '</span></div>' +
             '<div class="m-right">' +
               '<span>' + (memberSort === 'contrib' ? '★ ' + (m.contrib || 0) : ic('power') + m.power) + '</span>' +
               (canRole
@@ -3177,7 +3289,7 @@
   /* ---------- Рейтинг ---------- */
   let rateTab = 'power';
   let rateRefreshTimer = 0;
-  function pushRating() {
+  function pushRating(force) {
     const cfg = window.MB_NET_CONFIG || {};
     const api = (cfg.apiUrl || '').replace(/\/$/, '');
     if (!api || !save || !save.playerId) return;
@@ -3187,24 +3299,21 @@
       const lvl = (save.heroes[k] && save.heroes[k].lvl) || 1;
       return [k, Math.max(1, Math.min(999, Math.floor(lvl)))];
     }));
-    const hash = JSON.stringify(heroLevels);
-    if (pushRating._lastHash === hash && pushRating._lastPower === MB.accountPower(save)) return;
-    pushRating._lastHash = hash;
-    pushRating._lastPower = MB.accountPower(save);
-    fetch(api + '/players/upsert', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        id: save.playerId,
-        name: save.name || profile.name || 'Игрок',
-        power: MB.accountPower(save),
-        level: MB.accountLevel(save),
-        avatar: save.avatar || 'viking',
-        unlocked: save.unlocked || ['viking'],
-        heroLevels: heroLevels,
-        verified: isPlatform
-      })
-    }).catch(() => {});
+    const power = MB.accountPower(save), level = MB.accountLevel(save);
+    const sig = JSON.stringify([save.name, save.avatar, power, level, heroLevels, (save.unlocked || []).length]);
+    const t = Date.now();
+    // отправляем при изменениях (имя, аватар, сила, уровни) и «пульсом» раз в 5 минут; запись отмечается отправленной ТОЛЬКО после успеха
+    // (раньше отметка ставилась до запроса: один сбой — и игрок навсегда пропадал из рейтинга)
+    if (!force && pushRating._sig === sig && t - (pushRating._okAt || 0) < 300000) return;
+    if (pushRating._busy) return;
+    if (!force && pushRating._failAt && t - pushRating._failAt < 15000) return;
+    pushRating._busy = true;
+    MB.net.api('POST', '/players/upsert', {
+      id: save.playerId, name: save.name || profile.name || 'Игрок', power: power, level: level,
+      avatar: save.avatar || 'viking', unlocked: save.unlocked || ['viking'], heroLevels: heroLevels, verified: isPlatform
+    }).then(() => { pushRating._sig = sig; pushRating._okAt = Date.now(); pushRating._failAt = 0; })
+      .catch(() => { pushRating._failAt = Date.now(); })
+      .then(() => { pushRating._busy = false; });
   }
   function showRating(tab) {
     if (tab) rateTab = tab; scene = { mode: 'menu', bg: scene.bg };
@@ -3215,7 +3324,8 @@
     const key = rateTab === 'power' ? 'power' : 'level';
     const cfg = window.MB_NET_CONFIG || {};
     const api = (cfg.apiUrl || '').replace(/\/$/, '');
-    const drawList = (serverList) => {
+    let lastServerList = [];
+    const drawList = (serverList, state) => {
       const others = (serverList || []).filter(p => p && p.id && p.id !== me.id).map(p => ({
         id: p.id, name: p.name || 'Игрок', power: p.power || 0, level: p.level || 0, me: false, verified: true,
         avatar: p.avatar || 'viking', unlocked: p.unlocked || ['viking']
@@ -3223,26 +3333,31 @@
       const bots = (MB.ratingBots() || []).filter(p => p && p.id && !others.some(o => o.id === p.id));
       const list = others.concat(bots).concat([me]).sort((a, b) => b[key] - a[key] || (a.me ? -1 : 1));
       const pos = list.findIndex(p => p.me) + 1;
+      const statusNote = state === 'loading' ? '<p class="note out" style="margin-top:6px">' + T('Загружаем других игроков…', 'Loading other players…') + '</p>'
+        : state === 'slow' ? '<p class="note out" style="margin-top:6px">' + T('Сервер просыпается — это может занять до минуты. Список обновится сам.', 'The server is waking up — this can take up to a minute. The list will refresh automatically.') + '</p>'
+        : state === 'error' ? '<p class="note out" style="margin-top:6px">' + T('Не удалось загрузить других игроков. Повторяем попытку…', 'Could not load other players. Retrying…') + '</p>' : '';
       const posText = pos > 0 && pos <= 100 ? ('Вы на ' + pos + '-м месте из ' + list.length) : 'Вы вне топ-100';
       const row = (p, i) => '<div class="rrow ' + (p.me ? 'me' : '') + '" data-act="viewprofile" data-id="' + p.id + '" style="cursor:pointer">' +
         '<span class="rn">' + (i < 3 ? '<img src="assets/ui/medal_' + ['gold','silver','bronze'][i] + '.png" style="width:44px;height:44px;vertical-align:middle">' : i + 1) + '</span>' +
         pt(p.avatar || 'viking', '', '', 36) +
-        '<b>' + p.name + '</b><span>' + ic('power') + p.power + '</span><span>Ур. ' + p.level + '</span></div>';
+        '<b>' + esc(p.name) + '</b><span>' + ic('power') + p.power + '</span><span>Ур. ' + p.level + '</span></div>';
       ui.innerHTML = topbar(t('rating'), null) + '<div class="rate"><div class="panel" style="position:relative"><button class="x" data-act="hub" title="' + t('close') + '">✕</button><div class="tabs" style="margin-bottom:10px"><button class="btn small ' + (rateTab === 'power' ? 'gold' : '') + '" data-act="ratetab" data-t="power">' + t('by_power') + '</button><button class="btn small ' + (rateTab === 'level' ? 'gold' : '') + '" data-act="ratetab" data-t="level">' + t('by_level') + '</button></div>' +
         '<div class="paper ratelist">' + list.slice(0, 100).map((p, i) => row(p, i)).join('') + '</div>' +
-        '<p class="note out" style="margin-top:8px">Сила аккаунта — сумма силы всех ваших героев, уровень — сумма их уровней. ' + posText + '.</p></div></div>';
+        '<p class="note out" style="margin-top:8px">Сила аккаунта — сумма силы всех ваших героев, уровень — сумма их уровней. ' + posText + '.</p>' + statusNote + '</div></div>';
       applyUILang();
     };
+    let firstDone = false, slowTimer = 0;
     const fetchRating = () => {
-      if (api) {
-        fetch(api + '/rating?by=' + key + '&limit=100').then(r => r.json()).then(data => {
-          drawList(data && data.list ? data.list : []);
-        }).catch(() => drawList([]));
-      } else {
-        drawList([]);
-      }
+      if (!api) { drawList([], 'local'); return; }
+      if (!firstDone && !slowTimer) slowTimer = setTimeout(() => { if (!firstDone) drawList(lastServerList, 'slow'); }, 3500);
+      MB.net.api('GET', '/rating?by=' + key + '&limit=100').then(data => {
+        firstDone = true; clearTimeout(slowTimer);
+        lastServerList = (data && data.list) || [];
+        drawList(lastServerList, 'ok');
+      }).catch(() => { clearTimeout(slowTimer); slowTimer = 0; drawList(lastServerList, 'error'); });
     };
-    pushRating();
+    drawList([], api ? 'loading' : 'local');
+    pushRating(true);
     fetchRating();
     rateRefreshTimer = setInterval(fetchRating, 10000);
   }
@@ -3279,6 +3394,53 @@
       refreshAfterLang();
     },
     settings: () => showSettings(),
+    cloudsync: () => {
+      toast(T('Сохраняем…', 'Saving…'));
+      MB.net.cloud.pushNow(false).then(ok => { toast(ok ? T('Прогресс сохранён в облаке', 'Progress saved to the cloud') : T('Не удалось сохранить в облаке', 'Could not save to the cloud')); if (document.querySelector('.settings-panel')) showSettings(); });
+    },
+    cloudcode: () => {
+      const code = MB.net.cloud.recoveryCode(save);
+      if (!code) { toast(T('Облако ещё не готово, попробуйте через минуту', 'Cloud is not ready yet, try again in a minute')); return; }
+      MB.net.cloud.pushNow(false);                         // код должен указывать на свежую копию
+      openModal('<div class="panel win" style="position:relative;width:520px"><button class="x" data-act="close">✕</button><h2 class="out">' + T('Код восстановления', 'Recovery code') + '</h2>' +
+        '<div class="paper" style="font-weight:700"><p style="margin-bottom:8px">' + T('Сохраните этот код. С ним прогресс, рейтинг и клан можно вернуть на любом устройстве, даже если данные браузера очищены.', 'Keep this code. With it you can bring back your progress, rating and clan on any device, even if browser data is cleared.') + '</p>' +
+        '<textarea id="cloudcodetxt" readonly rows="3" style="width:100%;font-size:14px;word-break:break-all">' + esc(code) + '</textarea>' +
+        '<p style="margin-top:8px;color:#a33">' + T('Никому не показывайте код: он даёт доступ к вашему прогрессу.', 'Do not share this code: it gives access to your progress.') + '</p></div>' +
+        '<div class="foot"><button class="btn gold" data-act="cloudcopy">' + T('Скопировать', 'Copy') + '</button><button class="btn" data-act="close">' + T('Закрыть', 'Close') + '</button></div></div>');
+    },
+    cloudcopy: () => {
+      const el = document.getElementById('cloudcodetxt'); if (!el) return;
+      const done = () => toast(T('Код скопирован', 'Code copied'));
+      try { if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(el.value).then(done, () => { el.select(); document.execCommand('copy'); done(); }); return; } } catch (e) { /* */ }
+      el.select(); try { document.execCommand('copy'); done(); } catch (e) { toast(T('Выделите код и скопируйте вручную', 'Select the code and copy it manually')); }
+    },
+    cloudrestore: () => {
+      openModal('<div class="panel win" style="position:relative;width:520px"><button class="x" data-act="close">✕</button><h2 class="out">' + T('Восстановить по коду', 'Restore by code') + '</h2>' +
+        '<div class="paper" style="font-weight:700"><p style="margin-bottom:8px">' + T('Вставьте код восстановления с другого устройства.', 'Paste the recovery code from another device.') + '</p>' +
+        '<textarea id="cloudcodein" rows="3" placeholder="HOA1-…" style="width:100%;font-size:14px;word-break:break-all"></textarea></div>' +
+        '<div class="foot"><button class="btn gold" data-act="cloudrestorego">' + T('Найти сохранение', 'Find save') + '</button><button class="btn" data-act="close">' + T('Отмена', 'Cancel') + '</button></div></div>');
+    },
+    cloudrestorego: () => {
+      const el = document.getElementById('cloudcodein'); if (!el) return;
+      toast(T('Ищем сохранение…', 'Looking for the save…'));
+      MB.net.cloud.fetchByCode(el.value).then(r => {
+        if (!r.remote.found) { toast(T('Сохранение не найдено', 'Save not found')); return; }
+        ACT._pendingRestore = r;
+        const mine = MB.net.cloud.progressScore(save), theirs = r.remote.score;
+        openModal('<div class="panel win" style="position:relative;width:520px"><button class="x" data-act="close">✕</button><h2 class="out">' + T('Заменить прогресс?', 'Replace progress?') + '</h2>' +
+          '<div class="paper" style="font-weight:700;text-align:center"><p>' + T('Найдено сохранение: счёт прогресса ', 'Save found: progress score ') + '<b>' + theirs + '</b>' + (r.remote.updatedAt ? ' (' + new Date(r.remote.updatedAt).toLocaleString() + ')' : '') + '.</p>' +
+          '<p>' + T('Текущий прогресс на этом устройстве: ', 'Current progress on this device: ') + '<b>' + mine + '</b>.</p>' +
+          '<p style="margin-top:8px">' + T('Текущее сохранение будет заменено (копия останется на устройстве).', 'The current save will be replaced (a backup copy stays on the device).') + '</p></div>' +
+          '<div class="foot"><button class="btn red" data-act="cloudrestoreapply">' + T('Восстановить', 'Restore') + '</button><button class="btn" data-act="close">' + T('Отмена', 'Cancel') + '</button></div></div>');
+      }).catch(e => toast(e && e.code === 'bad_code' ? T('Неверный код', 'Invalid code') : (e && e.status === 403 ? T('Код не подходит', 'Code does not match') : errText(e))));
+    },
+    cloudrestoreapply: () => {
+      const r = ACT._pendingRestore; if (!r || !r.remote || !r.remote.found) return;
+      if (applyRemoteSave(r.remote.data, 'code', { identity: { id: r.id, key: r.key } })) {
+        ACT._pendingRestore = null; persist(); closeModal(); showHub(); pushRating(true); healClan();
+        toast(T('Прогресс восстановлен', 'Progress restored'));
+      } else toast(T('Сохранение повреждено', 'The save is corrupted'));
+    },
     hub: () => { if (rateRefreshTimer) { clearInterval(rateRefreshTimer); rateRefreshTimer = 0; } showHub(); }, campaign: () => showCampaign(), heroes: () => { showHeroes.back = 'hub'; showHeroes(); },
     lair: () => {
       if (!save.bosses[1]) {
@@ -3296,7 +3458,7 @@
       const clean = (MB.net && MB.net.sanitizeName) ? MB.net.sanitizeName(raw) : String(raw || '').trim().slice(0, 16);
       if (clean.length < 2 || clean.length > 16) { toast('Имя должно быть от 2 до 16 символов'); return; }
       if (/^(bot|npc|test|admin|null|undefined|guest|гость)$/i.test(clean)) { toast('Это имя недоступно'); return; }
-      save.name = clean;
+      save.name = clean; setTimeout(() => pushRating(true), 300);
       if (MB.net && MB.net.getPlayerProfile) MB.net.getPlayerProfile(save);
       persist(); closeModal(); showHub(); toast('Добро пожаловать, ' + clean + '!');
     },
@@ -3329,7 +3491,7 @@
           const heroLvl = (p.heroLevels && p.heroLevels[k]) || 1;
           return '<div style="display:inline-block;margin:6px;text-align:center;vertical-align:top">' + pt(k, '', '<b>' + heroLvl + '</b>', 56) + '<br><span style="font-size:12px">' + heroLoc(k, 'name') + '</span></div>';
         }).join('');
-        openModal('<div class="panel win" style="width:420px;position:relative"><button class="x" data-act="close">✕</button><h2 class="out">' + (p.name || 'Игрок') + '</h2><div class="paper" style="text-align:center">' +
+        openModal('<div class="panel win" style="width:420px;position:relative"><button class="x" data-act="close">✕</button><h2 class="out">' + esc(p.name || 'Игрок') + '</h2><div class="paper" style="text-align:center">' +
           '<div style="margin-bottom:8px">' + pt(p.avatar || 'viking', '', '<b>' + (p.level || 1) + '</b>', 64) + '</div>' +
           '<p style="margin:6px 0;font-size:15px"><b>Уровень:</b> ' + (p.level || 1) + '</p>' +
           '<p style="margin:6px 0;font-size:15px">⭐ ' + (p.power || 0) + '</p>' +
@@ -3344,7 +3506,7 @@
         return;
       }
       if (api) {
-        fetch(api + '/players/profile?id=' + encodeURIComponent(id)).then(r => r.json()).then(data => {
+        MB.net.fetch('/players/profile?id=' + encodeURIComponent(id)).then(r => r.json()).then(data => {
           showProf(data && data.profile);
         }).catch(() => toast('Ошибка загрузки профиля'));
       }
@@ -3366,58 +3528,28 @@
     clanjoinreal: d => {
       if (save.clan) { toast('Вы уже в клане'); return; }
       const clanId = d.id, clanName = d.name || 'Клан';
-      const cfg = window.MB_NET_CONFIG || {};
-      const api = (cfg.apiUrl || '').replace(/\/$/, '');
-      const joinClan = (serverClan) => {
-        if (serverClan && serverClan.recruit === 'closed') {
-          toast('Клан «' + clanName + '» закрыт для вступления');
-          return;
-        }
-        if (serverClan && serverClan.recruit === 'apply') {
-          save.clanApps = save.clanApps || {};
-          save.clanApps[clanId] = true;
-          persist();
-          const cfg = window.MB_NET_CONFIG || {};
-          const api = (cfg.apiUrl || '').replace(/\/$/, '');
-          if (api) {
-            const p = MB.net && MB.net.getPlayerProfile ? MB.net.getPlayerProfile(save) : { id: save.playerId, name: save.name };
-            fetch(api + '/clans/' + encodeURIComponent(clanId) + '/apply', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ player: { id: p.id, name: p.name || save.name, power: MB.accountPower(save) } })
-            }).catch(() => {});
-          }
-          toast('Заявка в клан «' + clanName + '» отправлена');
-          showClans();
-          return;
-        }
-        save.clan = MB.mkClan(save, clanName, false, serverClan ? serverClan.lvl : 1, null, '', 'axes_red', 'free');
+      if (!netOn()) { toast('Сервер недоступен'); return; }
+      if (ACT._joining) return; ACT._joining = true;
+      const prof = MB.net.getPlayerProfile(save);
+      const player = { id: prof.id, name: prof.name || save.name || 'Игрок', power: MB.accountPower(save) };
+      // Раньше клан создавался только локально, а сервер о вступлении не знал: игрок не попадал в состав клана,
+      // а при открытии зала клана «терял» его. Теперь первым идёт запрос на сервер, и клан берётся из его ответа.
+      MB.net.api('POST', '/clans/' + enc(clanId) + '/join', { player: player }).then(r => {
+        const sc = r.clan;
+        save.clan = MB.mkClan(save, sc.name || clanName, false, sc.lvl || 1, sc.emblem || null, sc.desc || '', sc.icon || 'axes_red', sc.recruit || 'free');
         save.clan.id = clanId;
-        save.clanApps = {};
-        if (serverClan) {
-          save.clan.lvl = serverClan.lvl || 1;
-          save.clan.exp = serverClan.exp || 0;
-          save.clan.bossHp = serverClan.bossHp || MB.CLAN.bossHp(1);
-          save.clan.bossDefeatedThisWeek = !!serverClan.bossDefeatedThisWeek;
-          save.clan.recruit = serverClan.recruit || 'free';
-          save.clan.members = serverClan.members || [];
-        }
-        if (MB.net && MB.net.getPlayerProfile) {
-          const p = MB.net.getPlayerProfile(save);
-          if (p && p.id && !(save.clan.members || []).some(m => m.id === p.id)) {
-            save.clan.members = save.clan.members || [];
-            save.clan.members.push({ id: p.id, name: p.name || save.name || 'Игрок', power: p.power || 0, role: 'member', contrib: 0, bossDmg: 0, verified: !!p.verified });
-          }
-        }
-        persist(); showClanHall(); toast('Вы вступили в клан «' + clanName + '»');
-      };
-      if (api) {
-        fetch(api + '/clans/' + encodeURIComponent(clanId)).then(r => r.json()).then(data => {
-          joinClan(data && data.clan);
-        }).catch(() => joinClan(null));
-      } else {
-        joinClan(null);
-      }
+        MB.net.applySnapshot(save, sc, persist);
+        save.clan.synced = true; save.clan.own = false; save.clan.myRole = save.clan.myRole || 'member'; save.clanApps = {};
+        skipExistingClanRewards(save.clan);
+        persist(); showClanHall(); toast('Вы вступили в клан «' + (sc.name || clanName) + '»');
+      }).catch(e => {
+        if (e && e.code === 'apply_required') {
+          MB.net.api('POST', '/clans/' + enc(clanId) + '/apply', { player: player }).then(() => {
+            save.clanApps = save.clanApps || {}; save.clanApps[clanId] = true; persist();
+            toast('Заявка в клан «' + clanName + '» отправлена'); showClans();
+          }).catch(e2 => toast(errText(e2)));
+        } else toast(errText(e));
+      }).then(() => { ACT._joining = false; });
     },
     clanjoin: d => {
       if (MB.net && MB.net.isRemote && MB.net.isRemote() && MB.net.canJoinCompetitive && !MB.net.canJoinCompetitive(save)) {
@@ -3444,12 +3576,12 @@
       const cfg = window.MB_NET_CONFIG || {};
       const api = (cfg.apiUrl || '').replace(/\/$/, '');
       if (!api) { toast('Сервер недоступен'); return; }
-      fetch(api + '/clans/top').then(r => r.json()).then(data => {
+      MB.net.fetch('/clans/top').then(r => r.json()).then(data => {
         const list = (data && data.list) || [];
         if (!list.length) { toast('Пока нет кланов'); return; }
         const rows = list.map((c, i) => {
           const emblem = c.emblem ? ART.clanEmblem(c.emblem, 28) : '<span style="width:28px;height:28px;display:inline-block"></span>';
-          return '<div class="rrow" style="gap:10px"><span class="rn">' + (i + 1) + '</span>' + emblem + '<b style="min-width:100px">' + (c.name || 'Клан') + '</b><span>Ур. ' + (c.lvl || 1) + '</span><span>Сила: ' + (c.power || 0) + '</span><span>' + (c.members || 0) + ' уч.</span></div>';
+          return '<div class="rrow" style="gap:10px"><span class="rn">' + (i + 1) + '</span>' + emblem + '<b style="min-width:100px">' + esc(c.name || 'Клан') + '</b><span>Ур. ' + (c.lvl || 1) + '</span><span>Сила: ' + (c.power || 0) + '</span><span>' + (c.members || 0) + ' уч.</span></div>';
         }).join('');
         openModal('<div class="panel win" style="position:relative;width:480px"><button class="x" data-act="close">✕</button><h2 class="out">Топ кланов</h2><div class="paper ratelist">' + rows + '</div></div>');
       }).catch(() => toast('Ошибка загрузки'));
@@ -3513,46 +3645,30 @@
       const desc = MB.sanitizeClanDesc(descEl ? descEl.value : '');
       if (save.gems < MB.CLAN.createCost) { toast('Недостаточно изумрудов'); return; }
       if (save.clan) { toast('Вы уже состоите в клане'); return; }
-      save.gems -= MB.CLAN.createCost;
       const iconId = (embDraft && embDraft.icon) || 'axes_red';
-      save.clan = MB.mkClan(save, chk.value, true, 1, embDraft, desc, iconId);
-      save.clan.id = 'clan_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6);
-      console.log('clan created:', save.clan.name, save.clan.id);
-      const cfg = window.MB_NET_CONFIG || {};
-      const api = (cfg.apiUrl || '').replace(/\/$/, '');
-      const finishCreate = () => {
-        if (MB.net && MB.net.getPlayerProfile) {
-          const p = MB.net.getPlayerProfile(save);
-          if (p && p.id) {
-            save.clan.members = [{ id: p.id, name: p.name || save.name || 'Игрок', power: p.power || 0, role: 'leader', contrib: 0, bossDmg: 0, verified: !!p.verified }];
-            if (api) {
-              fetch(api + '/clans/' + encodeURIComponent(save.clan.id) + '/join', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ player: { id: p.id, name: p.name || save.name, power: p.power || 0, role: 'leader' } })
-              }).then(() => {
-                skipExistingClanRewards(save.clan);
-                persist(); closeModal(); showClanHall(); toast('Клан «' + chk.value + '» создан!');
-              }).catch(() => {
-                skipExistingClanRewards(save.clan);
-                persist(); closeModal(); showClanHall(); toast('Клан «' + chk.value + '» создан!');
-              });
-              return;
-            }
-          }
-        }
+      const prof0 = MB.net.getPlayerProfile ? MB.net.getPlayerProfile(save) : { id: save.playerId, name: save.name };
+      const player = { id: prof0.id, name: prof0.name || save.name || 'Игрок', power: MB.accountPower(save) };
+      const cost = MB.CLAN.createCost, clanName = chk.value;
+      const newId = 'clan_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6);
+      const mkLocal = synced => {
+        save.clan = MB.mkClan(save, clanName, true, 1, embDraft, desc, iconId);
+        save.clan.id = newId; save.clan.synced = !!synced;
+        save.clan.members = [{ id: player.id, name: player.name, power: player.power, role: 'leader', contrib: 0, bossDmg: 0 }];
         skipExistingClanRewards(save.clan);
-        persist(); closeModal(); showClanHall(); toast('Клан «' + chk.value + '» создан!');
       };
-      if (api) {
-        fetch(api + '/clans/' + encodeURIComponent(save.clan.id) + '/rename', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ name: chk.value, emblem: embDraft })
-        }).then(() => finishCreate()).catch(() => finishCreate());
-      } else {
-        finishCreate();
-      }
+      if (!netOn()) { save.gems -= cost; mkLocal(false); persist(); closeModal(); showClanHall(); toast('Клан «' + clanName + '» создан!'); return; }
+      if (ACT._creating) return; ACT._creating = true;
+      // Раньше клан создавался локально, а на сервер уходили rename + join «вслепую» (без проверки ответа): при любом сбое клан
+      // видел только создатель. Теперь клан создаётся на сервере первым, и изумруды списываются только при успехе.
+      MB.net.api('POST', '/clans/' + enc(newId) + '/create', { name: clanName, emblem: embDraft, desc: desc, icon: iconId, recruit: 'free', player: player }).then(r => {
+        save.gems -= cost; mkLocal(true); MB.net.applySnapshot(save, r.clan, persist); save.clan.synced = true; save.clanApps = {};
+        persist(); closeModal(); showClanHall(); toast('Клан «' + clanName + '» создан!');
+      }).catch(e => {
+        if (e && (e.code === 'name_taken' || e.code === 'bad_name' || e.code === 'bad_key' || e.code === 'auth_required')) { toast(errText(e)); return; }
+        // сервер недоступен: создаём локально, а healClan() каждую минуту досинхронизирует клан с сервером
+        save.gems -= cost; mkLocal(false); persist(); closeModal(); showClanHall();
+        toast(T('Клан создан. Сервер недоступен — другие игроки увидят его после синхронизации', 'Clan created. Server unavailable — others will see it after sync'));
+      }).then(() => { ACT._creating = false; });
     },
     clanboss: () => { 
       if (!save.clan) return; 
@@ -3587,15 +3703,7 @@
       MB.clanTaskProgress(save, 'donate', cost);
       persist(); showClanHall();
       toast('Клан получил +' + (MB.CLAN.donateExp * n) + ' опыта и +' + (10 * n) + ' активности' + (ups ? ' — уровень ' + save.clan.lvl + '!' : ''));
-      const cfg = window.MB_NET_CONFIG || {};
-      const api = (cfg.apiUrl || '').replace(/\/$/, '');
-      if (api && save.clan.id) {
-        fetch(api + '/clans/' + encodeURIComponent(save.clan.id) + '/donate', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ player: { id: save.playerId, name: save.name }, count: n })
-        }).catch(() => {});
-      }
+      if (netOn() && save.clan.id) MB.net.api('POST', '/clans/' + enc(save.clan.id) + '/donate', { player: { id: save.playerId, name: save.name }, count: n, txId: 'don_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) }).catch(() => {});
     },
     clanbuildup: d => {
       const c = MB.ensureClan(save); if (!c) return;
@@ -3675,6 +3783,7 @@
       save.sparks += ch.sparks; save.ore += ch.ore; save.ccoin = (save.ccoin || 0) + ch.cc;
       let extra = '';
       if (ch.chest) { const it = grantChest(MB.topChapter(save), ch.chest); extra = ', ' + MB.itemName(it, 'viking'); }
+      if (netOn() && c.id) MB.net.api('POST', '/clans/' + enc(c.id) + '/chest', { player: { id: save.playerId, name: save.name }, chestIdx: idx }).catch(() => {});   // фиксируем получение на сервере (защита от повторного клейма с другого устройства)
       persist(); showClanHall('rewards');
       toast('Награда: +' + ch.sparks + ' Искр, +' + ch.ore + ' Руды, +' + ch.cc + ' монет' + extra);
     },
@@ -3689,22 +3798,14 @@
       }
       persist(); showClanHall();
       toast('Режим приёма: «' + MB.CLAN_RECRUIT[d.m].name + '»');
-      const cfg = window.MB_NET_CONFIG || {};
-      const api = (cfg.apiUrl || '').replace(/\/$/, '');
-      if (api && c.id) {
-        fetch(api + '/clans/' + encodeURIComponent(c.id) + '/recruit', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ recruit: d.m })
-        }).catch(() => {});
-      }
+      if (netOn() && c.id) MB.net.api('POST', '/clans/' + enc(c.id) + '/recruit', { recruit: d.m, playerId: save.playerId }).catch(e => toast(errText(e)));
     },
     clanappok: d => {
       const c = MB.ensureClan(save); if (!c) return;
       const myRole = c.myRole || (c.own ? 'leader' : 'member');
       if (myRole !== 'leader' && myRole !== 'officer') { toast('Недостаточно прав'); return; }
       const maxM = MB.clanMaxMembers(c);
-      const curM = 1 + (c.members ? c.members.length : 0);
+      const curM = (c.members && c.members.some(m => m.id === save.playerId)) ? c.members.length : 1 + (c.members ? c.members.length : 0);   // в серверном составе я уже есть
       if (curM >= maxM) { toast('Достигнут лимит участников клана (' + maxM + ')'); return; }
       const idx = (c.applicants || []).findIndex(a => a.id === d.id);
       if (idx < 0) return;
@@ -3712,15 +3813,7 @@
       c.members.push({ id: ap.id, name: ap.name, power: ap.power, role: 'member', contrib: 0 });
       persist(); showClanHall();
       toast('Игрок ' + ap.name + ' принят в клан');
-      const cfg = window.MB_NET_CONFIG || {};
-      const api = (cfg.apiUrl || '').replace(/\/$/, '');
-      if (api && c.id) {
-        fetch(api + '/clans/' + encodeURIComponent(c.id) + '/approve', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ appId: ap.id })
-        }).catch(() => {});
-      }
+      if (netOn() && c.id) MB.net.api('POST', '/clans/' + enc(c.id) + '/approve', { appId: ap.id, playerId: save.playerId }).catch(e => toast(errText(e)));
     },
     clanappno: d => {
       const c = MB.ensureClan(save); if (!c) return;
@@ -3731,15 +3824,7 @@
       const ap = c.applicants.splice(idx, 1)[0];
       persist(); showClanHall();
       toast('Заявка игрока ' + ap.name + ' отклонена');
-      const cfg = window.MB_NET_CONFIG || {};
-      const api = (cfg.apiUrl || '').replace(/\/$/, '');
-      if (api && c.id) {
-        fetch(api + '/clans/' + encodeURIComponent(c.id) + '/reject', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ appId: ap.id })
-        }).catch(() => {});
-      }
+      if (netOn() && c.id) MB.net.api('POST', '/clans/' + enc(c.id) + '/reject', { appId: ap.id, playerId: save.playerId }).catch(e => toast(errText(e)));
     },
     clantoggleoff: d => {
       const c = MB.ensureClan(save); if (!c) return;
@@ -3747,18 +3832,10 @@
       if (myRole !== 'leader') { toast('Назначать и снимать офицеров может только лидер клана'); return; }
       const m = (c.members || []).find(x => x.id === d.id);
       if (!m || m.role === 'leader') return;
-      m.role = m.role === 'officer' ? 'member' : 'officer';
-      persist(); showClanHall();
-      toast(m.role === 'officer' ? (m.name + ' назначен офицером') : ('С игрока ' + m.name + ' снята роль офицера'));
-      const cfg = window.MB_NET_CONFIG || {};
-      const api = (cfg.apiUrl || '').replace(/\/$/, '');
-      if (api && c.id) {
-        fetch(api + '/clans/' + encodeURIComponent(c.id) + '/role', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ playerId: m.id, role: m.role })
-        }).catch(() => {});
-      }
+      const next = m.role === 'officer' ? 'member' : 'officer';
+      const msg = next === 'officer' ? (m.name + ' назначен офицером') : ('С игрока ' + m.name + ' снята роль офицера');
+      if (netOn() && c.id) { clanServerAction('/role', { targetId: d.id, role: next }, msg); return; }
+      m.role = next; persist(); showClanHall(); toast(msg);
     },
     clanmakeleader: d => {
       const c = MB.ensureClan(save); if (!c) return;
@@ -3766,41 +3843,24 @@
       if (myRole !== 'leader') { toast('Передавать статус лидера может только лидер клана'); return; }
       const target = (c.members || []).find(m => m.id === d.id);
       if (!target || target.role === 'leader') return;
-      const myId = save.playerId || (MB.net && MB.net.getPlayerProfile && MB.net.getPlayerProfile(save).id);
+      if (netOn() && c.id) { clanServerAction('/leader', { targetId: d.id }, 'Статус лидера передан игроку ' + target.name + '. Ваша роль: Офицер'); return; }
       c.members.push({ id: 'me_prev_' + Date.now(), name: 'Вы', power: MB.accountPower(save), role: 'officer', contrib: c.myContrib || 0 });
       target.role = 'leader';
       c.myRole = 'officer';
       c.own = false;
       persist(); showClanHall();
       toast('Статус лидера передан игроку ' + target.name + '. Ваша роль: Офицер');
-      const cfg = window.MB_NET_CONFIG || {};
-      const api = (cfg.apiUrl || '').replace(/\/$/, '');
-      if (api && c.id) {
-        fetch(api + '/clans/' + encodeURIComponent(c.id) + '/role', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ playerId: target.id, role: 'leader' })
-        }).then(() => {
-          if (myId) {
-            fetch(api + '/clans/' + encodeURIComponent(c.id) + '/role', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ playerId: myId, role: 'officer' })
-            }).catch(() => {});
-          }
-        }).catch(() => {});
-      }
     },
     clantop20: () => {
       const cfg = window.MB_NET_CONFIG || {};
       const api = (cfg.apiUrl || '').replace(/\/$/, '');
       if (!api) { toast('Сервер недоступен'); return; }
-      fetch(api + '/clans/top').then(r => r.json()).then(data => {
+      MB.net.fetch('/clans/top').then(r => r.json()).then(data => {
         const list = (data && data.list) || [];
         if (!list.length) { toast('Пока нет кланов'); return; }
         const rows = list.map((c, i) => {
           const emblem = c.emblem ? ART.clanEmblem(c.emblem, 32) : '<span style="width:32px;height:32px;display:inline-block"></span>';
-          return '<div class="rrow" style="gap:10px"><span class="rn">' + (i < 3 ? '<img src="assets/ui/medal_' + ['gold','silver','bronze'][i] + '.png" style="width:44px;height:44px;vertical-align:middle">' : (i + 1)) + '</span>' + emblem + '<b style="min-width:100px">' + (c.name || 'Клан') + '</b><span>Ур. ' + (c.lvl || 1) + '</span><span>Сила: ' + (c.power || 0) + '</span><span>' + (c.members || 0) + ' уч.</span></div>';
+          return '<div class="rrow" style="gap:10px"><span class="rn">' + (i < 3 ? '<img src="assets/ui/medal_' + ['gold','silver','bronze'][i] + '.png" style="width:44px;height:44px;vertical-align:middle">' : (i + 1)) + '</span>' + emblem + '<b style="min-width:100px">' + esc(c.name || 'Клан') + '</b><span>Ур. ' + (c.lvl || 1) + '</span><span>Сила: ' + (c.power || 0) + '</span><span>' + (c.members || 0) + ' уч.</span></div>';
         }).join('');
         openModal('<div class="panel win" style="position:relative;width:600px"><button class="x" data-act="close">✕</button><h2 class="out">Топ-20 кланов по силе</h2><div class="paper ratelist">' + rows + '</div><div class="foot"><button class="btn green" data-act="close">Закрыть</button></div></div>');
       }).catch(() => toast('Ошибка загрузки'));
@@ -3813,18 +3873,10 @@
       const target = c.members[idx];
       if (target.role === 'leader') { toast('Нельзя исключить лидера клана'); return; }
       const doKick = () => {
+        if (netOn() && c.id) { clanServerAction('/leave', { playerId: target.id }, target.name + ' исключён из клана'); return; }
         c.members.splice(idx, 1);
         persist(); showClanHall();
         toast(target.name + ' исключён из клана');
-        const cfg = window.MB_NET_CONFIG || {};
-        const api = (cfg.apiUrl || '').replace(/\/$/, '');
-        if (api && c.id) {
-          fetch(api + '/clans/' + encodeURIComponent(c.id) + '/leave', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ playerId: target.id })
-          }).catch(() => {});
-        }
       };
       if (myRole === 'leader') {
         doKick();
@@ -3842,13 +3894,13 @@
         const candidates = (c.members || []).filter(m => m.id !== 'me' && m.id !== save.playerId);
         if (!candidates.length) {
           openModal('<div class="panel win" style="position:relative;width:560px"><button class="x" data-act="close">✕</button><h2 class="out">Распустить клан?</h2>' +
-            '<div class="paper" style="text-align:center;font-weight:700">Вы единственный участник клана «' + c.name + '».<br>Распустить клан и выйти?</div>' +
+            '<div class="paper" style="text-align:center;font-weight:700">Вы единственный участник клана «' + esc(c.name) + '».<br>Распустить клан и выйти?</div>' +
             '<div class="foot"><button class="btn red" data-act="clandisband" style="min-width:140px">Распустить</button><button class="btn" data-act="close" style="min-width:140px">Отмена</button></div></div>');
           return;
         }
         const candHtml = candidates.map(m =>
           '<div class="clan-app-row">' +
-            '<span><b>' + m.name + '</b> <small>(' + (MB.CLAN_ROLE_NAME[m.role] || 'Участник') + ', ' + ic('power') + m.power + ')</small></span>' +
+            '<span><b>' + esc(m.name) + '</b> <small>(' + (MB.CLAN_ROLE_NAME[m.role] || 'Участник') + ', ' + ic('power') + m.power + ')</small></span>' +
             '<button type="button" class="btn small gold" data-act="clanpassleaveask" data-id="' + m.id + '">Передать и выйти</button>' +
           '</div>'
         ).join('');
@@ -3862,28 +3914,12 @@
     },
     clandisband: () => {
       const clanId = save.clan && save.clan.id;
-      const myId = save.playerId || (MB.net && MB.net.getPlayerProfile && MB.net.getPlayerProfile(save).id);
-      save.clanLeaveCooldown = Date.now() + 7 * 86400000;
-      save.clan = null;
-      save.clanApps = {};
-      persist(); closeModal(); showClans();
-      toast('Клан распущен. Кулдаун на босса: 7 дней');
-      const cfg = window.MB_NET_CONFIG || {};
-      const api = (cfg.apiUrl || '').replace(/\/$/, '');
-      if (api && clanId) {
-        if (myId) {
-          fetch(api + '/clans/' + encodeURIComponent(clanId) + '/leave', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ playerId: myId })
-          }).catch(() => {});
-        }
-        fetch(api + '/clans/' + encodeURIComponent(clanId) + '/rename', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ name: '' })
-        }).catch(() => {});
+      const finish = () => { save.clanLeaveCooldown = Date.now() + 7 * 86400000; save.clan = null; persist(); closeModal(); showClans(); toast('Клан распущен. Кулдаун на босса: 7 дней'); };
+      if (netOn() && clanId) {
+        MB.net.api('POST', '/clans/' + enc(clanId) + '/disband', { playerId: save.playerId }).then(finish).catch(e => { if (e && e.status === 404) finish(); else toast(errText(e)); });
+        return;
       }
+      finish();
     },
     clanpassleaveask: d => {
       const c = MB.ensureClan(save); if (!c) return;
@@ -3892,7 +3928,7 @@
       const target = (c.members || []).find(m => m.id === d.id);
       if (!target) return;
       openModal('<div class="panel win" style="position:relative;width:540px"><button class="x" data-act="close">✕</button><h2 class="out">Вы точно уверены?</h2>' +
-        '<div class="paper" style="text-align:center;font-weight:700">Передать права лидера игроку <b>' + target.name + '</b> и покинуть клан «' + c.name + '»?</div>' +
+        '<div class="paper" style="text-align:center;font-weight:700">Передать права лидера игроку <b>' + esc(target.name) + '</b> и покинуть клан «' + esc(c.name) + '»?</div>' +
         '<div class="foot"><button class="btn green" data-act="clanpassleave" data-id="' + target.id + '" style="min-width:140px">Да</button><button class="btn red" data-act="clanleave" style="min-width:140px">Нет</button></div></div>');
     },
     clanpassleave: d => {
@@ -3901,46 +3937,25 @@
       if (myRole !== 'leader') return;
       const target = (c.members || []).find(m => m.id === d.id);
       if (!target) return;
-      const clanId = c.id;
-      const myId = save.playerId || (MB.net && MB.net.getPlayerProfile && MB.net.getPlayerProfile(save).id);
-      target.role = 'leader';
-      save.clan = null;
-      persist(); closeModal(); showClans();
-      toast('Статус лидера передан игроку ' + target.name + '. Вы покинули клан');
-      const cfg = window.MB_NET_CONFIG || {};
-      const api = (cfg.apiUrl || '').replace(/\/$/, '');
-      if (api && clanId) {
-        fetch(api + '/clans/' + encodeURIComponent(clanId) + '/role', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ playerId: target.id, role: 'leader' })
-        }).then(() => {
-          if (myId) {
-            fetch(api + '/clans/' + encodeURIComponent(clanId) + '/leave', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ playerId: myId })
-            }).catch(() => {});
-          }
-        }).catch(() => {});
+      const finish = () => { save.clan = null; persist(); closeModal(); showClans(); toast('Статус лидера передан игроку ' + target.name + '. Вы покинули клан'); };
+      if (netOn() && c.id) {
+        MB.net.api('POST', '/clans/' + enc(c.id) + '/leader', { actorId: save.playerId, targetId: target.id })
+          .then(() => MB.net.api('POST', '/clans/' + enc(c.id) + '/leave', { playerId: save.playerId, actorId: save.playerId }))
+          .then(finish).catch(e => toast(errText(e)));
+        return;
       }
+      target.role = 'leader';
+      finish();
     },
-    clanleaveok: () => { 
+    clanleaveok: () => {
       const clanId = save.clan && save.clan.id;
       const myId = save.playerId || (MB.net && MB.net.getPlayerProfile && MB.net.getPlayerProfile(save).id);
-      save.clanLeaveCooldown = Date.now() + 7 * 86400000;
-      save.clan = null; 
-      persist(); closeModal(); showClans(); 
-      toast('Вы покинули клан. Кулдаун на босса: 7 дней');
-      const cfg = window.MB_NET_CONFIG || {};
-      const api = (cfg.apiUrl || '').replace(/\/$/, '');
-      if (api && clanId && myId) {
-        fetch(api + '/clans/' + encodeURIComponent(clanId) + '/leave', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ playerId: myId })
-        }).catch(() => {});
+      const finish = () => { save.clanLeaveCooldown = Date.now() + 7 * 86400000; save.clan = null; persist(); closeModal(); showClans(); toast('Вы покинули клан. Кулдаун на босса: 7 дней'); };
+      if (netOn() && clanId && myId) {
+        MB.net.api('POST', '/clans/' + enc(clanId) + '/leave', { playerId: myId, actorId: myId }).then(finish).catch(e => { if (e && e.status === 404) finish(); else toast(errText(e)); });
+        return;
       }
+      finish();
     },
     buygems: d => buy(+d.i), buyreal: d => buyReal(d), chance: d => showChances(d.c),
     ad: () => watchAd('sparks'), adpot: () => watchAd('pot'), closeopen: () => { closeModal(); showShop(shopTab); },
@@ -4461,27 +4476,12 @@
     $('#stage').addEventListener('pointerup', e => { if (e.pointerType === 'touch' || e.pointerType === 'pen') onUiTap(e); });
 cv.addEventListener('click', onCanvas); cv.addEventListener('pointerdown', onDown); cv.addEventListener('pointermove', onMove); cv.addEventListener('pointerup', onUp); cv.addEventListener('pointercancel', onUp); cv.addEventListener('wheel', onWheel, { passive: false });
     save = loadSave(); syncSkins();
-    try {
-      const cloud = cloudSaveGet();
-      console.log('Cloud save:', cloud ? 'found' : 'none', 'ts:', cloud && cloud._ts, 'local ts:', save._ts);
-      if (cloud && cloud.v === 1 && cloud._ts) {
-        const localTs = save._ts || 0;
-        const cloudTs = cloud._ts || 0;
-        console.log('Comparing timestamps: cloud', cloudTs, 'local', localTs);
-        if (cloudTs > localTs + 5000) {
-          console.log('Using cloud save (newer)');
-          const d = MB.newSave();
-          for (const k in d) if (cloud[k] === undefined) cloud[k] = d[k];
-          MB.HERO_ORDER.forEach(k => { if (!cloud.heroes[k]) cloud.heroes[k] = d.heroes[k]; });
-          save = cloud;
-          syncSkins();
-          try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) {}
-          toast('Прогресс загружен из облака');
-        } else {
-          console.log('Using local save');
-        }
-      }
-    } catch (e) { console.log('Cloud error:', e); }
+    // SDK-хранилище площадки: подхватываем более продвинутое сохранение (асинхронно, без блокировки запуска)
+    cloudSaveGet().then(remote => {
+      try {
+        if (remote && remote.v === 1 && MB.net && MB.net.cloud && MB.net.cloud.progressScore(remote) > MB.net.cloud.progressScore(save)) handleCloudRestore({ data: remote });
+      } catch (e) { /* */ }
+    });
     save._ts = Date.now();
     const sessionStart = Date.now();
     const sendAnalytics = (event, extra) => {
@@ -4528,6 +4528,7 @@ cv.addEventListener('click', onCanvas); cv.addEventListener('pointerdown', onDow
     ui.innerHTML = '<div class="loading"><img class="loading-bg" src="assets/ui/loading_screen.webp" alt="" fetchpriority="high" decoding="sync"><div class="bar"><i id="ld" style="width:0"></i><div class="load-label">Идёт загрузка</div></div></div>';
     applyUILang();
     const startAssetLoad = () => {
+      bootNetwork();
       const topCh = (typeof MB.topChapter === 'function') ? MB.topChapter(save) : 1;
       ART.load(p => { const b = $('#ld'); if (b) b.style.width = Math.round(p * 100) + '%'; }, { unlocked: save.unlocked || ['viking', 'knight'], topChapter: Math.max(1, topCh || 1) }).then(() => {
         showHub(); requestAnimationFrame(frame);
