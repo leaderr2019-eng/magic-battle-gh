@@ -1468,7 +1468,7 @@
       '<button class="btn blue hb" data-act="clans" title="' + t('clans') + '">' + mImg('mnu_shield_herald.png') + (save.bosses[4] ? (save.clan && (MB.clanKeys(save) > 0 || MB.clanHasRewards(save)) ? '<span class="dot">!</span>' : '') : '<span class="lk">' + ic('lock') + '</span>') + '</button>' +
       '</div>';
     applyUILang();
-    if (!save.name) showNamePrompt(); else if (!save.seenIntro) { save.seenIntro = true; persist(); showHelp(); } else if (d.canClaim && !showHub.shown) { showHub.shown = true; showDaily(); }
+    if (!save.name) showNamePrompt(); else if (!localStorage.getItem('magicbattle_tutorial_done_v1') && !save.seenIntro) { if (window.__startTutorialIfNeeded) window.__startTutorialIfNeeded(); } else if (d.canClaim && !showHub.shown) { showHub.shown = true; showDaily(); }
   }
   function refreshHubAvatar() {
     const btn = ui && ui.querySelector('.pava');
