@@ -28,6 +28,21 @@
     allowGuests: true
   };
 </script>
+
+<!-- VK Bridge — для запуска в VK Games -->
+<script src="https://unpkg.com/@vkontakte/vk-bridge/dist/browser.min.js"></script>
+<script>
+  (function() {
+    if (window.vkBridge) {
+      vkBridge.send('VKWebAppInit').then(function() {
+        console.log('[VK] VKWebAppInit OK');
+      }).catch(function(e) {
+        console.warn('[VK] VKWebAppInit failed:', e);
+      });
+    }
+  })();
+</script>
+
 <!-- Pikabu Games SDK — грузим только на площадке Пикабу -->
 <script>
   if (location.hostname.indexOf('pikabu') >= 0 || document.referrer.indexOf('pikabu') >= 0) {
@@ -42,6 +57,7 @@
 <script src="js/core.js"></script>
 <script src="js/net.js"></script>
 <script src="js/art.js"></script>
+<script src="js/tutorial.js"></script>
 <script src="js/ui.js"></script>
 </body>
 </html>

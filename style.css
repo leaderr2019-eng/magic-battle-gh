@@ -984,3 +984,79 @@ html, body, button, input, textarea { font-family: var(--font-ui); }
 .settings-gear:hover { transform: scale(1.08) translateX(-2px); }
 .settings-gear:hover img { filter: drop-shadow(0 0 8px #c9a0ff) drop-shadow(0 0 16px #7a4dff) drop-shadow(0 2px 3px rgba(0,0,0,.45)); }
 .bright .settings-gear { width: 44px; height: 44px; }
+
+/* ===== Tutorial overlay ===== */
+#tutorial-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  pointer-events: none;
+  display: none;
+}
+#tutorial-overlay.on {
+  display: block;
+  pointer-events: none; /* не блокируем клики по игре */
+}
+#tutorial-overlay .tut-spotlight {
+  position: absolute;
+  border: 3px solid #ffd45e;
+  border-radius: 16px;
+  box-shadow: 0 0 0 9999px rgba(0,0,0,.55), 0 0 20px #ffd45e;
+  pointer-events: none;
+  transition: all .25s ease;
+  z-index: 101;
+}
+#tutorial-overlay .tut-box {
+  position: absolute;
+  right: 20px;
+  bottom: 20px;
+  left: auto;
+  top: auto;
+  transform: none;
+  width: min(380px, 90vw);
+  background: linear-gradient(180deg, #3a2414, #2a160c);
+  border: 3px solid #ffd45e;
+  border-radius: 18px;
+  padding: 18px 20px 16px;
+  color: #fff8e8;
+  box-shadow: 0 10px 40px rgba(0,0,0,.5);
+  z-index: 102;
+  pointer-events: auto; /* только подсказка кликабельна */
+}
+#tutorial-overlay .tut-title {
+  font-size: 22px;
+  font-weight: 800;
+  color: #ffd45e;
+  margin-bottom: 8px;
+  text-shadow: 0 2px 0 #000;
+}
+#tutorial-overlay .tut-text {
+  font-size: 16px;
+  line-height: 1.45;
+  font-weight: 600;
+  margin-bottom: 14px;
+}
+#tutorial-overlay .tut-buttons {
+  display: flex;
+  gap: 10px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+#tutorial-overlay .tut-btn {
+  background: #5a3a22;
+  color: #fff;
+  border: 2px solid #c9a06a;
+  border-radius: 12px;
+  padding: 8px 16px;
+  font-weight: 700;
+  font-size: 15px;
+  cursor: pointer;
+}
+#tutorial-overlay .tut-btn.primary {
+  background: linear-gradient(180deg, #6ecf3a, #3f9a24);
+  border-color: #2d6e18;
+  color: #fff;
+}
+#tutorial-overlay .tut-btn:hover {
+  filter: brightness(1.1);
+}
