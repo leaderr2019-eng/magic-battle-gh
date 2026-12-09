@@ -4358,22 +4358,25 @@
   }
   function fit() {
     const st = $('#stage'); if (!st) return;
-    const v = viewBox(), portrait = v.h > v.w;
-    const viewW = portrait ? v.h : v.w, viewH = portrait ? v.w : v.h;
+    const v = viewBox();
+    // Не поворачиваем автоматически — это вызывает дёрганье на мобильных
+    const viewW = v.w, viewH = v.h;
     const baseK = Math.min(viewW / W, viewH / H);
     const k = baseK * zoom;
     st.style.transformOrigin = 'center center';
     st.style.left = (v.ox + v.w / 2) + 'px';
     st.style.top = (v.oy + v.h / 2) + 'px';
-    const rot = portrait ? ' rotate(90deg)' : '';
-    // Применяем pan только если увеличено; форма остаётся привязанной к центру
-    st.style.transform = 'translate(calc(-50% + ' + panX + 'px), calc(-50% + ' + panY + 'px))' + rot + ' scale(' + k + ')';
+    // Без поворота — игра остаётся в ландшафте, пользователь сам повернёт телефон
+    st.style.transform = 'translate(calc(-50% + ' + panX + 'px), calc(-50% + ' + panY + 'px)) scale(' + k + ')';
+    // Подсказка о повороте только если сильно портрет и игра не влезает
     let hint = document.getElementById('rot-hint');
-    if (portrait) {
+    const isPortrait = v.h > v.w * 1.3;
+    if (isPortrait && k < 0.5) {
       if (!hint) {
         hint = document.createElement('div');
         hint.id = 'rot-hint';
-        hint.innerHTML = '↻ Поверните телефон для удобства';
+        hint.innerHTML = '↻ Поверните телефон горизонтально';
+        hint.style.cssText = 'position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:rgba(0,0,0,.7);color:#fff;padding:8px 16px;border-radius:8px;z-index:999;font-size:14px;';
         document.body.appendChild(hint);
       }
       hint.style.display = 'block';
@@ -4458,12 +4461,11 @@
     setupPinch();
     fit();
     let fitTimer = 0;
-    const fitSoon = () => { if (fitTimer) return; fitTimer = setTimeout(() => { fitTimer = 0; fit(); }, 80); };
+    const fitSoon = () => { if (fitTimer) return; fitTimer = setTimeout(() => { fitTimer = 0; fit(); }, 200); };
     window.addEventListener('resize', fitSoon);
-    window.addEventListener('orientationchange', () => { setTimeout(fit, 50); setTimeout(fit, 250); setTimeout(fit, 600); });
+    window.addEventListener('orientationchange', () => { setTimeout(fit, 100); setTimeout(fit, 400); });
     if (window.visualViewport) {
       visualViewport.addEventListener('resize', fitSoon);
-      visualViewport.addEventListener('scroll', fitSoon);
     }
     let lastUiTap = 0;
     const onUiTap = e => {
