@@ -1060,3 +1060,34 @@ html, body, button, input, textarea { font-family: var(--font-ui); }
 #tutorial-overlay .tut-btn:hover {
   filter: brightness(1.1);
 }
+
+
+/* ===== Mobile stability ===== */
+html, body {
+  position: fixed;
+  overflow: hidden;
+  width: 100%;
+  height: 100%;
+  height: 100dvh;
+  overscroll-behavior: none;
+  -webkit-overflow-scrolling: auto;
+}
+#stage {
+  will-change: transform;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+#rot-hint {
+  position: fixed;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(0,0,0,.75);
+  color: #fff;
+  padding: 8px 14px;
+  border-radius: 10px;
+  z-index: 9999;
+  font-size: 13px;
+  font-weight: 600;
+  pointer-events: none;
+}
