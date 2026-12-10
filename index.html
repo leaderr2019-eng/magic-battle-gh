@@ -45,13 +45,61 @@
 
 <!-- Pikabu Games SDK — грузим только на площадке Пикабу -->
 <script>
+  window.__pkbSdk = null;
+  window.__pkbStarted = false;
+
+  // Вызвать, когда игра полностью готова (после загрузки ресурсов и первого экрана)
+  window.pkbGameStarted = function() {
+    if (window.__pkbStarted || !window.__pkbSdk) return;
+    window.__pkbStarted = true;
+    try { window.__pkbSdk.gameStarted(); } catch (e) { console.warn('[pkb] gameStarted', e); }
+  };
+
+  window.__pkbSdkReady = async function() {
+    try {
+      if (typeof PkbSDK === 'undefined') return;
+      const sdk = await PkbSDK.init();
+      window.__pkbSdk = sdk;
+      console.log('[pkb] SDK init OK');
+
+      // Preloader ad (only before gameStarted, mobile)
+      try {
+        if (sdk.ads && sdk.ads.preloader) {
+          const can = await sdk.ads.preloader.canShow();
+          if (can) {
+            // пауза возможного раннего аудио
+            try { if (window.Howler) Howler.mute(true); } catch(e) {}
+            await sdk.ads.preloader.show();
+            try { if (window.Howler) Howler.mute(false); } catch(e) {}
+          }
+        }
+      } catch (e) { console.warn('[pkb] preloader', e); }
+
+      // Если игра уже успела загрузиться — сразу сообщаем о старте
+      if (document.readyState === 'complete') {
+        setTimeout(window.pkbGameStarted, 100);
+      }
+    } catch (e) {
+      console.warn('[pkb] init failed', e);
+    }
+  };
+
   if (location.hostname.indexOf('pikabu') >= 0 || document.referrer.indexOf('pikabu') >= 0) {
     const s = document.createElement('script');
     s.src = 'https://games.pikabu.ru/sdk/sdk.js';
     s.async = true;
     s.onload = () => window.__pkbSdkReady && window.__pkbSdkReady();
+    s.onerror = () => console.warn('[pkb] SDK load failed');
     document.head.appendChild(s);
   }
+
+  // Fallback: если SDK не загрузился или мы не на Пикабу — просто продолжаем
+  window.addEventListener('load', function() {
+    // Даём время на показ прелоадера, затем сигналим о старте
+    setTimeout(function() {
+      if (window.__pkbSdk && !window.__pkbStarted) window.pkbGameStarted();
+    }, 500);
+  });
 </script>
 <script src="js/sprites.js"></script>
 <script src="js/core.js"></script>
