@@ -356,7 +356,18 @@
     }
     throw lastErr || new Error('network');
   }
+  /** Какого игрока касается запрос (по телу или адресу) — чтобы ключ всегда соответствовал именно ему, а не «текущему сохранению». */
+  function requestPlayerId(path, body) {
+    let id = body && (body.playerId || (body.player && body.player.id) || body.actorId) || '';
+    if (!id) { const m = /[?&]playerId=([^&]+)/.exec(path) || /^\/saves\/([^/?]+)/.exec(path); if (m) { try { id = decodeURIComponent(m[1]); } catch (e) { id = m[1]; } } }
+    return String(id || '');
+  }
   async function api(method, path, body, opts) {
+    const rid = requestPlayerId(path, body);
+    if (rid && isVkpId(rid) && root.VKP && !(opts && opts.key !== undefined)) {
+      if (!root.VKP.key) { try { await root.VKP.ready; } catch (e) { /* */ } }
+      if (root.VKP.key) opts = Object.assign({}, opts, { key: root.VKP.key });   // для аккаунта VK Play — всегда ключ, выданный сервером
+    }
     if (currentSaveRef && isVkpId(currentSaveRef.playerId) && root.VKP && !root.VKP.key && !(opts && opts.key !== undefined)) {
       try { await root.VKP.ready; } catch (e) { /* */ }                         // ждём ключ от сервера (до 3 с), а не шлём запрос со старым ключом
       if (!root.VKP.key) { const err = new Error('no_key'); err.code = 'no_key'; err.status = 0; throw err; }
