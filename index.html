@@ -64,7 +64,9 @@
 
       // Preloader ad (only before gameStarted, mobile)
       try {
-        if (sdk.ads && sdk.ads.preloader) {
+        let host = ''; try { host = (document.referrer || '') + ' ' + (location.ancestorOrigins ? Array.prototype.join.call(location.ancestorOrigins, ' ') : ''); } catch (e) {}
+        const onVkPlay = /vkplay/i.test(host) && !/pikabu/i.test(host);   // на VK Play реклама запрещена
+        if (!onVkPlay && sdk.ads && sdk.ads.preloader) {
           const can = await sdk.ads.preloader.canShow();
           if (can) {
             // пауза возможного раннего аудио
@@ -101,6 +103,9 @@
     }, 500);
   });
 </script>
+<!-- VK Play: единый аккаунт и платежи (работает только внутри iframe VK Play) -->
+<script src="//vkplay.ru/app/52280/static/mailru.core.js"></script>
+<script src="js/vkplay.js"></script>
 <script src="js/sprites.js"></script>
 <script src="js/core.js"></script>
 <script src="js/net.js"></script>
