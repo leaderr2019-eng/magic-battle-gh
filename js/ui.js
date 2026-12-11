@@ -2709,7 +2709,8 @@
     }
     VKP.pay(vkpProductId(d)).catch(e => {
       const map = { already_owned: T('Этот герой уже куплен', 'You already own this hero'), billing_not_configured: T('Оплата временно недоступна', 'Payments are temporarily unavailable') };
-      toast(map[e.code] || T('Не удалось открыть оплату, попробуйте позже', 'Could not open the payment window, try again later'));
+      console.warn('[vkp] pay', e && (e.code || e.message), e && e.data);
+      toast(map[e.code] || (T('Не удалось открыть оплату, попробуйте позже', 'Could not open the payment window, try again later') + ' (' + ((e && (e.code || e.message)) || '?') + ')'));
     });
   }
   function buyReal(d) {
