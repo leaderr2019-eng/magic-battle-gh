@@ -1463,7 +1463,7 @@
       '<button class="btn blue hb" data-act="heroes" title="' + t('heroes') + '">' + mImg('mnu_helm.png') + (freeTotal() ? '<span class="dot">' + freeTotal() + '</span>' : '') + '</button>' +
       '<button class="btn red hb" data-act="lair" title="' + t('lair') + '">' + mImg('mnu_skull.png') + (save.bosses[1] ? '' : '<span class="lk">' + ic('lock') + '</span>') + '</button>' +
       '<button class="btn purple hb" data-act="coliseum" title="' + t('coliseum') + '">' + mImg('mnu_shield_round.png') + (MB.coliseumOpen(save) ? '' : '<span class="lk">' + ic('lock') + '</span>') + '</button>' +
-      '<button class="btn gold pale hb" data-act="shop" title="' + t('shop') + '">' + mImg('mnu_bag.png') + (totalAdsLeft() ? '<span class="dot">' + totalAdsLeft() + '</span>' : '') + '</button>' +
+      '<button class="btn gold pale hb" data-act="shop" title="' + t('shop') + '">' + mImg('mnu_bag.png') + (shopFreeLeft() ? '<span class="dot">' + shopFreeLeft() + '</span>' : '') + '</button>' +
       '<button class="btn copper hb" data-act="rating" title="' + t('rating') + '">' + mImg('mnu_trophy.png') + '</button>' +
       '<button class="btn blue hb" data-act="clans" title="' + t('clans') + '">' + mImg('mnu_shield_herald.png') + (save.bosses[4] ? (save.clan && (MB.clanKeys(save) > 0 || MB.clanHasRewards(save)) ? '<span class="dot">!</span>' : '') : '<span class="lk">' + ic('lock') + '</span>') + '</button>' +
       '</div>';
@@ -1658,6 +1658,9 @@
       big.setAttribute('style', ART.ptStyle(ptSel, 240));
     }, { passive: false });
   }
+  // Реклама запрещена на VK Play — там вместо неё ежедневный подарок. На остальных площадках (Пикабу) реклама работает как раньше.
+  function adsOff() { return !!(window.VKP && window.VKP.active); }
+  function shopFreeLeft() { return adsOff() ? giftLeft() : totalAdsLeft(); }
   function ensureAdsDay() {
     // Сутки рекламы: с 03:00 UTC до 03:00 UTC следующего дня
     const t = MB.adsDayKey ? MB.adsDayKey(now()) : MB.utc3DayKey(now());
@@ -1671,6 +1674,14 @@
   function adsLeft() { const a = ensureAdsDay(); return Math.max(0, MB.SHOP.ads.perDay - a.n); }
   function potAdsLeft() { const a = ensureAdsDay(); return Math.max(0, (MB.SHOP.ads.potPerDay || 5) - (a.potN || 0)); }
   function totalAdsLeft() { return adsLeft() + potAdsLeft(); }
+  // Ежедневный подарок (заменил рекламу): сутки считаются от 03:00 UTC до 03:00 UTC следующего дня
+  function ensureGiftDay() {
+    const t = MB.adsDayKey ? MB.adsDayKey(now()) : MB.utc3DayKey(now());
+    if (!save.gift || typeof save.gift !== 'object') save.gift = { date: '' };
+    if (save.gift.date === t) return save.gift;
+    return { date: t, fresh: true };
+  }
+  function giftLeft() { return ensureGiftDay().fresh ? 1 : 0; }
   function freeTotal() { return save.unlocked.reduce((a, k) => a + MB.freePts(save.heroes[k]), 0); }
   function showHelp() {
     openModal('<div class="panel win" style="position:relative"><h2 class="out">' + T('Как играть', 'How to play') + '</h2><div class="paper" style="font-size:17px;line-height:1.5;font-weight:600">' +
@@ -2489,7 +2500,7 @@
     if (tab) shopTab = tab; closeModal();
     scene = { mode: 'menu', bg: scene.bg };
     MUSIC.sync('menu'); BV = null;
-    const tabs = [['chests', T('Сундуки','Chests')], ['energy', T('Энергия','Energy')], ['ore', T('Руда','Ore')], ['free', T('Реклама','Ads')], ['heroes', T('Герои','Heroes')], ['gems', T('Изумруды','Emeralds')], ['clan', T('Лавка Клана','Clan Shop')]].map(x => '<button class="btn small ' + (shopTab === x[0] ? 'gold' : '') + '" data-act="shoptab" data-t="' + x[0] + '">' + x[1] + (x[0] === 'free' && totalAdsLeft() ? ' (' + totalAdsLeft() + ')' : '') + '</button>').join('');
+    const tabs = [['chests', T('Сундуки','Chests')], ['energy', T('Энергия','Energy')], ['ore', T('Руда','Ore')], ['free', adsOff() ? T('Подарки','Gifts') : T('Реклама','Ads')], ['heroes', T('Герои','Heroes')], ['gems', T('Изумруды','Emeralds')], ['clan', T('Лавка Клана','Clan Shop')]].map(x => '<button class="btn small ' + (shopTab === x[0] ? 'gold' : '') + '" data-act="shoptab" data-t="' + x[0] + '">' + x[1] + (x[0] === 'free' && shopFreeLeft() ? ' (' + shopFreeLeft() + ')' : '') + '</button>').join('');
     let banner = '', cards = '', gridCls = 'shopgrid', foot = '';
     const price = (gems, i) => '<button class="btn small blue" data-act="buygems" data-i="' + i + '" ' + (save.gems < gems ? 'disabled' : '') + '>' + ic('gem') + gems + '</button>';
     showShop.items = [];
@@ -2525,7 +2536,7 @@
         if (x.kind === 'key') cards += '<div class="shopcard"><img class="mb-ic" src="assets/ui/key_clan.webp" alt=""><b>Ключ босса</b><span>+1 бой · есть: ' + MB.clanKeys(save) + '</span><div class="shopcard-btns"><button class="btn small blue" data-act="buygems" data-i="' + i + '" ' + (save.gems < x.gems ? 'disabled' : '') + '>' + ic('gem') + x.gems + '</button></div></div>';
       });
     }
-    if (shopTab === 'free') {
+    if (shopTab === 'free' && !adsOff()) {
       const L = adsLeft(), amt = adReward();
       const PL = potAdsLeft(), pMax = MB.SHOP.ads.potPerDay || 5, pKey = MB.SHOP.ads.potType || 's', P = MB.POTIONS[pKey];
       const adResetTarget = MB.nextAdsResetMs(now());
@@ -2546,6 +2557,21 @@
       cards += '<div class="shopcard wide">' + ART.icon('potion', '#5db3f0') + '<b>' + T('Реклама за', 'Ad for') + ' ' + pNm + '</b><span>' + T('Посмотрите короткий ролик и получите', 'Watch a short video and get') + ' ' + pNm + ' (+' + P.amt + ' ' + T('энергии', 'energy') + '). ' + T('Осталось сегодня:', 'Left today:') + ' <b id="shop-pot-ads-left">' + PL + '</b> ' + T('из', 'of') + ' ' + pMax + '.</span>' +
         '<div class="shopcard-btns"><button class="btn small green" data-act="adpot" ' + (PL ? '' : 'disabled') + '>▶ ' + T('Смотреть', 'Watch') + '</button></div></div>';
     }
+    if (shopTab === 'free' && adsOff()) {
+      const G = MB.SHOP.gift, left = giftLeft(), pKey = G.potType || 's', P = MB.POTIONS[pKey], pNm = potionName(pKey);
+      const resetTarget = MB.nextAdsResetMs(now());
+      const resetStr = MB.formatDuration(Math.max(0, resetTarget - Date.now()), true, I18N.lang);
+      const rH = MB.ADS_RESET_UTC_HOUR != null ? MB.ADS_RESET_UTC_HOUR : 3;
+      const rM = MB.ADS_RESET_UTC_MINUTE != null ? MB.ADS_RESET_UTC_MINUTE : 0;
+      const rLbl = String(rH).padStart(2, '0') + ':' + String(rM).padStart(2, '0') + ' UTC';
+      banner = '<div class="paper shopbanner ad-reset-banner">' +
+        '<div style="flex:1;text-align:center">' +
+          '<b>' + T('Ежедневный подарок', 'Daily gift') + '</b>' +
+          '<span class="note">' + T('Обновление каждый день в', 'Refreshes every day at') + ' <b>' + rLbl + '</b> · ' + T('До обновления:', 'Until refresh:') + ' <b id="shop-ads-reset-timer" style="color:#c4841a" data-target="' + resetTarget + '">' + resetStr + '</b></span>' +
+        '</div></div>';
+      cards += '<div class="shopcard wide">' + ic('spark') + '<b>' + T('Подарок дня', 'Gift of the day') + '</b><span>' + T('Заходите каждый день и забирайте', 'Come back daily and claim') + ' ' + G.sparks + ' ' + T('Искр', 'Sparks') + ' + ' + pNm + ' (+' + P.amt + ' ' + T('энергии', 'energy') + ').</span>' +
+        '<div class="shopcard-btns"><button class="btn small green" data-act="gift" ' + (left ? '' : 'disabled') + '>' + (left ? T('Забрать', 'Claim') : T('Получено', 'Claimed')) + '</button></div></div>';
+    }
     if (shopTab === 'heroes') {
       MB.SKIN_PACKS.forEach(p => {
         const owned = save.skins && save.skins[p.hero];
@@ -2558,13 +2584,13 @@
           (own ? '<span class="owned">✔ В отряде</span>' : '<button class="btn small gold" data-act="buyreal" data-hero="' + k + '">' + H.shop.price + ' ₽</button>') +
           '<button class="btn small" data-act="bioshop" data-k="' + k + '">История</button></div></div>';
       });
-      foot = '<p class="note out shopfoot">' + T('Это прототип: покупки за рубли тестовые, деньги не списываются. В игре здесь откроется оплата площадки.', 'Prototype: ruble purchases are simulated and not charged. Platform billing will appear in the live build.') + '</p>';
+      foot = (window.VKP && VKP.active) || window.PikabuSDK ? '' : '<p class="note out shopfoot">' + T('Это прототип: покупки за рубли тестовые, деньги не списываются. В игре здесь откроется оплата площадки.', 'Prototype: ruble purchases are simulated and not charged. Platform billing will appear in the live build.') + '</p>';
     }
     if (shopTab === 'gems') {
       MB.SHOP.gems.forEach((x, i) => {
         cards += '<div class="shopcard">' + ic('gem') + '<b>' + x.gems + ' ' + T('Изумрудов', 'Emeralds') + '</b><span>' + (i === 3 ? T('Лучшая цена','Best value') : i === 2 ? T('Популярно','Popular') : T('Набор изумрудов','Emerald pack')) + '</span><div class="shopcard-btns"><button class="btn small gold" data-act="buyreal" data-g="' + i + '">' + x.rub + ' ₽</button></div></div>';
       });
-      foot = '<p class="note out shopfoot">' + T('Это прототип: покупки за рубли тестовые, деньги не списываются. В игре здесь откроется оплата площадки.', 'Prototype: ruble purchases are simulated and not charged. Platform billing will appear in the live build.') + '</p>';
+      foot = (window.VKP && VKP.active) || window.PikabuSDK ? '' : '<p class="note out shopfoot">' + T('Это прототип: покупки за рубли тестовые, деньги не списываются. В игре здесь откроется оплата площадки.', 'Prototype: ruble purchases are simulated and not charged. Platform billing will appear in the live build.') + '</p>';
     }
     ui.innerHTML = topbar(t('shop'), showShop.back || 'hub') + '<div class="shop shop-fit"><div class="tabs" style="justify-content:flex-start;margin-bottom:10px;flex:none">' + tabs + '</div>' + banner + '<div class="' + gridCls + '">' + cards + '</div>' + foot + '</div>';
     applyUILang();
@@ -2599,9 +2625,9 @@
         node.textContent = '0м 00с';
         stopShopAdsResetTimer();
         // Ровно 03:00 UTC — новый рекламный день
-        ensureAdsDay();
+        if (!adsOff()) ensureAdsDay();
         persist();
-        toast('Лимиты рекламы обновлены!');
+        toast(adsOff() ? T('Новый ежедневный подарок!', 'New daily gift!') : 'Лимиты рекламы обновлены!');
         setTimeout(() => {
           if (document.querySelector('.shop') && shopTab === 'free') showShop('free');
         }, 80);
@@ -2613,7 +2639,6 @@
     shopAdsResetTimerId = setInterval(tick, 1000);
   }
 
-  function adReward() { return MB.SHOP.ads.reward || 100; }
   function buy(i) {
     const o = showShop.items[i]; if (!o) return;
     if (o.cc) { if ((save.ccoin || 0) < o.cc) return; save.ccoin -= o.cc; }
@@ -2636,7 +2661,59 @@
     if (o.chest) { const it = grantChest(MB.topChapter(save), o.chest); persist(); openModal('<div class="panel win" style="width:640px"><h2 class="out">' + (I18N.lang==='en' && CHEST_EN[o.chest] ? CHEST_EN[o.chest] : MB.CHESTS[o.chest].name) + '</h2><div class="paper">' + itemCardHtml(it, save.team[0], false) + '<p class="note" style="margin-top:6px">Вещь лежит в сумке на экране «Герои».</p></div><div class="foot"><button class="btn green" data-act="closeopen">Отлично</button></div></div>'); }
     else showShop();
   }
+  /* ---------- Платежи VK Play ---------- */
+  function vkpProductId(d) { return d.hero ? 'hero_' + d.hero : 'gems_' + MB.SHOP.gems[+d.g].gems; }
+  function vkpGrant(productId) {
+    let m = /^gems_(\d+)$/.exec(productId);
+    if (m) { const n = +m[1]; save.gems += n; setTimeout(() => SFX.play('gem_gain', 0.74), 180); toast('+' + n + ' ' + T('Изумрудов', 'Emeralds')); return true; }
+    m = /^hero_(\w+)$/.exec(productId);
+    if (m && MB.HEROES[m[1]]) {
+      if (save.unlocked.indexOf(m[1]) < 0) { save.unlocked.push(m[1]); setTimeout(() => SFX.play('hero_unlock', 0.84), 220); }
+      toast(heroLoc(m[1], 'full') + T(' в вашем отряде!', ' joined your squad!')); return true;
+    }
+    return false;
+  }
+  let vkpClaiming = false;
+  /** Забирает оплаченные заказы: начисляет у себя (один раз на заказ — ведём список в сохранении) и подтверждает серверу. */
+  function vkpClaimPending() {
+    if (vkpClaiming || !window.VKP || !VKP.canPay()) return;
+    vkpClaiming = true;
+    VKP.pending().then(list => {
+      let granted = false;
+      list.forEach(o => {
+        if (!save.paidOrders) save.paidOrders = [];
+        if (save.paidOrders.indexOf(o.orderId) < 0) {
+          if (!vkpGrant(o.productId)) return;
+          save.paidOrders.push(o.orderId); if (save.paidOrders.length > 300) save.paidOrders.shift();
+          granted = true;
+        }
+      });
+      if (granted) { persist(); if (MB.net && MB.net.cloud) MB.net.cloud.pushNow(false); }
+      // подтверждаем после того, как начисление записано в сохранение
+      setTimeout(() => list.forEach(o => { if (save.paidOrders && save.paidOrders.indexOf(o.orderId) >= 0) VKP.ack(o.orderId).catch(() => {}); }), 600);
+      if (granted && document.querySelector('.shop')) showShop();
+    }).catch(() => {}).then(() => { vkpClaiming = false; });
+  }
+  if (window.VKP) {
+    VKP.onPaid = () => { setTimeout(vkpClaimPending, 800); setTimeout(vkpClaimPending, 4000); };
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') vkpClaimPending(); });
+  }
+  function vkpBuy(d) {
+    if (!VKP.canPay()) {
+      const need = VKP.active && VKP.loginStatus === 0;
+      openModal('<div class="panel win" style="width:600px"><h2 class="out">' + T('Покупка', 'Purchase') + '</h2><div class="paper" style="text-align:center;font-weight:700">' +
+        (need ? T('Чтобы покупать, войдите в аккаунт VK Play. Так покупки и прогресс сохранятся на любом устройстве.', 'Sign in to VK Play to buy. Purchases and progress will follow you across devices.') :
+                T('Не удалось подключиться к аккаунту VK Play. Обновите страницу и попробуйте ещё раз.', 'Could not connect to your VK Play account. Reload the page and try again.')) + '</div>' +
+        '<div class="foot">' + (need ? '<button class="btn green" data-act="vkplogin">' + T('Войти', 'Sign in') + '</button>' : '') + '<button class="btn" data-act="close">' + T('Закрыть', 'Close') + '</button></div></div>');
+      return;
+    }
+    VKP.pay(vkpProductId(d)).catch(e => {
+      const map = { already_owned: T('Этот герой уже куплен', 'You already own this hero'), billing_not_configured: T('Оплата временно недоступна', 'Payments are temporarily unavailable') };
+      toast(map[e.code] || T('Не удалось открыть оплату, попробуйте позже', 'Could not open the payment window, try again later'));
+    });
+  }
   function buyReal(d) {
+    if (window.VKP && VKP.active) { vkpBuy(d); return; }
     const sdk = window.PikabuSDK;
     if (sdk && sdk.store && typeof sdk.store.purchase === 'function') {
       const productId = d.hero
@@ -2688,6 +2765,7 @@
       MB.RARITY.map((R, i) => '<div class="chrow"><span style="color:' + R.color + '">■</span> ' + R.name + '<b>' + C.chance[i] + '%</b></div>').join('') +
       '<p class="note" style="margin-top:8px">Слот вещи (оружие, шлем, нагрудник, перчатки, сапоги, амулет) выпадает с равным шансом.</p></div></div>');
   }
+  function adReward() { return MB.SHOP.ads.reward || 100; }
   function watchAd(kind) {
     const isPot = kind === 'pot';
     if (isPot ? !potAdsLeft() : !adsLeft()) return;
@@ -2734,6 +2812,18 @@
       if (el) el.textContent = t;
       if (t <= 0) { clearInterval(iv); closeModal(); grantReward(); }
     }, 1000);
+  }
+
+  function claimGift() {
+    if (!giftLeft()) return;
+    const G = MB.SHOP.gift, pKey = G.potType || 's', P = MB.POTIONS[pKey];
+    save.gift = { date: ensureGiftDay().date };
+    save.sparks += G.sparks;
+    save.potions[pKey] = (save.potions[pKey] || 0) + (G.potN || 1);
+    SFX.play('daily_reward', 0.8);
+    persist();
+    showShop('free');
+    toast('+' + G.sparks + ' ' + T('Искр', 'Sparks') + ' · ' + P.name);
   }
 
   /* ---------- Колизей ---------- */
@@ -3958,7 +4048,7 @@
       finish();
     },
     buygems: d => buy(+d.i), buyreal: d => buyReal(d), chance: d => showChances(d.c),
-    ad: () => watchAd('sparks'), adpot: () => watchAd('pot'), closeopen: () => { closeModal(); showShop(shopTab); },
+    ad: () => { if (!adsOff()) watchAd('sparks'); }, adpot: () => { if (!adsOff()) watchAd('pot'); }, gift: () => claimGift(), vkplogin: () => { closeModal(); if (window.VKP) VKP.login(); }, closeopen: () => { closeModal(); showShop(shopTab); },
     flee: () => {
       if (!BV) return;
       openModal('<div class="panel win" style="width:480px"><h2 class="out">' + t('flee') + '</h2><div class="paper" style="text-align:center;font-weight:700">' +
@@ -4530,7 +4620,12 @@ cv.addEventListener('click', onCanvas); cv.addEventListener('pointerdown', onDow
     ui.innerHTML = '<div class="loading"><img class="loading-bg" src="assets/ui/loading_screen.webp" alt="" fetchpriority="high" decoding="sync"><div class="bar"><i id="ld" style="width:0"></i><div class="load-label">Идёт загрузка</div></div></div>';
     applyUILang();
     const startAssetLoad = () => {
-      bootNetwork();
+      // аккаунт VK Play (если открыты на платформе) должен быть известен до привязки облака и рейтинга
+      (window.VKP ? window.VKP.ready : Promise.resolve()).then(() => {
+        if (MB.net && typeof MB.net.attachContext === 'function') MB.net.attachContext(save, persist);
+        bootNetwork();
+        vkpClaimPending();
+      });
       const topCh = (typeof MB.topChapter === 'function') ? MB.topChapter(save) : 1;
       ART.load(p => { const b = $('#ld'); if (b) b.style.width = Math.round(p * 100) + '%'; }, { unlocked: save.unlocked || ['viking', 'knight'], topChapter: Math.max(1, topCh || 1) }).then(() => {
         showHub(); requestAnimationFrame(frame);

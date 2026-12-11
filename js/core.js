@@ -28,7 +28,8 @@
     chests: [{ chest: 'green', gems: 50 }, { chest: 'blue', gems: 120 }, { chest: 'purple', gems: 300 }, { chest: 'gold', gems: 800 }],
     ore: [{ ore: 30, gems: 60 }, { ore: 100, gems: 180 }, { ore: 300, gems: 480 }],
     gems: [{ gems: 100, rub: 49 }, { gems: 550, rub: 199 }, { gems: 1200, rub: 399 }, { gems: 3000, rub: 899 }],
-    ads: { perDay: 10, reward: 100, potPerDay: 5, potType: 's' }
+    ads: { perDay: 10, reward: 100, potPerDay: 5, potType: 's' },
+    gift: { sparks: 300, potType: 's', potN: 1 }   // ежедневный подарок: вместо рекламы на VK Play, где реклама запрещена
   };
   // Эксклюзивные наборы: легендарные вещи одного героя + его облик. id — префикс спрайтов и суффикс иконок
   MB.SKIN_PACKS = [
@@ -395,7 +396,7 @@
       progress: {}, bosses: {}, lair: { date: '', used: {}, diff: {} }, daily: { week: '', claimed: [] },
       skins: {}, skinUse: {}, ckeys: { date: '', free: 2, paid: 0 },
       team: ['viking', 'knight'], auto: false, speed: 1, seenIntro: false, musicMuted: false, musicVol: 0.3, sfxVol: 0.2, sfxMuted: false, lang: 'ru',
-      gems: 50, energy: { val: 200, ts: Date.now() }, potions: { s: 1, m: 0, l: 0 }, energyElixir: false, ads: { date: '', n: 0, potN: 0 }, col: { best: 0 }, clan: null };
+      gems: 50, energy: { val: 200, ts: Date.now() }, potions: { s: 1, m: 0, l: 0 }, energyElixir: false, ads: { date: '', n: 0, potN: 0 }, gift: { date: '' }, paidOrders: [], col: { best: 0 }, clan: null };
     MB.HERO_ORDER.forEach(k => { s.heroes[k] = { lvl: 1, xp: 0, tr: MB.newTree(), resets: 0, equip: {} }; });
     return s;
   };

@@ -66,6 +66,11 @@
 
   // Читает игрока из SDK площадки (если доступен)
   function readSdkPlayer() {
+    // VK Play: аккаунт платформы (js/vkplay.js). id вида vkp_<uid> одинаков на всех устройствах игрока.
+    try {
+      const v = root.VKP;
+      if (v && v.uid) return { id: 'vkp_' + v.uid, name: sanitizeName(v.nick || ''), avatar: v.avatar || '', source: 'sdk' };
+    } catch (e) { /* */ }
     const sdk = getPlatformSdk();
     if (!sdk) return null;
     try {
@@ -183,7 +188,9 @@
   function resolvePlayerProfile(save) {
     const v = validateAccount(save || {});
     if (save) {
-      if (!save.cloudKey) save.cloudKey = randomKey();
+      // Аккаунт VK Play: ключ выдаёт сервер и он одинаков на всех устройствах игрока (иначе прогресс не переходит между устройствами)
+      if (/^vkp_/.test(v.id) && root.VKP && root.VKP.key) save.cloudKey = root.VKP.key;
+      else if (!save.cloudKey) save.cloudKey = randomKey();
       save.playerId = v.id;
       save.authSource = v.source;
       save.authVerified = !!v.verified;
@@ -300,6 +307,7 @@
   let pollTimer = null;
   let lastPollAt = 0;
   let ws = null;
+  let wsGen = 0, wsTimer = 0;
   let currentSaveRef = null;
   let currentPersistRef = null;
 
@@ -480,17 +488,31 @@
     if (!isRemoteEnabled()) return;
     const targetId = clanId || cfg.sharedClanId;
     if (cfg.wsUrl && typeof WebSocket !== 'undefined') {
+      // Одно активное соединение. Раньше connect() закрывал прежний сокет, а его onclose запускал ещё один connect —
+      // соединения бесконечно закрывали друг друга («connected → disconnected, reconnecting…» в консоли).
+      const gen = ++wsGen;
+      if (wsTimer) { clearTimeout(wsTimer); wsTimer = 0; }
+      let attempt = 0;
+      const detach = sock => { if (!sock) return; sock.onopen = sock.onmessage = sock.onclose = sock.onerror = null; try { sock.close(); } catch (e) { /* */ } };
+      const scheduleReconnect = () => {
+        if (gen !== wsGen || wsTimer) return;
+        const delay = Math.min(30000, 2000 * Math.pow(2, Math.min(attempt, 4))) + Math.floor(Math.random() * 1000);
+        attempt++;
+        wsTimer = setTimeout(() => { wsTimer = 0; connect(); }, delay);
+      };
       const connect = () => {
+        if (gen !== wsGen) return;
         try {
-          if (ws) { try { ws.close(); } catch (e) { /* */ } }
+          detach(ws); ws = null;
           const sep = cfg.wsUrl.indexOf('?') >= 0 ? '&' : '?';
-          ws = new WebSocket(cfg.wsUrl + sep + 'clanId=' + encodeURIComponent(targetId));
-          ws.onopen = () => { console.log('[ws] connected', targetId); };
-          ws.onmessage = evt => {
+          const sock = new WebSocket(cfg.wsUrl + sep + 'clanId=' + encodeURIComponent(targetId));
+          ws = sock;
+          sock.onopen = () => { attempt = 0; console.log('[ws] connected', targetId); };
+          sock.onmessage = evt => {
             try {
               const msg = JSON.parse(evt.data);
               if (msg && msg.type === 'ping') {
-                ws.send(JSON.stringify({ type: 'pong', ts: Date.now() }));
+                sock.send(JSON.stringify({ type: 'pong', ts: Date.now() }));
                 return;
               }
               if (msg && msg.type === 'clan_disbanded' && currentSaveRef && currentSaveRef.clan && currentSaveRef.clan.id === msg.clanId) {
@@ -505,12 +527,9 @@
               }
             } catch (e) { /* */ }
           };
-          ws.onclose = () => {
-            console.log('[ws] disconnected, reconnecting...');
-            setTimeout(connect, 3000);
-          };
-          ws.onerror = () => { try { ws.close(); } catch (e) {} };
-        } catch (e) { setTimeout(connect, 5000); }
+          sock.onclose = () => { if (ws === sock) ws = null; scheduleReconnect(); };
+          sock.onerror = () => { /* за ошибкой всегда следует onclose — переподключение запланирует он */ };
+        } catch (e) { scheduleReconnect(); }
       };
       connect();
     }
