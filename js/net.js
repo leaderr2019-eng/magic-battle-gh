@@ -324,7 +324,10 @@
   const NET = { awake: false, ready: false, lastOkAt: 0, lastError: null, onAuthProblem: null };
   const apiBase = () => String(cfg.apiUrl || '').replace(/\/+$/, '');
   const sleep = ms => new Promise(r => setTimeout(r, ms));
-  const playerKey = () => (currentSaveRef && currentSaveRef.cloudKey) || '';
+  // Для аккаунта VK Play ключ всегда тот, что выдал сервер (VKP.key): старый случайный ключ из локального сохранения использовать нельзя — это давало 403 bad_key.
+  const isVkpId = id => /^vkp_/.test(String(id || ''));
+  const effKey = sv => (sv && isVkpId(sv.playerId) && root.VKP && root.VKP.key) || (sv && sv.cloudKey) || '';
+  const playerKey = () => effKey(currentSaveRef);
 
   async function netFetch(path, init, opts) {
     init = init || {}; opts = opts || {};
@@ -354,6 +357,10 @@
     throw lastErr || new Error('network');
   }
   async function api(method, path, body, opts) {
+    if (currentSaveRef && isVkpId(currentSaveRef.playerId) && root.VKP && !root.VKP.key && !(opts && opts.key !== undefined)) {
+      try { await root.VKP.ready; } catch (e) { /* */ }                         // ждём ключ от сервера (до 3 с), а не шлём запрос со старым ключом
+      if (!root.VKP.key) { const err = new Error('no_key'); err.code = 'no_key'; err.status = 0; throw err; }
+    }
     const init = { method: method };
     if (body !== undefined && body !== null) { init.headers = { 'Content-Type': 'application/json' }; init.body = JSON.stringify(body); }
     const res = await netFetch(path, init, opts);
@@ -423,7 +430,7 @@
   }
   async function cloudPush(force) {
     const save = CLOUD.getSave && CLOUD.getSave();
-    if (!save || !save.playerId || !save.cloudKey || CLOUD.pushing || !isRemoteEnabled()) return false;
+    if (!save || !save.playerId || !effKey(save) || CLOUD.pushing || !isRemoteEnabled()) return false;
     CLOUD.pushing = true; CLOUD.state = 'syncing';
     try {
       const r = await cloudPut(save, force);
@@ -432,7 +439,7 @@
     } catch (e) {
       if (e.status === 409) {       // на сервере прогресс продвинутее (играли с другого устройства) — предлагаем восстановить
         CLOUD.state = 'conflict';
-        try { const remote = await cloudGet(save.playerId, save.cloudKey); if (remote.found && CLOUD.hooks && CLOUD.hooks.onRestore) CLOUD.hooks.onRestore(remote, { reason: 'conflict' }); } catch (e2) { /* */ }
+        try { const remote = await cloudGet(save.playerId, effKey(save)); if (remote.found && CLOUD.hooks && CLOUD.hooks.onRestore) CLOUD.hooks.onRestore(remote, { reason: 'conflict' }); } catch (e2) { /* */ }
       } else { CLOUD.state = 'error'; CLOUD.lastError = e.message; setTimeout(() => cloudTouch(), 30000); }
       return false;
     } finally { CLOUD.pushing = false; }
@@ -451,10 +458,10 @@
     CLOUD.getSave = getSave; CLOUD.hooks = hooks || {};
     for (let attempt = 0; attempt < 6; attempt++) {
       const save = getSave();
-      if (!save || !save.playerId || !save.cloudKey) { await sleep(1500); continue; }
+      if (!save || !save.playerId || !effKey(save)) { await sleep(1500); continue; }
       try {
         CLOUD.state = 'syncing';
-        const remote = await cloudGet(save.playerId, save.cloudKey);
+        const remote = await cloudGet(save.playerId, effKey(save));
         CLOUD.started = true;
         if (remote.found && remote.score > progressScore(save)) {
           CLOUD.state = 'ok'; CLOUD.score = remote.score; CLOUD.rev = remote.rev;
