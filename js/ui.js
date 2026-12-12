@@ -4622,7 +4622,7 @@ cv.addEventListener('click', onCanvas); cv.addEventListener('pointerdown', onDow
     applyUILang();
     const startAssetLoad = () => {
       // аккаунт VK Play (если открыты на платформе) должен быть известен до привязки облака и рейтинга
-      (window.VKP ? window.VKP.ready : Promise.resolve()).then(() => {
+      Promise.all([window.VKP ? window.VKP.ready : null, window.PKBAUTH ? window.PKBAUTH.ready : null]).then(() => {
         if (MB.net && typeof MB.net.attachContext === 'function') MB.net.attachContext(save, persist);
         bootNetwork();
         vkpClaimPending();

@@ -189,7 +189,7 @@
     const v = validateAccount(save || {});
     if (save) {
       // Аккаунт VK Play: ключ выдаёт сервер и он одинаков на всех устройствах игрока (иначе прогресс не переходит между устройствами)
-      if (/^vkp_/.test(v.id) && root.VKP && root.VKP.key) save.cloudKey = root.VKP.key;
+      if (platformKey(v.id)) save.cloudKey = platformKey(v.id);
       else if (!save.cloudKey) save.cloudKey = randomKey();
       save.playerId = v.id;
       save.authSource = v.source;
@@ -326,7 +326,14 @@
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   // Для аккаунта VK Play ключ всегда тот, что выдал сервер (VKP.key): старый случайный ключ из локального сохранения использовать нельзя — это давало 403 bad_key.
   const isVkpId = id => /^vkp_/.test(String(id || ''));
-  const effKey = sv => (sv && isVkpId(sv.playerId) && root.VKP && root.VKP.key) || (sv && sv.cloudKey) || '';
+  // Ключ аккаунта, подтверждённого платформой: VK Play (VKP.key) или Пикабу (PKBAUTH.key)
+  const platformKey = id => {
+    if (!id) return '';
+    if (isVkpId(id) && root.VKP && root.VKP.key) return root.VKP.key;
+    if (root.PKBAUTH && root.PKBAUTH.key && root.PKBAUTH.id === String(id)) return root.PKBAUTH.key;
+    return '';
+  };
+  const effKey = sv => (sv && platformKey(sv.playerId)) || (sv && sv.cloudKey) || '';
   const playerKey = () => effKey(currentSaveRef);
 
   async function netFetch(path, init, opts) {
@@ -367,6 +374,10 @@
     if (rid && isVkpId(rid) && root.VKP && !(opts && opts.key !== undefined)) {
       if (!root.VKP.key) { try { await root.VKP.ready; } catch (e) { /* */ } }
       if (root.VKP.key) opts = Object.assign({}, opts, { key: root.VKP.key });   // для аккаунта VK Play — всегда ключ, выданный сервером
+    } else if (rid && root.PKBAUTH && root.PKBAUTH.expected && !(opts && opts.key !== undefined)) {
+      if (!root.PKBAUTH.key) { try { await root.PKBAUTH.ready; } catch (e) { /* */ } }
+      const pk = platformKey(rid);
+      if (pk) opts = Object.assign({}, opts, { key: pk });                         // аккаунт Пикабу, подтверждённый подписью — ключ от сервера
     }
     if (currentSaveRef && isVkpId(currentSaveRef.playerId) && root.VKP && !root.VKP.key && !(opts && opts.key !== undefined)) {
       try { await root.VKP.ready; } catch (e) { /* */ }                         // ждём ключ от сервера (до 3 с), а не шлём запрос со старым ключом

@@ -42,14 +42,18 @@
     registerUserCallback: function () { VKP.api.reloadWindow(); },                       // после регистрации нужна перезагрузка, чтобы пришли параметры подписи
     userInfoCallback: function (info) {
       if (!info || info.status !== 'ok' || !info.uid) { clearTimeout(timeout); done(); return; }
-      VKP.uid = String(info.uid); VKP.hash = String(info.hash || '');
-      VKP.api.userProfile();
+      VKP.uid = String(info.uid); VKP.hash = '';
+      VKP.api.getAuthToken();                                                              // одноразовый токен: сервер проверит его через GAS и выдаст ключ
     },
     userProfileCallback: function (p) {
       if (p && p.status === 'ok') { VKP.nick = String(p.nick || ''); VKP.avatar = String(p.avatar || ''); }
       finish();
     },
-    getAuthTokenCallback: function () {},
+    getAuthTokenCallback: function (t) {
+      if (t && t.status === 'ok' && t.hash) { VKP.uid = String(t.uid || VKP.uid); VKP.hash = String(t.hash); }
+      else console.warn('[vkp] getAuthToken', t);
+      VKP.api.userProfile();
+    },
     paymentFrameUrlCallback: function () {},
     paymentReceivedCallback: function () { if (typeof VKP.onPaid === 'function') VKP.onPaid(); },
     paymentWindowClosedCallback: function () { if (typeof VKP.onPaid === 'function') VKP.onPaid(); },
