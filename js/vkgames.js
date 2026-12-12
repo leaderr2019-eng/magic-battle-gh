@@ -102,8 +102,12 @@
   VKG.rewarded = function () {
     if (adBusy) return Promise.resolve('busy');
     adBusy = true;
-    return bridge.send('VKWebAppCheckNativeAds', { ad_format: 'reward' }).then(function (c) {
-      if (!c || !c.result) return 'no_ads';
+    const check = () => bridge.send('VKWebAppCheckNativeAds', { ad_format: 'reward' }).then(c => !!(c && c.result));
+    const sleep = ms => new Promise(r => setTimeout(r, ms));
+    // Первая проверка сама запрашивает ролик у ВК и может вернуть «нет», пока он грузится, — повторяем до 3 раз с паузой 2 с
+    const waitReady = async () => { for (let i = 0; i < 3; i++) { if (await check()) return true; if (i < 2) await sleep(2000); } return false; };
+    return waitReady().then(function (ready) {
+      if (!ready) return 'no_ads';
       return bridge.send('VKWebAppShowNativeAds', { ad_format: 'reward' }).then(function (d) { return d && d.result ? 'ok' : 'failed'; });
     }).catch(function (e) { console.warn('[vk] ads', e); return 'failed'; }).then(function (r) { adBusy = false; lastPreload = 0; return r; });
   };
