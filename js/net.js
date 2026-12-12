@@ -71,6 +71,11 @@
       const v = root.VKP;
       if (v && v.uid) return { id: 'vkp_' + v.uid, name: sanitizeName(v.nick || ''), avatar: v.avatar || '', source: 'sdk' };
     } catch (e) { /* */ }
+    // VK Games: аккаунт ВКонтакте (js/vkgames.js), подтверждён сервером по подписи параметров запуска. id вида vk_<uid>.
+    try {
+      const g = root.VKG;
+      if (g && g.active && g.uid) return { id: 'vk_' + g.uid, name: sanitizeName(g.nick || ''), avatar: g.avatar || '', source: 'sdk' };
+    } catch (e) { /* */ }
     const sdk = getPlatformSdk();
     if (!sdk) return null;
     try {
@@ -326,10 +331,12 @@
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   // Для аккаунта VK Play ключ всегда тот, что выдал сервер (VKP.key): старый случайный ключ из локального сохранения использовать нельзя — это давало 403 bad_key.
   const isVkpId = id => /^vkp_/.test(String(id || ''));
+  // Объект платформенного аккаунта по id: VK Play (VKP) или VK Games (VKG)
+  const platAcct = id => /^vkp_/.test(String(id || '')) ? root.VKP : (/^vk_\d/.test(String(id || '')) ? root.VKG : null);
   // Ключ аккаунта, подтверждённого платформой: VK Play (VKP.key) или Пикабу (PKBAUTH.key)
   const platformKey = id => {
     if (!id) return '';
-    if (isVkpId(id) && root.VKP && root.VKP.key) return root.VKP.key;
+    const pa = platAcct(id); if (pa && pa.key) return pa.key;
     if (root.PKBAUTH && root.PKBAUTH.key && root.PKBAUTH.id === String(id)) return root.PKBAUTH.key;
     return '';
   };
@@ -371,17 +378,19 @@
   }
   async function api(method, path, body, opts) {
     const rid = requestPlayerId(path, body);
-    if (rid && isVkpId(rid) && root.VKP && !(opts && opts.key !== undefined)) {
-      if (!root.VKP.key) { try { await root.VKP.ready; } catch (e) { /* */ } }
-      if (root.VKP.key) opts = Object.assign({}, opts, { key: root.VKP.key });   // для аккаунта VK Play — всегда ключ, выданный сервером
+    const rpa = platAcct(rid);
+    if (rid && rpa && !(opts && opts.key !== undefined)) {
+      if (!rpa.key) { try { await rpa.ready; } catch (e) { /* */ } }
+      if (rpa.key) opts = Object.assign({}, opts, { key: rpa.key });   // для платформенного аккаунта (VK Play / VK Games) — всегда ключ, выданный сервером
     } else if (rid && root.PKBAUTH && root.PKBAUTH.expected && !(opts && opts.key !== undefined)) {
       if (!root.PKBAUTH.key) { try { await root.PKBAUTH.ready; } catch (e) { /* */ } }
       const pk = platformKey(rid);
       if (pk) opts = Object.assign({}, opts, { key: pk });                         // аккаунт Пикабу, подтверждённый подписью — ключ от сервера
     }
-    if (currentSaveRef && isVkpId(currentSaveRef.playerId) && root.VKP && !root.VKP.key && !(opts && opts.key !== undefined)) {
-      try { await root.VKP.ready; } catch (e) { /* */ }                         // ждём ключ от сервера (до 3 с), а не шлём запрос со старым ключом
-      if (!root.VKP.key) { const err = new Error('no_key'); err.code = 'no_key'; err.status = 0; throw err; }
+    const cpa = currentSaveRef && platAcct(currentSaveRef.playerId);
+    if (cpa && !cpa.key && !(opts && opts.key !== undefined)) {
+      try { await cpa.ready; } catch (e) { /* */ }                              // ждём ключ от сервера, а не шлём запрос со старым ключом
+      if (!cpa.key) { const err = new Error('no_key'); err.code = 'no_key'; err.status = 0; throw err; }
     }
     const init = { method: method };
     if (body !== undefined && body !== null) { init.headers = { 'Content-Type': 'application/json' }; init.body = JSON.stringify(body); }

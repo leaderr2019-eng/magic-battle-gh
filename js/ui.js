@@ -1518,8 +1518,8 @@
       '<div class="settings-label">☁ ' + T('Облачное сохранение', 'Cloud save') + ': <b>' + label + '</b></div>' +
       '<div style="display:flex;flex-wrap:wrap;gap:6px">' +
         '<button type="button" class="btn small gold" data-act="cloudsync">' + T('Сохранить сейчас', 'Save now') + '</button>' +
-        '<button type="button" class="btn small" data-act="cloudcode">' + T('Код восстановления', 'Recovery code') + '</button>' +
-        '<button type="button" class="btn small" data-act="cloudrestore">' + T('Восстановить по коду', 'Restore by code') + '</button>' +
+        (vkgOn() ? '' : '<button type=\"button\" class=\"btn small\" data-act=\"cloudcode\">' + T('Код восстановления', 'Recovery code') + '</button>' +
+        '<button type=\"button\" class=\"btn small\" data-act=\"cloudrestore\">' + T('Восстановить по коду', 'Restore by code') + '</button>') +
       '</div></div>';
   }
   function showSettings() {
@@ -2581,20 +2581,20 @@
       MB.HERO_ORDER.filter(k => MB.HEROES[k].shop).forEach(k => {
         const H = MB.HEROES[k], own = save.unlocked.indexOf(k) >= 0;
         cards += '<div class="shopcard hero"><img src="' + ART.url(k, 'idle') + '" alt=""><b>' + H.full + '</b><span>' + H.role + '</span><div class="shopcard-btns">' +
-          (own ? '<span class="owned">✔ В отряде</span>' : '<button class="btn small gold" data-act="buyreal" data-hero="' + k + '">' + H.shop.price + ' ₽</button>') +
+          (own ? '<span class="owned">✔ В отряде</span>' : '<button class="btn small gold" data-act="buyreal" data-hero="' + k + '"' + payDis() + '>' + payLabel(H.shop.price, H.shop.votes) + '</button>') +
           '<button class="btn small" data-act="bioshop" data-k="' + k + '">История</button></div></div>';
       });
-      foot = (window.VKP && VKP.active) || window.PikabuSDK ? '' : '<p class="note out shopfoot">' + T('Это прототип: покупки за рубли тестовые, деньги не списываются. В игре здесь откроется оплата площадки.', 'Prototype: ruble purchases are simulated and not charged. Platform billing will appear in the live build.') + '</p>';
+      foot = vkgFoot() || ((window.VKP && VKP.active) || window.PikabuSDK ? '' : '<p class="note out shopfoot">' + T('Это прототип: покупки за рубли тестовые, деньги не списываются. В игре здесь откроется оплата площадки.', 'Prototype: ruble purchases are simulated and not charged. Platform billing will appear in the live build.') + '</p>');
     }
     if (shopTab === 'gems') {
       MB.SHOP.gems.forEach((x, i) => {
-        cards += '<div class="shopcard">' + ic('gem') + '<b>' + x.gems + ' ' + T('Изумрудов', 'Emeralds') + '</b><span>' + (i === 3 ? T('Лучшая цена','Best value') : i === 2 ? T('Популярно','Popular') : T('Набор изумрудов','Emerald pack')) + '</span><div class="shopcard-btns"><button class="btn small gold" data-act="buyreal" data-g="' + i + '">' + x.rub + ' ₽</button></div></div>';
+        cards += '<div class="shopcard">' + ic('gem') + '<b>' + x.gems + ' ' + T('Изумрудов', 'Emeralds') + '</b><span>' + (i === 3 ? T('Лучшая цена','Best value') : i === 2 ? T('Популярно','Popular') : T('Набор изумрудов','Emerald pack')) + '</span><div class="shopcard-btns"><button class="btn small gold" data-act="buyreal" data-g="' + i + '"' + payDis() + '>' + payLabel(x.rub, x.votes) + '</button></div></div>';
       });
-      foot = (window.VKP && VKP.active) || window.PikabuSDK ? '' : '<p class="note out shopfoot">' + T('Это прототип: покупки за рубли тестовые, деньги не списываются. В игре здесь откроется оплата площадки.', 'Prototype: ruble purchases are simulated and not charged. Platform billing will appear in the live build.') + '</p>';
+      foot = vkgFoot() || ((window.VKP && VKP.active) || window.PikabuSDK ? '' : '<p class="note out shopfoot">' + T('Это прототип: покупки за рубли тестовые, деньги не списываются. В игре здесь откроется оплата площадки.', 'Prototype: ruble purchases are simulated and not charged. Platform billing will appear in the live build.') + '</p>');
     }
     ui.innerHTML = topbar(t('shop'), showShop.back || 'hub') + '<div class="shop shop-fit"><div class="tabs" style="justify-content:flex-start;margin-bottom:10px;flex:none">' + tabs + '</div>' + banner + '<div class="' + gridCls + '">' + cards + '</div>' + foot + '</div>';
     applyUILang();
-    if (shopTab === 'free') startShopAdsResetTimer();
+    if (shopTab === 'free') { startShopAdsResetTimer(); if (window.VKG && VKG.active) VKG.preloadAds(); }
     else stopShopAdsResetTimer();
   }
 
@@ -2661,7 +2661,19 @@
     if (o.chest) { const it = grantChest(MB.topChapter(save), o.chest); persist(); openModal('<div class="panel win" style="width:640px"><h2 class="out">' + (I18N.lang==='en' && CHEST_EN[o.chest] ? CHEST_EN[o.chest] : MB.CHESTS[o.chest].name) + '</h2><div class="paper">' + itemCardHtml(it, save.team[0], false) + '<p class="note" style="margin-top:6px">Вещь лежит в сумке на экране «Герои».</p></div><div class="foot"><button class="btn green" data-act="closeopen">Отлично</button></div></div>'); }
     else showShop();
   }
-  /* ---------- Платежи VK Play ---------- */
+  /* ---------- VK Games: цены в голосах ---------- */
+  const vkgOn = () => !!(window.VKG && VKG.active);
+  function votesWord(n) { const a = n % 100, b = n % 10; return a > 10 && a < 15 ? 'голосов' : b === 1 ? 'голос' : b > 1 && b < 5 ? 'голоса' : 'голосов'; }
+  /** Подпись на кнопке покупки: в VK Games только голоса (рубли там принимать нельзя), на остальных площадках — рубли. */
+  function payLabel(rub, votes) { return vkgOn() ? votes + ' ' + T(votesWord(votes), votes === 1 ? 'vote' : 'votes') : rub + ' ₽'; }
+  const payDis = () => (vkgOn() && !VKG.platformPay()) ? ' disabled' : '';
+  function vkgFoot() {
+    if (!vkgOn()) return '';
+    return VKG.platformPay() ? '' : '<p class="note out shopfoot">' + T('Покупки за голоса недоступны на этой платформе. Откройте игру на сайте ВКонтакте или в приложении для Android.', 'Purchases with votes are not available on this platform.') + '</p>';
+  }
+  /** Провайдер оплаты, подтверждающий заказы через наш сервер: VK Games или VK Play */
+  const payProv = () => vkgOn() ? VKG : ((window.VKP && VKP.canPay()) ? VKP : null);
+  /* ---------- Платежи VK Play / VK Games ---------- */
   function vkpProductId(d) { return d.hero ? 'hero_' + d.hero : 'gems_' + MB.SHOP.gems[+d.g].gems; }
   function vkpGrant(productId) {
     let m = /^gems_(\d+)$/.exec(productId);
@@ -2676,9 +2688,10 @@
   let vkpClaiming = false;
   /** Забирает оплаченные заказы: начисляет у себя (один раз на заказ — ведём список в сохранении) и подтверждает серверу. */
   function vkpClaimPending() {
-    if (vkpClaiming || !window.VKP || !VKP.canPay()) return;
+    const P = payProv();
+    if (vkpClaiming || !P || !P.canPay()) return;
     vkpClaiming = true;
-    VKP.pending().then(list => {
+    P.pending().then(list => {
       let granted = false;
       list.forEach(o => {
         if (!save.paidOrders) save.paidOrders = [];
@@ -2690,13 +2703,21 @@
       });
       if (granted) { persist(); if (MB.net && MB.net.cloud) MB.net.cloud.pushNow(false); }
       // подтверждаем после того, как начисление записано в сохранение
-      setTimeout(() => list.forEach(o => { if (save.paidOrders && save.paidOrders.indexOf(o.orderId) >= 0) VKP.ack(o.orderId).catch(() => {}); }), 600);
+      setTimeout(() => list.forEach(o => { if (save.paidOrders && save.paidOrders.indexOf(o.orderId) >= 0) P.ack(o.orderId).catch(() => {}); }), 600);
       if (granted && document.querySelector('.shop')) showShop();
     }).catch(() => {}).then(() => { vkpClaiming = false; });
   }
-  if (window.VKP) {
-    VKP.onPaid = () => { setTimeout(vkpClaimPending, 800); setTimeout(vkpClaimPending, 4000); };
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') vkpClaimPending(); });
+  const onPaidHandler = () => { setTimeout(vkpClaimPending, 800); setTimeout(vkpClaimPending, 4000); setTimeout(vkpClaimPending, 12000); };   // уведомление ВК может прийти на сервер с задержкой
+  if (window.VKP) VKP.onPaid = onPaidHandler;
+  if (window.VKG) VKG.onPaid = onPaidHandler;
+  if (window.VKP || window.VKG) document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') vkpClaimPending(); });
+  function vkgBuy(d) {
+    if (!VKG.canPay()) { toast(VKG.platformPay() ? T('Не удалось подключиться к аккаунту ВКонтакте. Перезапустите игру.', 'Could not connect to your VK account. Restart the game.') : T('Покупки за голоса недоступны на этой платформе', 'Purchases are not available on this platform')); return; }
+    VKG.pay(vkpProductId(d)).catch(e => {
+      if (e && e.code === 'cancelled') return;
+      console.warn('[vkg] pay', e && (e.code || e.message));
+      toast(T('Не удалось открыть окно оплаты, попробуйте позже', 'Could not open the payment window, try again later'));
+    });
   }
   function vkpBuy(d) {
     if (!VKP.canPay()) {
@@ -2714,6 +2735,7 @@
     });
   }
   function buyReal(d) {
+    if (vkgOn()) { vkgBuy(d); return; }
     if (window.VKP && VKP.active) { vkpBuy(d); return; }
     const sdk = window.PikabuSDK;
     if (sdk && sdk.store && typeof sdk.store.purchase === 'function') {
@@ -2791,6 +2813,16 @@
         toast('+' + a + ' Искр');
       }
     };
+    if (vkgOn()) {                                               // VK Games: ролик с наградой через VK Bridge, только по нажатию кнопки
+      MUSIC.setMuted(true);
+      VKG.rewarded().then(r => {
+        MUSIC.setMuted(!!save.musicMuted || save.musicVol <= 0);
+        if (r === 'ok') grantReward();
+        else if (r === 'no_ads') toast(T('Реклама сейчас недоступна, попробуйте позже', 'No ads available right now, try again later'));
+        else if (r === 'failed') toast(T('Не удалось показать рекламу', 'Could not show the ad'));
+      });
+      return;
+    }
     const rewarded = sdk && sdk.ads && sdk.ads.rewarded;
     if (rewarded && typeof rewarded.show === 'function') {
       rewarded.canShow().then(can => {
@@ -4531,6 +4563,11 @@
       fit();
     }, { passive: false });
   }
+  // VK Games: при сворачивании/закрытии игры звук должен замолкать (правило площадки)
+  if (window.VKG && VKG.active) {
+    VKG.onHide = () => { try { MUSIC.setMuted(true); } catch (e) { /* */ } };
+    VKG.onShow = () => { try { MUSIC.setMuted(!!save.musicMuted || save.musicVol <= 0); } catch (e) { /* */ } };
+  }
   // Pikabu SDK init
   window.__pkbSdkReady = async function () {
     if (window.PikabuSDK || !window.PkbSDK) return;
@@ -4622,7 +4659,7 @@ cv.addEventListener('click', onCanvas); cv.addEventListener('pointerdown', onDow
     applyUILang();
     const startAssetLoad = () => {
       // аккаунт VK Play (если открыты на платформе) должен быть известен до привязки облака и рейтинга
-      Promise.all([window.VKP ? window.VKP.ready : null, window.PKBAUTH ? window.PKBAUTH.ready : null]).then(() => {
+      Promise.all([window.VKP ? window.VKP.ready : null, window.VKG ? window.VKG.ready : null, window.PKBAUTH ? window.PKBAUTH.ready : null]).then(() => {
         if (MB.net && typeof MB.net.attachContext === 'function') MB.net.attachContext(save, persist);
         bootNetwork();
         vkpClaimPending();
