@@ -29,18 +29,19 @@
   };
 </script>
 
-<!-- VK Bridge — для запуска в VK Games -->
-<script src="https://unpkg.com/@vkontakte/vk-bridge/dist/browser.min.js"></script>
+<!-- VK Games: признак запуска внутри ВК (подписанные параметры запуска) -->
 <script>
-  (function() {
-    if (window.vkBridge) {
-      vkBridge.send('VKWebAppInit').then(function() {
-        console.log('[VK] VKWebAppInit OK');
-      }).catch(function(e) {
-        console.warn('[VK] VKWebAppInit failed:', e);
-      });
-    }
-  })();
+  window.__IS_VK = /[?&]vk_app_id=\d+/.test(location.search) && /[?&]sign=/.test(location.search);
+</script>
+<!-- VK Bridge (версия 3.0.2, лежит в репозитории — без загрузки с CDN) -->
+<script src="js/vk-bridge.min.js"></script>
+<script>
+  // Инициализация нужна только внутри ВК; её результат ждёт js/vkgames.js
+  if (window.__IS_VK && window.vkBridge) {
+    window.__vkInit = vkBridge.send('VKWebAppInit').then(function () {
+      console.log('[VK] VKWebAppInit OK');
+    }).catch(function (e) { console.warn('[VK] VKWebAppInit failed:', e); });
+  }
 </script>
 
 <!-- Pikabu Games SDK — грузим только на площадке Пикабу -->
@@ -104,8 +105,9 @@
   });
 </script>
 <!-- VK Play: единый аккаунт и платежи (работает только внутри iframe VK Play) -->
-<script src="//vkplay.ru/app/52280/static/mailru.core.js"></script>
+<script>if (!window.__IS_VK) document.write('<script src="//vkplay.ru/app/52280/static/mailru.core.js"><\/script>');</script>
 <script src="js/vkplay.js"></script>
+<script src="js/vkgames.js"></script>
 <script src="js/pkbauth.js"></script>
 <script src="js/sprites.js"></script>
 <script src="js/core.js"></script>
