@@ -2818,7 +2818,7 @@
       VKG.rewarded().then(r => {
         MUSIC.setMuted(!!save.musicMuted || save.musicVol <= 0);
         if (r === 'ok') grantReward();
-        else if (r === 'no_ads') toast(T('Реклама сейчас недоступна, попробуйте позже', 'No ads available right now, try again later'));
+        else if (r === 'no_ads') toast(T('Реклама сейчас недоступна, попробуйте позже. Если не помогает — отключите расширение блокировки рекламы.', 'No ads available right now, try again later. If it does not help, turn off your ad blocker.'));
         else if (r === 'failed') toast(T('Не удалось показать рекламу', 'Could not show the ad'));
       });
       return;
