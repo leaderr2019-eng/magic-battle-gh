@@ -568,14 +568,16 @@ html, body, button, input, textarea { font-family: var(--font-ui); }
 .clanL { width: 440px; display: flex; flex-direction: column; }
 .clanR { flex: 1; display: flex; flex-direction: column; gap: 10px; overflow-y: auto; scrollbar-width: thin; }
 .clanR::-webkit-scrollbar { width: 10px; } .clanR::-webkit-scrollbar-thumb { background: #b98a52; border-radius: 5px; }
-.clanboss-dmgboard { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; flex: 1; min-height: 0; }
-.clanboss-dmghead { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.clanboss-dmgboard { display: flex; flex-direction: column; gap: 5px; padding: 8px 10px; flex: none; }
+.clanboss-dmghead { display: flex; align-items: baseline; justify-content: space-between; gap: 3px; flex-wrap: wrap; }
 .clanboss-dmghead b { font-size: 17px; font-weight: 800; }
-.clanboss-dmglist { display: flex; flex-direction: column; gap: 3px; max-height: 210px; overflow-y: auto; padding-right: 4px; }
+.clanboss-dmghead .note { font-size: 12px; line-height: 1.25; }
+.clanboss-dmglist { display: flex; flex-direction: column; flex: none; gap: 3px; max-height: 152px; overflow-y: auto; padding-right: 4px; }
 .clanboss-dmglist::-webkit-scrollbar { width: 8px; } .clanboss-dmglist::-webkit-scrollbar-thumb { background: #b98a52; border-radius: 4px; }
-.clanboss-dmgrow { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border-radius: 8px; background: rgba(255, 250, 235, .65); border: 1px solid rgba(58, 36, 20, .2); font-size: 14.5px; font-weight: 700; }
+.clanboss-dmgrow { display: flex; align-items: center; gap: 6px; padding: 2px 6px; flex: 0 0 28px; height: 28px; line-height: 20px; border-radius: 6px; background: rgba(255, 250, 235, .65); border: 1px solid rgba(58, 36, 20, .2); font-size: 14.5px; font-weight: 700; }
 .clanboss-dmgrow.me { background: #b9f08a; border-color: #3f9a24; }
-.clanboss-dmgrow .rank { width: 24px; opacity: .75; }
+.clanboss-dmgrow .rank { flex: 0 0 38px; white-space: nowrap; opacity: .85; font-variant-numeric: tabular-nums; }
+.clanboss-dmgrow .rank .leader-star { color: #a76b13; }
 .clanboss-dmgrow .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .clanboss-dmgrow .dmg { font-weight: 800; color: #8a2414; white-space: nowrap; }
 .clanmembers { max-height: 330px; overflow-y: auto; padding: 4px 8px; }
@@ -585,7 +587,7 @@ html, body, button, input, textarea { font-family: var(--font-ui); }
 .mrow.me { background: #b9f08a; border-radius: 10px; }
 .clanboss { text-align: center; } .clanboss img { height: 190px; max-width: 100%; object-fit: contain; filter: drop-shadow(0 6px 0 rgba(0, 0, 0, .3)); }
 .clanboss b { display: block; font-size: 24px; } .clanboss span { display: block; margin-top: 2px; }
-.clanboss-stage { flex: 1; display: flex; align-items: stretch; gap: 16px; min-height: 0; padding: 0 2px 6px; }
+.clanboss-stage { flex: 1 0 auto; display: flex; align-items: stretch; gap: 16px; min-height: 0; padding: 0 2px 6px; }
 .clanboss-left { flex: 1; display: flex; flex-direction: column; justify-content: flex-start; gap: 10px; min-width: 0; padding-top: 2px; }
 .clanboss-info { display: flex; flex-direction: column; gap: 6px; font-size: 15px; line-height: 1.4; font-weight: 600; margin-top: 4px; flex: none; }
 .clanboss-info p { margin: 0; }
@@ -986,81 +988,39 @@ html, body, button, input, textarea { font-family: var(--font-ui); }
 .bright .settings-gear { width: 44px; height: 44px; }
 
 /* ===== Tutorial overlay ===== */
-#tutorial-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 100;
-  pointer-events: none;
-  display: none;
-}
-#tutorial-overlay.on {
-  display: block;
-  pointer-events: none; /* не блокируем клики по игре */
-}
-#tutorial-overlay .tut-spotlight {
-  position: absolute;
-  border: 3px solid #ffd45e;
-  border-radius: 16px;
-  box-shadow: 0 0 0 9999px rgba(0,0,0,.55), 0 0 20px #ffd45e;
-  pointer-events: none;
-  transition: all .25s ease;
-  z-index: 101;
-}
-#tutorial-overlay .tut-box {
-  position: absolute;
-  right: 20px;
-  bottom: 20px;
-  left: auto;
-  top: auto;
-  transform: none;
-  width: min(380px, 90vw);
-  background: linear-gradient(180deg, #3a2414, #2a160c);
-  border: 3px solid #ffd45e;
-  border-radius: 18px;
-  padding: 18px 20px 16px;
-  color: #fff8e8;
-  box-shadow: 0 10px 40px rgba(0,0,0,.5);
-  z-index: 102;
-  pointer-events: auto; /* только подсказка кликабельна */
-}
-#tutorial-overlay .tut-title {
-  font-size: 22px;
-  font-weight: 800;
-  color: #ffd45e;
-  margin-bottom: 8px;
-  text-shadow: 0 2px 0 #000;
-}
-#tutorial-overlay .tut-text {
-  font-size: 16px;
-  line-height: 1.45;
-  font-weight: 600;
-  margin-bottom: 14px;
-}
-#tutorial-overlay .tut-buttons {
-  display: flex;
-  gap: 10px;
-  justify-content: flex-end;
-  flex-wrap: wrap;
-}
-#tutorial-overlay .tut-btn {
-  background: #5a3a22;
-  color: #fff;
-  border: 2px solid #c9a06a;
-  border-radius: 12px;
-  padding: 8px 16px;
-  font-weight: 700;
-  font-size: 15px;
-  cursor: pointer;
-}
-#tutorial-overlay .tut-btn.primary {
-  background: linear-gradient(180deg, #6ecf3a, #3f9a24);
-  border-color: #2d6e18;
-  color: #fff;
-}
-#tutorial-overlay .tut-btn:hover {
-  filter: brightness(1.1);
-}
-
+#tutorial-overlay { position: fixed; inset: 0; z-index: 2000; display: none; pointer-events: none; }
+#tutorial-overlay.on { display: block; }
+#tut-safe { position: fixed; left: 0; top: 0; width: 0; height: 0; visibility: hidden; pointer-events: none; padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px); }
+#tutorial-overlay .tut-dim { position: fixed; pointer-events: none; background: rgba(8, 4, 2, .5); transition: left .15s ease, top .15s ease, width .15s ease, height .15s ease; }
+#tutorial-overlay .tut-dim.block { pointer-events: auto; }
+/* кольцо вокруг нужной кнопки: яркая рамка с тёмной обводкой, пульсация и «волна нажатия» */
+#tutorial-overlay .tut-ring { position: fixed; box-sizing: border-box; border: 4px solid #ffd45e; border-radius: 18px; pointer-events: none; z-index: 1;
+  box-shadow: 0 0 0 3px rgba(42, 22, 12, .85), 0 0 22px 6px rgba(255, 212, 94, .85); animation: tutPulse 1.15s ease-in-out infinite; transition: left .15s ease, top .15s ease, width .15s ease, height .15s ease; }
+#tutorial-overlay .tut-ring i { display: none; position: absolute; left: 50%; top: 50%; width: 30px; height: 30px; margin: -15px 0 0 -15px; border: 4px solid #fff; border-radius: 50%; opacity: 0; }
+#tutorial-overlay .tut-ring.tap i { display: block; animation: tutRipple 1.3s ease-out infinite; }
+#tutorial-overlay .tut-ring.soft { border-style: dashed; border-color: #ffe9a8; box-shadow: 0 0 0 2px rgba(42, 22, 12, .7), 0 0 14px 3px rgba(255, 233, 168, .6); animation: none; }
+#tutorial-overlay .tut-ring.shake, #tutorial-overlay .tut-box.shake { animation: tutShake .38s ease; }
+#tutorial-overlay .tut-arrow { position: fixed; width: 54px; height: 36px; margin: 0; pointer-events: none; z-index: 1; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, .6)); }
+#tutorial-overlay .tut-arrow svg { display: block; width: 100%; height: 100%; animation: tutBounce .75s ease-in-out infinite; }
+#tutorial-overlay .tut-box { position: fixed; z-index: 2; box-sizing: border-box; overflow: auto; pointer-events: auto; padding: 12px 16px 14px; color: #fff8e8;
+  background: linear-gradient(180deg, #3a2414, #2a160c); border: 3px solid #ffd45e; border-radius: 18px; box-shadow: 0 10px 40px rgba(0, 0, 0, .55); font-size: clamp(14px, 2.3vmin, 17px); transition: left .18s ease, top .18s ease; }
+#tutorial-overlay .tut-box.card { text-align: center; padding: 20px 22px 18px; }
+#tutorial-overlay .tut-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; min-height: 18px; margin-bottom: 4px; font-size: 12px; font-weight: 700; color: #c9a06a; }
+#tutorial-overlay .tut-skip { background: none; border: 0; padding: 4px 0; color: #c9a06a; font-size: 12px; text-decoration: underline; cursor: pointer; }
+#tutorial-overlay .tut-title { font-size: 1.3em; font-weight: 800; color: #ffd45e; margin-bottom: 6px; text-shadow: 0 2px 0 #000; }
+#tutorial-overlay .tut-text { line-height: 1.42; font-weight: 600; margin-bottom: 12px; }
+#tutorial-overlay .tut-buttons { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; }
+#tutorial-overlay .tut-box.card .tut-buttons { justify-content: center; }
+#tutorial-overlay .tut-buttons:empty, #tutorial-overlay .tut-buttons:empty + * { display: none; }
+#tutorial-overlay .tut-btn { background: #5a3a22; color: #fff; border: 2px solid #c9a06a; border-radius: 12px; padding: 9px 18px; min-height: 42px; font-weight: 700; font-size: 1em; cursor: pointer; touch-action: manipulation; }
+#tutorial-overlay .tut-btn.primary { background: linear-gradient(180deg, #6ecf3a, #3f9a24); border-color: #2d6e18; }
+#tutorial-overlay .tut-btn:hover { filter: brightness(1.1); }
+@keyframes tutPulse { 0%, 100% { box-shadow: 0 0 0 3px rgba(42, 22, 12, .85), 0 0 14px 3px rgba(255, 212, 94, .7); } 50% { box-shadow: 0 0 0 3px rgba(42, 22, 12, .85), 0 0 30px 10px rgba(255, 212, 94, 1); } }
+@keyframes tutRipple { 0% { transform: scale(.4); opacity: .95; } 100% { transform: scale(2.6); opacity: 0; } }
+@keyframes tutBounce { 0%, 100% { transform: translateX(-6px); } 50% { transform: translateX(7px); } }
+@keyframes tutShake { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-7px); } 75% { transform: translateX(7px); } }
+@media (max-height: 430px) { #tutorial-overlay .tut-box { font-size: 13px; padding: 8px 12px 10px; } #tutorial-overlay .tut-text { margin-bottom: 8px; } #tutorial-overlay .tut-btn { min-height: 38px; padding: 6px 14px; } #tutorial-overlay .tut-title { font-size: 1.15em; margin-bottom: 3px; } }
+@media (prefers-reduced-motion: reduce) { #tutorial-overlay * { animation: none !important; transition: none !important; } }
 
 /* ===== Mobile stability ===== */
 html, body {
@@ -1091,3 +1051,125 @@ html, body {
   font-weight: 600;
   pointer-events: none;
 }
+
+/* ---------- Событие «Ледяной штурм» ---------- */
+.evbtn { position: absolute; left: 150px; top: 84px; width: 124px; text-align: center; background: none; border: 0; padding: 0; cursor: pointer; z-index: 15; pointer-events: auto; filter: drop-shadow(0 4px 6px rgba(0, 0, 0, .55)); transition: transform .12s, filter .12s; }
+.evbtn:hover { transform: scale(1.07); filter: drop-shadow(0 0 14px rgba(150, 225, 255, .95)); }
+.evbtn .evic { position: relative; display: block; margin: 0 auto; width: 88px; height: 88px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #8fe0ff, #2a78c8 60%, #143a78); border: 4px solid #f2c14e; box-shadow: inset 0 0 14px rgba(255, 255, 255, .45), 0 0 18px rgba(120, 210, 255, .6); animation: evpulse 2.4s ease-in-out infinite; }
+.evbtn svg { display: block; width: 100%; height: 100%; padding: 12px; box-sizing: border-box; }
+.evbtn b { display: block; margin-top: 4px; font-size: 15px; color: #e8f8ff; line-height: 1.05; }
+.evbtn .dot { position: absolute; right: -6px; top: -4px; min-width: 26px; height: 26px; padding: 0 5px; border-radius: 13px; background: #e0342b; color: #fff; font-size: 15px; font-weight: 800; line-height: 22px; border: 2px solid #fff; box-sizing: border-box; }
+@keyframes evpulse { 0%, 100% { box-shadow: inset 0 0 14px rgba(255, 255, 255, .45), 0 0 14px rgba(120, 210, 255, .5); } 50% { box-shadow: inset 0 0 14px rgba(255, 255, 255, .6), 0 0 28px rgba(150, 230, 255, .95); } }
+/* окно события: ледяная тема; файлы assets/ui/ev_*.webp необязательны и подхватываются автоматически (классы a-ev_*) */
+.evz { position: absolute; left: 20px; right: 20px; top: 70px; bottom: 14px; display: flex; gap: 14px; }
+.evside { width: 300px; flex: none; display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+.evtitleban { height: 76px; flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; border: 3px solid #f2c14e; border-radius: 16px; background: linear-gradient(180deg, #cdeeff, #78b9ea 55%, #3f7fc4); box-shadow: inset 0 2px 0 rgba(255, 255, 255, .75), 0 4px 10px rgba(0, 0, 0, .4); }
+.evtitleban b { font-size: 20px; color: #fff; line-height: 1.05; } .evtitleban span { font-weight: 800; font-size: 14px; color: #8dff8a; text-shadow: 0 1px 2px #102b20, 1px 0 #102b20, -1px 0 #102b20; }
+.evprize { position: relative; flex: 1; min-height: 170px; border: 3px solid #6aa5d6; border-radius: 16px; overflow: hidden; background: radial-gradient(ellipse at 50% 30%, rgba(200, 235, 255, .95), rgba(110, 170, 225, .75) 60%, rgba(40, 80, 140, .85)); box-shadow: inset 0 0 18px rgba(255, 255, 255, .45); }
+.evpedestal { position: absolute; left: 50%; bottom: 34px; width: 78%; height: 34px; transform: translateX(-50%); border-radius: 50%; background: radial-gradient(ellipse at 50% 35%, #eaf8ff, #8fc7ee 55%, #4a86bf); box-shadow: 0 6px 10px rgba(0, 0, 0, .5); }
+.evhimg { position: absolute; left: 50%; bottom: 58px; height: calc(100% - 70px); max-width: 82%; object-fit: contain; transform: translateX(-50%); filter: drop-shadow(0 6px 6px rgba(0, 0, 0, .45)); animation: evFloat 5s ease-in-out infinite; }
+.evhq { position: absolute; left: 50%; top: 22%; transform: translateX(-50%); width: 90px; height: 90px; border-radius: 50%; background: #1b3358; color: #ffd45e; font-size: 56px; line-height: 90px; text-align: center; font-weight: 900; }
+.evplabel { position: absolute; left: 0; right: 0; bottom: 0; padding: 4px 6px 6px; text-align: center; background: linear-gradient(transparent, rgba(12, 28, 56, .85)); color: #fff; }
+.evplabel small { display: block; font-size: 12px; color: #bfe6ff; font-weight: 700; } .evplabel b { font-size: 20px; text-shadow: 0 2px 0 #000; }
+.evstats { flex: none; display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 6px; }
+.evstats > div { background: rgba(14, 28, 50, .72); border: 2px solid #4d7fb3; border-radius: 10px; padding: 4px 6px; text-align: center; color: #fff; }
+.evstats small { display: block; font-size: 11px; color: #9fcdf0; font-weight: 700; line-height: 1.1; } .evstats b { font-size: 18px; } .evstats b.big { font-size: 26px; color: #ffd45e; }
+.evb { position: relative; border: 3px solid #2d1a0b; border-radius: 16px; color: #fff; font-weight: 800; cursor: pointer; touch-action: manipulation; text-shadow: 0 2px 0 rgba(0, 0, 0, .55); box-shadow: inset 0 2px 0 rgba(255, 255, 255, .45), 0 4px 0 rgba(0, 0, 0, .35); transition: transform .08s, filter .12s; padding: 0 12px; }
+.evb:hover { filter: brightness(1.1); } .evb:active { transform: translateY(2px); } .evb:disabled { filter: grayscale(1) brightness(.75); cursor: default; }
+.evb span { display: inline-flex; align-items: center; justify-content: center; gap: 5px; } .evb small { font-size: .7em; opacity: .85; }
+.evb .mb-ic, .evb img, .evb svg { width: 24px; height: 24px; }
+.evb-go { height: 64px; flex: none; font-size: 28px; border-color: #1f5a14; background: linear-gradient(180deg, #8ae24a, #3da326 60%, #2d7f1a); }
+.evrow2 { display: flex; gap: 8px; flex: none; }
+.evb-buy { flex: 1; height: 50px; font-size: 17px; color: #3a2204; text-shadow: 0 1px 0 rgba(255, 255, 255, .5); border-color: #7a4a0a; background: linear-gradient(180deg, #ffe38a, #f2b73c 60%, #d28d17); }
+.evb-rules { width: 50px; height: 50px; flex: none; padding: 0; font-size: 26px; border-radius: 50%; border-color: #14305a; background: linear-gradient(180deg, #8fd0ff, #3d86d8 60%, #265ba8); }
+.evb-now { height: 34px; font-size: 14px; border-radius: 12px; border-color: #14305a; background: linear-gradient(180deg, #8fd0ff, #3d86d8 60%, #265ba8); }
+.evb-arrow { position: absolute; top: 50%; width: 46px; height: 46px; margin-top: -23px; padding: 0; z-index: 3; border-radius: 50%; font-size: 34px; line-height: 1; border-color: #14305a; background: linear-gradient(180deg, #8fd0ff, #3d86d8 60%, #265ba8); }
+.evb-arrow.l { left: 6px; } .evb-arrow.r { right: 6px; }
+.evmain { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+.evbar { flex: none; display: flex; align-items: center; gap: 12px; padding: 6px 12px; color: #fff; background: rgba(14, 28, 50, .78); border: 2px solid #4d7fb3; border-radius: 12px; font-size: 16px; }
+.evbar .evnext { flex: 1; text-align: right; color: #bfe6ff; } .evbar .evnext b { color: #ffd45e; }
+.evwrap { position: relative; flex: 1; min-height: 0; border: 3px solid #6aa5d6; border-radius: 16px; background: linear-gradient(180deg, rgba(20, 44, 84, .78), rgba(10, 24, 50, .85)); overflow: hidden; }
+.evscroll { height: 100%; overflow-x: auto; overflow-y: hidden; display: flex; align-items: center; cursor: grab; -webkit-overflow-scrolling: touch; scrollbar-width: thin; scrollbar-color: #6aa5d6 transparent; }
+.evtrack { position: relative; flex: none; height: 330px; margin: 0 20px; }
+.evrail { position: absolute; left: 0; right: 0; top: 238px; height: 24px; border-radius: 12px; border: 2px solid #6aa5d6; background: linear-gradient(#173154, #0b1c38); box-shadow: inset 0 3px 6px rgba(0, 0, 0, .65); }
+.evfill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 12px; background: linear-gradient(#c8f6ff, #39b6ff 55%, #1a74d9); box-shadow: 0 0 14px 3px rgba(80, 200, 255, .85); }
+.evn { position: absolute; top: 0; bottom: 0; }
+.evn::before { content: ''; position: absolute; left: 50%; top: 204px; width: 3px; height: 20px; margin-left: -1.5px; background: #6aa5d6; }
+.evcard { position: absolute; left: 12px; right: 12px; top: 6px; height: 198px; display: flex; align-items: center; justify-content: center; border: 3px solid #6aa5d6; border-radius: 12px; background: linear-gradient(180deg, #f4fbff, #bcdaf0); box-shadow: 0 4px 0 rgba(0, 0, 0, .3), inset 0 0 10px rgba(255, 255, 255, .8); color: #14305a; }
+.evcard .rw { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; font-weight: 900; font-size: 20px; }
+.evcard .rw > span { display: inline-flex; align-items: center; gap: 6px; }
+.evcard .rw img, .evcard .rw svg { width: 38px; height: 38px; }
+.evcard .evch img, .evcard .evch svg { width: 74px; height: 74px; }
+.evn.big .evcard { border-color: #f2c14e; background: linear-gradient(180deg, #fff8dc, #f1cf6e); box-shadow: 0 0 14px rgba(242, 193, 78, .8), 0 4px 0 rgba(0, 0, 0, .3); }
+.evn.last .evcard { left: 12px; right: 12px; border-width: 3px; border-color: #ffd45e; background: linear-gradient(180deg, #fff3c4, #f0b93a); box-shadow: 0 0 20px rgba(255, 212, 94, 1), 0 4px 0 rgba(0, 0, 0, .3); }
+.evn.last .evhero img, .evn.last .evhero svg { width: 84px; height: 84px; }
+.evn.done .evcard { filter: saturate(.55) brightness(.92); }
+.evn.next .evcard { border-color: #ffd45e; box-shadow: 0 0 18px rgba(255, 212, 94, .95), 0 4px 0 rgba(0, 0, 0, .3); }
+.evcard .chk { position: absolute; right: -9px; top: -9px; width: 34px; height: 34px; border-radius: 50%; background: #2f9e44; border: 3px solid #fff; box-shadow: 0 2px 4px rgba(0, 0, 0, .5); }
+.evcard .chk::before { content: '✔'; position: absolute; inset: 0; color: #fff; font-size: 18px; font-style: normal; line-height: 28px; text-align: center; font-weight: 900; }
+.evnode { position: absolute; left: 50%; top: 222px; width: 56px; height: 56px; margin-left: -28px; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: #fff; font-size: 22px; font-weight: 900; text-shadow: 0 2px 0 rgba(0, 0, 0, .7); border: 4px solid #9fb6cf; background: radial-gradient(circle at 35% 30%, #6f8bad, #2d4568 70%); box-shadow: 0 3px 6px rgba(0, 0, 0, .55); z-index: 1; }
+.evn.big .evnode { width: 66px; height: 66px; margin-left: -33px; top: 217px; font-size: 26px; border-color: #e0c27a; }
+.evn.done .evnode { border-color: #6fe08a; background: radial-gradient(circle at 35% 30%, #5fd18a, #1f7a45 70%); }
+.evn.next .evnode { border-color: #ffd45e; background: radial-gradient(circle at 35% 30%, #ffe9a0, #d9962b 70%); animation: evNodePulse 1.2s ease-in-out infinite; }
+.evpts { position: absolute; left: 0; right: 0; top: 290px; text-align: center; font-size: 14px; font-weight: 800; color: #bfe6ff; text-shadow: 0 1px 0 #000; }
+.evhero.q { width: 42px; height: 42px; border-radius: 50%; background: #1b3358; color: #ffd45e; font-size: 26px; line-height: 42px; text-align: center; }
+@keyframes evNodePulse { 0%, 100% { box-shadow: 0 0 8px 2px rgba(255, 212, 94, .7); } 50% { box-shadow: 0 0 22px 8px rgba(255, 212, 94, 1); } }
+@keyframes evFloat { 0%, 100% { transform: translateX(-50%) translateY(0); } 50% { transform: translateX(-50%) translateY(-1px); } }
+/* ---- слой картинок: включается, когда файл найден в assets/ui ---- */
+.evz.a-ev_title .evtitleban { background: url(assets/ui/ev_title.webp) center / 100% 100% no-repeat; border: 0; box-shadow: none; }
+.evz.a-ev_pedestal .evpedestal { height: 76px; bottom: 22px; background: url(assets/ui/ev_pedestal.webp) center / 100% 100% no-repeat; box-shadow: none; border-radius: 0; }
+.evz.a-ev_rail .evrail { background: url(assets/ui/ev_rail.webp) repeat-x left center / auto 100%; border: 0; box-shadow: none; }
+.evz.a-ev_rail_fill .evfill { background: url(assets/ui/ev_rail_fill.webp) repeat-x left center / auto 100%; box-shadow: none; }
+.evz.a-ev_node_locked .evn.lock .evnode { background: url(assets/ui/ev_node_locked.webp) center / contain no-repeat; border: 0; box-shadow: none; }
+.evz.a-ev_node_next .evn.next .evnode { background: url(assets/ui/ev_node_next.webp) center / contain no-repeat; border: 0; box-shadow: none; animation: none; filter: drop-shadow(0 0 10px rgba(255, 212, 94, .95)); }
+.evz.a-ev_node_done .evn.done .evnode { background: url(assets/ui/ev_node_done.webp) center / contain no-repeat; border: 0; box-shadow: none; }
+.evz.a-ev_card .evcard { background: url(assets/ui/ev_card.webp) center / 100% 100% no-repeat; border: 0; box-shadow: none; padding: 14px 10px; }
+.evz.a-ev_card_big .evn.big .evcard, .evz.a-ev_card_big .evn.last .evcard { background: url(assets/ui/ev_card_big.webp) center / 100% 100% no-repeat; border: 0; box-shadow: none; padding: 14px 10px; }
+.evz.a-ev_check .evcard .chk { background: url(assets/ui/ev_check.webp) center / contain no-repeat; border: 0; box-shadow: none; } .evz.a-ev_check .evcard .chk::before { display: none; }
+.evz.a-ev_btn_go .evb-go { background: url(assets/ui/ev_btn_go.webp) center / 100% 100% no-repeat; border: 0; box-shadow: none; }
+.evz.a-ev_btn_buy .evb-buy { background: url(assets/ui/ev_btn_buy.webp) center / 100% 100% no-repeat; border: 0; box-shadow: none; }
+.evz.a-ev_btn_rules .evb-rules { background: url(assets/ui/ev_btn_rules.webp) center / 100% 100% no-repeat; border: 0; box-shadow: none; }
+.evz.a-ev_btn_arrow .evb-arrow { background: url(assets/ui/ev_btn_arrow.webp) center / 100% 100% no-repeat; border: 0; box-shadow: none; }
+/* иконка события на главном экране: своя картинка заменяет круг и снежинку */
+.evbtn .evic.hasimg { background: none; border: 0; box-shadow: none; animation: evFloat2 2.8s ease-in-out infinite; }
+.evbtn .evic.hasimg svg { display: none; } .evbtn .evic .evimg { display: block; width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(0 0 10px rgba(140, 215, 255, .8)); }
+@keyframes evFloat2 { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
+.evheroes { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+.evh { position: relative; width: 104px; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 4px; background: rgba(255, 255, 255, .35); border: 3px solid transparent; border-radius: 10px; cursor: pointer; font-weight: 800; }
+.evh small { font-size: 12px; color: #6b4a2a; font-weight: 700; }
+.evh.sel.main { border-color: #63d13e; background: rgba(120, 220, 80, .3); } .evh.sel.evreserve { border-color: #3d8bfd; background: rgba(90, 150, 255, .28); }
+.evh em { position: absolute; left: 4px; top: 4px; width: 22px; height: 22px; border-radius: 50%; background: #3a2414; color: #fff; font-style: normal; font-size: 14px; line-height: 22px; }
+.evsq { display: flex; gap: 16px; margin-top: 12px; } .evsq > div { flex: 1; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; background: rgba(0, 0, 0, .08); border-radius: 10px; padding: 6px 8px; } .evsq b { width: 100%; }
+.evrules ul { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; font-weight: 600; line-height: 1.35; }
+
+.testbtn { position: absolute; left: 12px; bottom: 14px; z-index: 25; background: #8a2be2; color: #fff; opacity: .9; }
+
+/* Event UI polish */
+.evz.a-ev_title .evtitleban { justify-content: flex-start; padding-top: 15px; gap: 5px; }
+.evz.a-ev_pedestal .evpedestal { bottom: 40px; }
+.evz.a-ev_pedestal .evhimg { bottom: 77px; height: calc(100% - 89px); left: 55%; }
+.evcard .rw .evpot img { width: 58px; height: 68px; object-fit: contain; }
+@media (prefers-reduced-motion: reduce) { .evhimg { animation: none; } }
+
+.evprize[data-act="bioshop"] { cursor: pointer; }
+
+/* Event countdown in the top bar */
+.top h1 .evcount { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 15px; line-height: 1.1; color: #8dff8a; white-space: nowrap; text-shadow: 0 1px 3px #102b20; }
+.evcount #evtime { font-size: 19px; font-variant-numeric: tabular-nums; }
+
+/* Player rating: clan line stays within name column. */
+.rating-name { min-width:0; overflow:hidden; }
+.rating-name > b { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.rating-clan { display:flex; align-items:center; gap:5px; font-size:12px; color:#79542d; margin-top:3px; }
+.rating-clan > span { min-width:0; display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+
+/* Clan roster: fixed left alignment, right-aligned power/actions. */
+.clanmembers .mrow { justify-content: flex-start; text-align: left; }
+.clanmembers .mrow > .pt { margin: 0; flex: none; }
+.clanmembers .mrow .m-info { flex: 1 1 auto; justify-content: flex-start; }
+.clanmembers .mrow .m-info > b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.clanmembers .mrow .m-role { margin-left: 0; flex: none; }
+.clanmembers .mrow .m-right { margin-left: auto; flex: none; justify-content: flex-end; white-space: nowrap; }
+.clanmembers .mrow .m-right > span { margin-left: 0; }
+
+.evhubtimer { display:block; white-space:nowrap; font-size:12px; font-weight:800; color:#baff9d; background:rgba(15,35,55,.92); border:1px solid #85cfff; border-radius:8px; padding:3px 4px; margin:0 auto 4px; font-variant-numeric:tabular-nums; }
