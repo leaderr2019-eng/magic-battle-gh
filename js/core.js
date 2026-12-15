@@ -294,6 +294,7 @@
   // Серия волн врагов на локации 5-й главы. Отряд до 6 героев (тройка на поле + тройка в запасе), одна непрерывная схватка:
   // павшая тройка заменяется запасной. Очки за волны копятся на шкале из 50 уровней, за последний — новый герой.
   MB.EVENT = {
+    enemyStatScale: 0.65, // Только Ледяной штурм: HP, атака и защита −35%.
     id: 'snow1', name: 'Ледяной штурм', bg: 'fon_crystaallsnow',
     start: Date.UTC(2026, 11, 14, 3, 0), end: Date.UTC(2027, 1, 13, 3, 0),       // 61 день; попытки обновляются в 03:00 UTC, как лимиты рекламы
     waves: 30, maxHeroes: 6, extraCost: 20, extraPerDay: 10,                       // докупка попытки — 20 изумрудов, не более extraPerDay в сутки
@@ -377,12 +378,12 @@
     for (let i = 0; i < count; i++) list.push({ type: pool[(n * 3 + i * 5) % pool.length], lvl: L });
     if (EV_BOSS[n]) {
       list = [{ type: EV_BOSS[n], lvl: L + 2, boss: true, rage: true, anti: n >= 20 }, list[0], list[1]];
-      return list;
+      return list.map(e => Object.assign(e, { statScale: MB.EVENT.enemyStatScale }));
     }
     const ne = n === 29 ? 3 : n === 5 ? 1 : (EV_RAGE_ELITE[n] || 0);
     for (let j = 0; j < ne; j++) { list[j].elite = true; if (n >= 12 && n !== 29) list[j].rage = true; if (j < (EV_ANTI_ELITE[n] || 0)) list[j].anti = true; }
     for (let k = 0; k < (EV_ANTI_CASTERS[n] || 0); k++) list[count - 1 - k] = { type: EV_CASTER[(n + k) % EV_CASTER.length], lvl: L, anti: true };
-    return list;
+    return list.map(e => Object.assign(e, { statScale: MB.EVENT.enemyStatScale }));
   };
 
   // Бой события: squad — до 6 героев по порядку (первая тройка на поле, вторая в запасе)
@@ -670,7 +671,7 @@
   MB.enemyPower = function (enemies) {
     let p = 0;
     enemies.forEach(e => { const d = MB.ENEMIES[e.type] || MB.BOSSES[e.type], m = MB.enemyMult(e.lvl);
-      p += d.atk * m * (d.boss ? 1 : MB.TUNE.mobAtk) * 4 + d.hp * m * (e.elite ? 1.5 : 1) * (d.boss ? MB.TUNE.bossHp : MB.TUNE.mobHp) * 0.6 + d.def * m * 3 + d.spd * 2; });
+      p += (d.atk * m * (d.boss ? 1 : MB.TUNE.mobAtk) * 4 + d.hp * m * (e.elite ? 1.5 : 1) * (d.boss ? MB.TUNE.bossHp : MB.TUNE.mobHp) * 0.6 + d.def * m * 3) * (e.statScale ?? 1) + d.spd * 2; });
     return p;
   };
   MB.recPower = function (enemies) { return Math.round(MB.enemyPower(enemies) * MB.TUNE.rec / 10) * 10; };
@@ -696,9 +697,10 @@
   }
   function mkEnemyUnit(e, slot, id) {
     const d = MB.ENEMIES[e.type] || MB.BOSSES[e.type], m = MB.enemyMult(e.lvl), hpM = (e.elite ? 1.5 : 1) * (d.boss ? MB.TUNE.bossHp : MB.TUNE.mobHp);
-    const hp = e.hpMax ? Math.round(e.hpMax) : Math.round(d.hp * m * hpM);   // hpMax/hpCur — клановый босс с постоянным здоровьем
+    const scale = e.statScale ?? 1;
+    const hp = e.hpMax ? Math.round(e.hpMax) : Math.max(1, Math.round(d.hp * m * hpM * scale));   // hpMax/hpCur — клановый босс с постоянным здоровьем
     const hp0 = e.hpCur != null ? Math.max(1, Math.min(hp, Math.round(e.hpCur))) : hp;
-    return { id: id, side: 'enemy', slot: slot, key: e.type, name: d.name, lvl: e.lvl, displayLvl: e.displayLvl || null, maxHp: hp, hp: hp0, atk: Math.round(d.atk * m * (d.boss ? 1 : MB.TUNE.mobAtk)), def: Math.round(d.def * m), spd: d.spd, crit: d.crit || 5, dodge: d.dodge || 0,
+    return { id: id, side: 'enemy', slot: slot, key: e.type, name: d.name, lvl: e.lvl, displayLvl: e.displayLvl || null, maxHp: hp, hp: hp0, atk: Math.round(d.atk * m * (d.boss ? 1 : MB.TUNE.mobAtk) * scale), def: Math.round(d.def * m * scale), spd: d.spd, crit: d.crit || 5, dodge: d.dodge || 0,
       cds: [0, 0, 0], st: {}, shield: 0, shieldDur: 0, freezeImmune: 0, alive: true, specPow: 1, supPow: 1, regen: 0, perks: { critMult: 2 }, extra: 0, stun: 0, block: 0, pierce: 0, bossDmg: 0, ctrl: 0, nextCrit: false, turns: 0, def0: d, boss: !!d.boss, elite: !!e.elite, anti: !!e.anti, rageCap: !!e.rage, rageUsed: false };
   }
   MB.createBattle = function (save, team, enemies, rng) {
