@@ -3103,6 +3103,13 @@
       '<div style="display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin-top:10px">' + cards + '</div></div></div>');
   }
   function showClanHall(tab) {
+    const previousPanel = ui.querySelector('.clanR');
+    const sameTab = previousPanel && (!tab || tab === clanTab);
+    const scrollTop = sameTab ? previousPanel.scrollTop : 0;
+    const previousMembers = ui.querySelector('.clanmembers');
+    const membersScroll = previousMembers ? previousMembers.scrollTop : 0;
+    const previousDamage = sameTab && previousPanel.querySelector('.clanboss-dmglist');
+    const damageScroll = previousDamage ? previousDamage.scrollTop : 0;
     if (tab) clanTab = tab;
     const clan = MB.ensureClan(save); if (!clan) return showClans();
     const cfg = window.MB_NET_CONFIG || {};
@@ -3110,7 +3117,7 @@
     const myId = save.playerId || (MB.net && MB.net.getPlayerProfile && MB.net.getPlayerProfile(save).id);
     if (api && myId && clan.id) {
       MB.net.api('GET', '/clans/' + enc(clan.id) + '?playerId=' + enc(myId)).then(data => {
-        if (!data || !data.clan) return;
+        if (!data || !data.clan || !ui.querySelector('.clanwrap') || !save.clan || save.clan.id !== clan.id) return;
         const sc = data.clan;
         const members = sc.members || [];
         const me = members.find(m => m.id === myId);
@@ -3345,7 +3352,6 @@
             ? '<div class="clan-recruit-btns">' +
                 Object.keys(MB.CLAN_RECRUIT).map(rk => {
                   const R = MB.CLAN_RECRUIT[rk];
-    applyUILang();
                   return '<button type="button" class="btn small ' + (clan.recruit === rk ? 'gold' : '') + '" data-act="clanrecruit" data-m="' + rk + '" title="' + R.desc + '">' + R.name + '</button>';
                 }).join('') +
               '</div>'
@@ -3392,7 +3398,14 @@
           '<button class="btn small red" data-act="clanleave">Покинуть клан</button>' +
         '</div>' +
       '</div>' +
-      '<div class="panel clanR">' + tabsHtml + rightBody + '</div></div>';
+      '<div class="panel clanR' + (clanTab === 'rewards' ? ' clanR-rewards' : '') + '">' + tabsHtml + rightBody + '</div></div>';
+    applyUILang();
+    const nextPanel = ui.querySelector('.clanR');
+    if (nextPanel) nextPanel.scrollTop = scrollTop;
+    const nextMembers = ui.querySelector('.clanmembers');
+    if (nextMembers) nextMembers.scrollTop = membersScroll;
+    const nextDamage = ui.querySelector('.clanboss-dmglist');
+    if (nextDamage) nextDamage.scrollTop = damageScroll;
     startClanBossResetTimer();
   }
 
