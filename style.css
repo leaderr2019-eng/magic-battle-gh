@@ -1173,3 +1173,20 @@ html, body {
 .clanmembers .mrow .m-right > span { margin-left: 0; }
 
 .evhubtimer { display:block; white-space:nowrap; font-size:12px; font-weight:800; color:#baff9d; background:rgba(15,35,55,.92); border:1px solid #85cfff; border-radius:8px; padding:3px 4px; margin:0 auto 4px; font-variant-numeric:tabular-nums; }
+
+/* Compact clan rewards; keep native vertical scrolling available. */
+.clanR { min-height: 0; min-width: 0; touch-action: pan-y; overscroll-behavior-y: contain; }
+.clanR > * { flex-shrink: 0; }
+.clanR-rewards { gap: 7px; padding: 10px; font-size: 13px; line-height: 1.3; }
+.clanR-rewards > .paper { padding: 7px 9px; }
+.clanR-rewards .tabs { gap: 6px; flex-wrap: wrap; }
+.clanR-rewards .btn.small { font-size: 13px; min-height: 32px; padding: 3px 8px; gap: 5px; }
+.clanR-rewards .note { font-size: 12px; }
+.clanR-rewards .cchest { font-size: 13px; padding: 5px 8px; gap: 8px; }
+.clanR-rewards .cchest > div { min-width: 0; }
+.clanR-rewards .cchest > .btn { flex: none; }
+.clanR-rewards .expbar { height: 24px; }
+.clanR-rewards .expbar span { color: #fff; font-size: 13px; line-height: 18px; }
+.clanR-rewards .clan-act-rules { font-size: 12px; line-height: 1.35; }
+.clanR-rewards .clan-act-rules p { margin: 3px 0 4px; }
+.clanR-rewards .clan-act-rules ul { gap: 3px; padding-left: 15px; }
