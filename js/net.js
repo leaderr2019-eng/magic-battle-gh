@@ -619,7 +619,27 @@
     } catch (e) { /* */ }
   }
 
+  // Persistent per-account telemetry outbox; never blocks gameplay.
+  const evQueueKey = id => 'mb_event_outbox_' + id;
+  let evSending = false;
+  async function flushEventTelemetry() {
+    const sv = currentSaveRef; if (evSending || !sv || !sv.playerId || !isRemoteEnabled()) return;
+    const k = evQueueKey(sv.playerId); evSending = true;
+    try {
+      for (;;) {
+        const q = JSON.parse(localStorage.getItem(k)||'[]'); if (!q.length || currentSaveRef !== sv) break;
+        await api('POST','/event-attempt',q[0]);
+        const latest = JSON.parse(localStorage.getItem(k)||'[]');
+        localStorage.setItem(k,JSON.stringify(latest.filter(x=>x.attemptId!==q[0].attemptId||x.phase!==q[0].phase)));
+      }
+    } catch(e) { /* retry on next tick */ } finally { evSending=false; }
+  }
+  setInterval(flushEventTelemetry,15000);
   MB.net = {
+    eventTelemetry(sv, data) {
+      if (!sv.playerId || !isRemoteEnabled()) return;
+      try { const k=evQueueKey(sv.playerId), q=JSON.parse(localStorage.getItem(k)||'[]'); q.push(Object.assign({playerId:sv.playerId,eventId:MB.EVENT.id},data)); localStorage.setItem(k,JSON.stringify(q)); flushEventTelemetry(); } catch(e) { /* storage unavailable */ }
+    },
     config: cfg,
     isRemote: isRemoteEnabled,
     getPlayerProfile: resolvePlayerProfile,

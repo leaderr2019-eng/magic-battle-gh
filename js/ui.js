@@ -213,6 +213,21 @@
           { name: 'Smoke Screen', desc: '+50% dodge until your next turn.' }
         ]
       }
+    },
+    burum: {
+      en: {
+        name: 'Burum', full: 'Burum', role: 'Druid · healing & shields',
+        bioTitle: 'Forest Healer of the Quiet Thicket',
+        bio: [
+          'Burum was supposed to sleep every winter, like any decent bear. But every winter a queue formed at his den: a hedgehog with a splinter, a squirrel with a toothache, an elk with a cold. After the third sleepless winter Burum waved his paw at sleep and became a healer: at least the queue moved faster.',
+          'He carved his staff from a branch of the oak he once finally dozed off under, and the golden acorn on it grew by itself, probably out of gratitude. The bell on his belt rings whenever someone nearby is in pain. Burum never cuts the mushrooms on his hood: he gave each one a name and greets them every morning. All his potions are brewed with honey, so a happy swarm of bees always follows him.'
+        ],
+        skills: [
+          { name: 'Staff Strike', desc: 'Runs up and hits one target with the staff.' },
+          { name: 'Healing Honey', desc: 'Heals the whole team for 20% HP.' },
+          { name: 'Bark Guard', desc: 'Shields the whole team for 12% of each ally\'s HP.' }
+        ]
+      }
     }
   };
 
@@ -230,7 +245,7 @@
     troll: { name: 'Cave Troll', mech: 'Enrage: below 50% HP acts twice per round.' },
     dragon: { name: 'Crystal Wyrmling', mech: 'Every second turn breathes ice and freezes a hero; every 4 turns shields itself.' },
     minotaur: { name: 'Arena Minotaur', mech: 'Blind rage: below 50% HP acts twice; axe hits stun (15%).' },
-    andoor: { name: 'Lich King Andoor', mech: 'Two attacks: blight orb hits one hero, soul vortex is the second. Attacks curse (30%); every 4 turns self-shields.' }
+    andoor: { name: 'Lich King Andoor', mech: 'Two attacks: blight orb hits one hero, soul vortex is the second. Attacks curse (30%); every 4 turns self-shields and gains poison immunity for 2 turns.' }
   };
   const CHAPTER_EN = {
     1: 'Magic Meadow', 2: 'Abandoned Mine', 3: 'Mushroom Swamp', 4: "Troll's Lair", 5: 'Crystal Peak'
@@ -238,7 +253,7 @@
   const RARITY_EN = ['Common', 'Uncommon', 'Rare', 'Epic', 'Legendary'];
   const LAIR_EN = ['Normal', 'Hard', 'Nightmare'];
   const SLOT_EN = { weapon: 'Weapon', helmet: 'Helmet', chest: 'Armor', gloves: 'Gloves', boots: 'Boots', amulet: 'Amulet' };
-  const STATUS_EN = { poison: 'Poison', freeze: 'Freeze', curse: 'Curse', warcry: 'War Cry', stance: 'Stance', stun: 'Stun', enrage: 'Enrage' };
+  const STATUS_EN = { poisonImmune: 'Poison immunity', poison: 'Poison', freeze: 'Freeze', curse: 'Curse', warcry: 'War Cry', stance: 'Stance', stun: 'Stun', enrage: 'Enrage', noheal: 'No healing', rage: 'Rage' };
   const CHEST_EN = { wood: 'Wooden Chest', green: 'Green Chest', blue: 'Blue Chest', purple: 'Purple Chest', gold: 'Golden Chest' };
   const POTION_EN = { s: 'Small Energy Flask', m: 'Medium Energy Flask', l: 'Large Energy Flask' };
 
@@ -833,7 +848,7 @@
   // картинки из сгенерированного арта (assets/ui)
   const mImg = (f, cls) => '<img class="' + (cls || 'mb-ic') + '" src="assets/ui/' + f + '" alt="">';
   // портрет: D — диаметр в пикселях (по умолчанию 64)
-  const pt = (key, cls, extra, D) => '<span class="pt ' + (cls || '') + '" style="' + (D ? 'width:' + D + 'px;height:' + D + 'px;' : '') + ART.ptStyle(key, (D || 64) - 6) + '">' + (extra || '') + '</span>';
+  const pt = (key, cls, extra, D, skin) => '<span class="pt ' + (cls || '') + '" style="' + (D ? 'width:' + D + 'px;height:' + D + 'px;' : '') + ART.ptStyle(key, (D || 64) - 6, skin) + '">' + (extra || '') + '</span>';
   function topbar(title, back) {
     const e = MB.energy(save, Date.now());
     const dly = MB.dailyState(save, now());
@@ -851,7 +866,7 @@
   }
   function fmtT(ms) { if (!ms) return ''; const t = Math.ceil(ms / 1000), m = Math.floor(t / 60), x = t % 60; return m + ':' + String(x).padStart(2, '0'); }
   setInterval(() => {
-    if (BV && BV.cleared && !BV.resultReady && !BV.b.result && Date.now() - BV.startMs >= 5000) {
+    if (BV && BV.ctx.type !== 'ev' && BV.cleared && !BV.resultReady && !BV.b.result && Date.now() - BV.startMs >= 5000) {
       BV.resultReady = true;
       const rb = $('#btn-result');
       if (rb) { rb.disabled = false; rb.removeAttribute('title'); }
@@ -1453,11 +1468,13 @@
   function showHub() {
     scene = { mode: 'hub', bg: 'fon_menu' };
     MUSIC.sync('menu'); BV = null; clock.speed = 1;
+    evSettle();
     const d = MB.dailyState(save, now()); persist();
     const av = save.avatar && save.unlocked.indexOf(save.avatar) >= 0 ? save.avatar : save.unlocked[0];
     ui.innerHTML = topbar('', null) +
       '<div class="hubtitle imgtitle"><span class="title-shimmer-wrap" style="--logo-url:url(\x27assets/ui/title_logo.png\x27)">' +'<img src="assets/ui/title_logo.png" alt="Heroes of Astoria: Magic Battle">' +'<span class="title-shimmer-beam" aria-hidden="true"></span>' +'</span></div>' +
       '<button class="pava" data-act="profile" title="' + t('profile') + '">' + pt(av, '', '<b>' + MB.accountLevel(save) + '</b>', 62) + '<span class="pnick">' + (save.name || '') + '</span></button>' +
+      (Date.now() >= MB.EVENT.start ? evHubBtn() : '') +
       '<div class="hubmenu">' +
       '<button class="btn green hb" data-act="campaign" title="' + t('campaign') + '">' + mImg('mnu_swords.png') + '</button>' +
       '<button class="btn blue hb" data-act="heroes" title="' + t('heroes') + '">' + mImg('mnu_helm.png') + (freeTotal() ? '<span class="dot">' + freeTotal() + '</span>' : '') + '</button>' +
@@ -1553,6 +1570,7 @@
             '</div>' +
           '</div>' +
           cloudSettingsRow() +
+          (BV ? '' : '<div class="settings-row"><div class="settings-label">' + T('Обучение', 'Tutorial') + '</div><button type="button" class="btn small" data-act="tutorialagain">' + T('Повторить обучение', 'Replay tutorial') + '</button></div>') +
         '</div>' +
         '<div class="foot"><button class="btn green" data-act="close">' + t('done') + '</button></div>' +
       '</div>'
@@ -1804,7 +1822,7 @@
   const BOSSPOS = { boss: [0.79, 0.765, 1], m: [[0.60, 0.65, 0.9], [0.915, 0.885, 1]] };   // расстановка в бою с боссом
   function isBattleCleared(ctx) {
     if (!ctx) return false;
-    if (ctx.type === 'clan') return true;
+    if (ctx.type === 'clan' || ctx.type === 'ev') return true;
     if (ctx.type === 'stage') return (save.progress[ctx.ch] || 0) >= ctx.st;
     if (ctx.type === 'boss') return !!save.bosses[ctx.ch];
     if (ctx.type === 'col') return !!(save.col && save.col.best >= ctx.f);
@@ -1842,7 +1860,7 @@
     }
     persist();
     const fighters = ctx.type === 'col' ? [ctx.hero || save.unlocked[0]] : save.team.slice(0, 3);
-    const C = MB.CHAPTERS[ctx.ch - 1], b = MB.createBattle(save, fighters, ctx.enemies);
+    const C = MB.CHAPTERS[ctx.ch - 1], b = ctx.type === 'ev' ? MB.createEventBattle(save, ctx.run) : MB.createBattle(save, fighters, ctx.enemies);
     ui.innerHTML = '<div class="loading"><img class="loading-bg" src="assets/ui/loading_screen.webp" alt=""><div class="bar"><i style="width:30%"></i><div class="load-label">' + T('Подготовка боя...', 'Preparing battle...') + '</div></div></div>';
     preloadSkillIcons(b.units).then(() => {
       const BGS = MB.CHAPTERS.map(c => c.bg);
@@ -1871,13 +1889,14 @@
   function renderHud() {
     const c = BV.ctx;
     let title;
-    if (c.type === 'clan') title = T('Клановый босс: ', 'Clan boss: ') + c.bossName;
+    if (c.type === 'ev') { const run = BV.b.ev; title = (run.test ? T('ТЕСТ Бурум · волна ', 'TEST Burum · wave ') : T('Ледяной штурм · волна ', 'Ice Assault · wave ')) + run.wave + '/' + MB.EVENT.waves + ' · ' + T('очки ', 'pts ') + MB.eventPoints(run.cleared) + (MB.eventReserve(run) ? ' · ' + T('запас: ', 'reserve: ') + MB.eventReserve(run) : ''); }
+    else if (c.type === 'clan') title = T('Клановый босс: ', 'Clan boss: ') + c.bossName;
     else if (c.type === 'col') title = T('Колизей · арена ', 'Coliseum · arena ') + c.f;
     else if (c.type === 'stage') title = T('Глава ', 'Chapter ') + c.ch + T(' · уровень ', ' · stage ') + c.st;
     else if (c.type === 'boss') title = T('Босс главы ', 'Chapter boss ') + c.ch;
     else title = T('Логово · ', 'Lair · ') + (I18N.lang === 'en' ? (LAIR_EN[c.diff] || MB.LAIR[c.diff].name) : MB.LAIR[c.diff].name);
     const autoDis = BV.cleared ? '' : ' disabled title="' + t('after_clear') + '"';
-    const resDis = (BV.cleared && BV.resultReady) ? '' : ' disabled title="' + (BV.cleared ? T('Станет доступно через 5 сек. боя', 'Available after 5 sec of battle') : t('after_clear')) + '"';
+    const resDis = c.type === 'ev' ? ' disabled title="' + T('Недоступно в событии', 'Unavailable in event') + '"' : (BV.cleared && BV.resultReady) ? '' : ' disabled title="' + (BV.cleared ? T('Станет доступно через 5 сек. боя', 'Available after 5 sec of battle') : t('after_clear')) + '"';
     ui.innerHTML = '<div class="bhud"><div class="bleft"><button class="btn small red" data-act="flee">' + t('flee') + '</button><b class="out">' + title + '</b></div>' +
       '<div class="queue" id="queue"></div><div class="bright"><button class="settings-gear" data-act="settings" title="' + t('settings') + '"><img src="assets/ui/set_gear.png" alt=""></button><button class="btn small tog ' + (BV.auto ? 'on' : '') + '" data-act="auto"' + autoDis + '>' + T('АВТО', 'AUTO') + '</button><button class="btn small tog ' + (clock.speed > 1 ? 'on' : '') + '" data-act="speed">×2</button><button class="btn small gold" id="btn-result" data-act="skipresult"' + resDis + '>' + T('Результат', 'Result') + '</button></div>' +
       '<div class="hint" id="hint" style="display:none"></div><div class="actions" id="actions"></div></div>';
@@ -1941,6 +1960,7 @@
   async function playCast(bv, ev) {
     const a = bv.units[ev.id], sk = ev.skill, hero = a.u.side === 'hero', dir = hero ? 1 : -1;
     a.turnN++; a.pose = hero ? (sk.pose || 'throw') : (sk.pose || 'attack');
+    if (sk.rage) { burst(a.x, a.y - a.h / 2, '#ff2d2d', 20, true); bv.shake = clock.t; SFX.play('hit_crit', 0.8); }
     if (sk.special || ev.friendly || sk.big) {
       let sn = sk.name;
       if (a.u.side === 'hero' && a.u.skills) {
@@ -1988,6 +2008,8 @@
         const wasAlive = d.alive; applySnap(d, r.snap);
         if (d.alive && !r.dodge) { d.pose = 'hit'; sleep(380).then(() => { if (d.alive && d.pose === 'hit') d.pose = 'idle'; }); }
         if (wasAlive && !d.alive) burst(d.x, d.y - d.h / 2, '#ffffff', 14, true);
+      } else if (r.kind === 'heal' && r.blocked) {
+        applySnap(d, r.snap); floatText(d, T('Лечение запрещено', 'Healing blocked'), '#c9a0ff', 22); burst(d.x, d.y - d.h / 2, '#c9a0ff', 6);
       } else {
         applySnap(d, r.snap);
         const col = r.kind === 'heal' ? FX_COLOR.heal : r.kind === 'shield' ? FX_COLOR.shield : FX_COLOR[sk.fx] || '#ffd45e';
@@ -2024,6 +2046,7 @@
   }
   async function battleLoop(bv) {
     const b = bv.b; await sleep(500);
+    for (;;) {
     while (!b.result && BV === bv && !bv.skipping) {
       const t = MB.nextTurn(b); if (!t) break;
       bv.current = t.unit.id; renderQueue(t.unit);
@@ -2032,7 +2055,16 @@
       let ev;
       if (t.unit.side === 'hero') { const c = bv.auto ? MB.autoChoose(b, t.unit) : await playerChoice(bv, t.unit); if (BV !== bv || bv.skipping) return; ev = MB.act(b, t.unit, c.si, c.target); }
       else { await sleep(250); if (BV !== bv || bv.skipping) return; ev = MB.enemyAct(b, t.unit); }
-      await playCast(bv, ev); if (BV !== bv || bv.skipping) return;
+      if (ev.skill && ev.skill.rage) {                    // Ярость: три удара подряд, каждый показываем отдельно
+        for (let i = 0; i < ev.results.length; i++) {
+          const sub = Object.assign({}, ev, { targets: [ev.targets[i]], results: [ev.results[i]], skill: i ? Object.assign({}, ev.skill, { big: false, rage: false }) : ev.skill });
+          await playCast(bv, sub); if (BV !== bv || bv.skipping) return;
+        }
+      } else { await playCast(bv, ev); if (BV !== bv || bv.skipping) return; }
+    }
+    if (BV !== bv || bv.skipping) return;
+    if (bv.ctx.type === 'ev' && await evAdvance(bv)) continue;     // следующая волна или запасная тройка
+    break;
     }
     if (BV !== bv || bv.skipping) return;
     bv.current = null; renderActions(null); const q = $('#queue'); if (q) q.innerHTML = '';
@@ -2100,7 +2132,7 @@
         MB.net.fetch('/clans/' + encodeURIComponent(clan.id || MB.net.config.sharedClanId) + '/battle', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ txId: txId, player: player, dealt: dealt, fled: !!fled, defeated: defeated })
+          body: JSON.stringify({ txId: txId, player: player, dealt: dealt, fled: !!fled, defeated: defeated, telemetry: {durationMs: Date.now()-bv.startMs, rounds: bv.b.round, heroes: bv.b.units.filter(u=>u.side==='hero').map(u=>({key:u.key, turns:u.turns, atk:u.atk, maxHp:u.maxHp, hp:u.hp}))} })
         }).then(() => MB.net.refreshClanState(save, persist)).catch(() => {});
       }
       return out;
@@ -2137,6 +2169,7 @@
     return out;
   }
   function finishBattle(bv) {
+    if (bv.ctx.type === 'ev') { eventDone(bv); return; }
     const c = bv.ctx, win = bv.b.result === 'win', C = MB.CHAPTERS[c.ch - 1], out = { sparks: 0, ore: 0, items: [], notes: [] };
     clock.speed = 1;
     if (c.type === 'clan') { persist(); showResult(bv, clanBattleDone(bv, win, false), win); return; }
@@ -2368,7 +2401,8 @@
       extra: T('доп. атака', 'extra attack'),
       block: T('блок', 'block'),
       ctrl: T('стойкость к контролю', 'crowd-control resist'),
-      pierce: T('пробивание', 'pierce')
+      pierce: T('пробивание', 'pierce'),
+      sup: T('сила лечения и щитов', 'healing and shield power')
     };
     const full = heroLoc(k, 'full');
     const title = heroLoc(k, 'bioTitle');
@@ -3191,9 +3225,9 @@
           '<div class="clanboss-dmglist">' +
             dmgRows.map((r, i) =>
               '<div class="clanboss-dmgrow' + (r.me ? ' me' : '') + '">' +
-                '<span class="rank">' + (i === 0 && (r.dmg || 0) > 0 ? '★ ' : '') + (i + 1) + '.</span>' +
-                '<span class="name">' + r.name + '</span>' +
-                '<span class="dmg">⚔ ' + (r.dmg || 0) + '</span>' +
+                '<span class="rank">' + (i === 0 && (r.dmg || 0) > 0 ? '<span class="leader-star">★</span> ' : '') + (i + 1) + '.</span>' +
+                '<span class="name" title="' + esc(r.name) + '">' + esc(r.name) + '</span>' +
+                '<span class="dmg">⚔ ' + Number(r.dmg || 0).toLocaleString('ru-RU') + '</span>' +
               '</div>'
             ).join('') +
           '</div>' +
@@ -3412,6 +3446,38 @@
   /* ---------- Рейтинг ---------- */
   let rateTab = 'power';
   let rateRefreshTimer = 0;
+  const ratingClanCache = new Map();
+  let ratingClanBusy = false;
+  function ratingClanLabel(c) {
+    return c && c.name ? '<small class="rating-clan">' + ART.clanEmblem(c.emblem || c.icon, 20) + '<span>' + esc(c.name) + '</span></small>' : '';
+  }
+  async function loadRatingClans(players, redraw) {
+    if (ratingClanBusy) return;
+    const pending = players.filter(p => p && p.id && p.id !== save.playerId && (!ratingClanCache.has(p.id) || Date.now() - ratingClanCache.get(p.id).at > 60000));
+    if (!pending.length) return;
+    ratingClanBusy = true;
+    try {
+      const data = await MB.net.api('GET', '/clans/top');
+      const clans = (data && data.list) || [];
+      const byId = new Map(clans.map(c => [c.id, c]));
+      let i = 0;
+      await Promise.all(Array.from({length: Math.min(5, pending.length)}, async () => {
+        while (i < pending.length) {
+          const p = pending[i++];
+          try {
+            const m = await MB.net.api('GET', '/clans/mymembership?id=' + encodeURIComponent(p.id));
+            let c = m && m.clanId ? byId.get(m.clanId) : null;
+            if (!c && m && m.clanId) {
+              const d = await MB.net.api('GET', '/clans/' + encodeURIComponent(m.clanId) + '?playerId=' + encodeURIComponent(save.playerId));
+              c = d && d.clan;
+            }
+            ratingClanCache.set(p.id, {at: Date.now(), clan: c || null});
+          } catch (_) { /* no invented membership on network failure */ }
+        }
+      }));
+      redraw();
+    } catch (_) {} finally { ratingClanBusy = false; }
+  }
   function pushRating(force) {
     const cfg = window.MB_NET_CONFIG || {};
     const api = (cfg.apiUrl || '').replace(/\/$/, '');
@@ -3462,8 +3528,8 @@
       const posText = pos > 0 && pos <= 100 ? ('Вы на ' + pos + '-м месте из ' + list.length) : 'Вы вне топ-100';
       const row = (p, i) => '<div class="rrow ' + (p.me ? 'me' : '') + '" data-act="viewprofile" data-id="' + p.id + '" style="cursor:pointer">' +
         '<span class="rn">' + (i < 3 ? '<img src="assets/ui/medal_' + ['gold','silver','bronze'][i] + '.png" style="width:44px;height:44px;vertical-align:middle">' : i + 1) + '</span>' +
-        pt(p.avatar || 'viking', '', '', 36) +
-        '<b>' + esc(p.name) + '</b><span>' + ic('power') + p.power + '</span><span>Ур. ' + p.level + '</span></div>';
+        pt(p.avatar || 'viking', '', '', 36, p.me ? undefined : null) +
+        '<div class="rating-name"><b>' + esc(p.name) + '</b>' + ratingClanLabel(p.me ? save.clan : (ratingClanCache.get(p.id) || {}).clan) + '</div><span>' + ic('power') + p.power + '</span><span>Ур. ' + p.level + '</span></div>';
       ui.innerHTML = topbar(t('rating'), null) + '<div class="rate"><div class="panel" style="position:relative"><button class="x" data-act="hub" title="' + t('close') + '">✕</button><div class="tabs" style="margin-bottom:10px"><button class="btn small ' + (rateTab === 'power' ? 'gold' : '') + '" data-act="ratetab" data-t="power">' + t('by_power') + '</button><button class="btn small ' + (rateTab === 'level' ? 'gold' : '') + '" data-act="ratetab" data-t="level">' + t('by_level') + '</button></div>' +
         '<div class="paper ratelist">' + list.slice(0, 100).map((p, i) => row(p, i)).join('') + '</div>' +
         '<p class="note out" style="margin-top:8px">Сила аккаунта — сумма силы всех ваших героев, уровень — сумма их уровней. ' + posText + '.</p>' + statusNote + '</div></div>';
@@ -3477,6 +3543,8 @@
         firstDone = true; clearTimeout(slowTimer);
         lastServerList = (data && data.list) || [];
         drawList(lastServerList, 'ok');
+        const timer = rateRefreshTimer;
+        loadRatingClans(lastServerList, () => { if (timer && rateRefreshTimer === timer) drawList(lastServerList, 'ok'); });
       }).catch(() => { clearTimeout(slowTimer); slowTimer = 0; drawList(lastServerList, 'error'); });
     };
     drawList([], api ? 'loading' : 'local');
@@ -3487,7 +3555,259 @@
   setInterval(pushRating, 45000);
 
   /* ---------- Действия ---------- */
+
+  /* ---------- Событие «Ледяной штурм» ---------- */
+  const evOn = () => MB.eventActive();
+  function evSettle() {
+    if (!save || Date.now() < MB.EVENT.end || !save.ev || save.ev.id !== MB.EVENT.id) return;
+    const out = MB.eventGrantEarned(save);
+    if (out.levels.length) { persist(); toast(T('Награды события начислены автоматически!', 'Event rewards granted automatically!')); if (out.hero) ART.ensureSprites(heroSprites(out.hero)); }
+  }
+  function evNotice() {
+    if (!save || !save.name || !evOn() || scene.mode !== 'hub' || !modal || modal.classList.contains('on')) return;
+    if (!save.seenIntro && !localStorage.getItem('magicbattle_tutorial_done_v1')) return;
+    const e = MB.eventState(save);
+    if (e.announcementSeen) return;
+    e.announcementSeen = true; persist();
+    openModal('<div class="panel win" style="width:540px;position:relative"><button class="x" data-act="close">✕</button><h2 class="out">' + T('Ледяной штурм начался!', 'Ice Assault has begun!') + '</h2><div class="paper" style="text-align:center"><img src="assets/ui/ev_icon.webp" style="width:100px" alt=""><p>' + T('Участвуйте в событии, проходите волны и получайте награды. За 50-й уровень шкалы вы получите нового героя — Бурума!', 'Clear waves and earn rewards. Reach track level 50 to unlock Burum!') + '</p></div><div class="foot"><button class="btn green" data-act="event">' + T('К событию', 'Go to event') + '</button></div></div>');
+  }
+
+  const fmtN = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '\u00a0');
+  function evHubBtn() {
+    const at = MB.eventAttempts(save, Date.now());
+    return '<button class="evbtn" data-act="event" title="' + T('Временное событие', 'Limited-time event') + '"><span class="evhubtimer" id="evhubtimer">' + evHubTime() + '</span><span class="evic"><img class="evimg" src="assets/ui/ev_icon.webp" alt="" onload="this.parentNode.classList.add(\'hasimg\')" onerror="this.remove()"><svg viewBox="0 0 64 64" aria-hidden="true"><g stroke="#f2fbff" stroke-width="5" stroke-linecap="round" fill="none"><path d="M32 6v52M9.5 19l45 26M9.5 45l45-26"/><path stroke-width="3.5" d="M25 11l7 7 7-7M25 53l7-7 7 7M8 27l10 2-3 10M56 37l-10-2 3-10M8 37l10-2-3-10M56 27l-10 2 3 10"/></g></svg>' +
+      (at.total ? '<span class="dot">' + at.total + '</span>' : '') + '</span><b class="out">' + T('Ледяной штурм', 'Ice Assault') + '</b></button>';
+  }
+  const evBest = () => save.unlocked.slice().sort((a, b) => MB.power(save, b) - MB.power(save, a)).slice(0, MB.EVENT.maxHeroes);
+  function evSquad() {
+    const e = MB.eventState(save, Date.now());
+    const sq = (e.squad || []).filter((k, i, a) => MB.eventRoster(save).includes(k) && a.indexOf(k) === i).slice(0, MB.EVENT.maxHeroes);
+    return sq.length ? sq : evBest();
+  }
+  function evRewardHtml(r, last) {
+    let h = '';
+    if (r[1]) h += '<span>' + ic('spark') + fmtN(r[1]) + '</span>';
+    if (r[2]) h += '<span>' + ic('ore') + r[2] + '</span>';
+    if (r[3]) h += '<span>' + ic('gem') + r[3] + '</span>';
+    if (r[4] && MB.POTIONS[r[4]]) { const pot = MB.POTIONS[r[4]], label = T(pot.name, ({ s: 'Small energy potion', m: 'Medium energy potion', l: 'Large energy potion' })[r[4]]) + ' (+' + pot.amt + ')'; h += '<span class="evpot" title="' + esc(label) + '"><img src="assets/ui/potion_' + r[4] + '.webp" alt="' + esc(label) + '"></span>'; }
+    if (r[5]) h += '<span class="evch" title="' + MB.CHESTS[r[5]].name + '">' + ART.icon('chest', MB.CHESTS[r[5]].col) + '</span>';
+    if (last) h += (MB.EVENT.rewardHero && ART.sprite(MB.EVENT.rewardHero, 'idle')) ? '<span class="evhero">' + pt(MB.EVENT.rewardHero, '', '', 69) + '</span>' : '<span class="evhero q">?</span>';
+    return h;
+  }
+  const heroSprites = k => ['idle', 'throw', 'special', 'hit', 'victory', 'defeat'].map(p => k + '_' + p);
+  /* Картинки окна события необязательны: положите файл в assets/ui/ — он подхватится сам (класс a-<имя> на .evz); без файла работает оформление из CSS */
+  const EV_ASSETS = ['ev_title', 'ev_pedestal', 'ev_rail', 'ev_rail_fill', 'ev_node_locked', 'ev_node_next', 'ev_node_done', 'ev_card', 'ev_card_big', 'ev_check', 'ev_btn_go', 'ev_btn_buy', 'ev_btn_rules', 'ev_btn_arrow'];
+  const evHave = {};
+  function evAssets() {
+    EV_ASSETS.forEach(n => {
+      if (n in evHave) return; evHave[n] = false;
+      const i = new Image(); i.onload = () => { evHave[n] = true; const z = ui.querySelector('.evz'); if (z) z.classList.add('a-' + n); }; i.onerror = () => {}; i.src = 'assets/ui/' + n + '.webp';
+    });
+  }
+  const EV_UNIT = 150;
+  function evCenter(smooth) {
+    const sc = document.getElementById('evscroll'); if (!sc) return;
+    const e = MB.eventState(save, Date.now()), k = Math.min(MB.EVENT.track.length, e.lvl + 1);
+    const x = (k - 0.5) * EV_UNIT - sc.clientWidth / 2;
+    try { sc.scrollTo({ left: Math.max(0, x), behavior: smooth ? 'smooth' : 'auto' }); } catch (er) { sc.scrollLeft = Math.max(0, x); }
+  }
+  function evScroll(dir) { const sc = document.getElementById('evscroll'); if (!sc) return; const d = Math.max(300, sc.clientWidth * 0.7) * dir; try { sc.scrollBy({ left: d, behavior: 'smooth' }); } catch (er) { sc.scrollLeft += d; } }
+  function evBindScroll() {
+    const sc = document.getElementById('evscroll'); if (!sc) return;
+    sc.addEventListener('wheel', e => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) { sc.scrollLeft += e.deltaY; e.preventDefault(); } }, { passive: false });
+    let drag = null;                                                   // перетаскивание мышью (на сенсорных экранах работает обычная прокрутка)
+    sc.addEventListener('pointerdown', e => { if (e.pointerType !== 'mouse') return; drag = { x: e.clientX, l: sc.scrollLeft, moved: false }; });
+    window.addEventListener('pointermove', e => { if (!drag) return; const dx = e.clientX - drag.x; if (Math.abs(dx) > 4) drag.moved = true; if (drag.moved) sc.scrollLeft = drag.l - dx; });
+    window.addEventListener('pointerup', () => { drag = null; });
+  }
+  function evCountdown() {
+    const sec = Math.max(0, Math.ceil((MB.EVENT.end - Date.now()) / 1000));
+    const days = Math.floor(sec / 86400), rest = sec % 86400;
+    return { days: days, time: [Math.floor(rest / 3600), Math.floor(rest / 60) % 60, rest % 60].map(n => String(n).padStart(2, '0')).join(':') };
+  }
+  function evHubTime() { const c = evCountdown(); return Date.now() >= MB.EVENT.end ? T('Завершено', 'Ended') : c.days + T('д ' , 'd ') + c.time; }
+  function evTopTitle() {
+    const c = evCountdown();
+    return '<span class="evcount"><span>' + T('Осталось дней: ', 'Days left: ') + '<b id="evdays">' + c.days + '</b></span><b id="evtime">' + c.time + '</b></span>';
+  }
+  setInterval(() => {
+    if (!save || !ui || scene.mode === 'load') return;
+    evSettle(); evNotice();
+    const d = document.getElementById('evdays'), t = document.getElementById('evtime'), h = document.getElementById('evhubtimer');
+    const c = evCountdown(); if (d && t) { d.textContent = c.days; t.textContent = c.time; }
+    if (h) h.textContent = evHubTime();
+    if (!evOn()) {
+      document.querySelectorAll('[data-act="evsquad"],[data-act="evstart"],[data-act="evbuy"]').forEach(btn => { btn.disabled = true; if (Date.now() >= MB.EVENT.end && btn.dataset.act !== 'evbuy') btn.textContent = T('Событие завершено', 'Event ended'); });
+      const dot = ui.querySelector('.evbtn .dot'); if (dot) dot.remove();
+    }
+  }, 1000);
+  function showEvent() {
+    evSettle();
+    if (MB.EVENT.rewardHero && !ART.sprite(MB.EVENT.rewardHero, 'idle')) ART.ensureSprites(heroSprites(MB.EVENT.rewardHero)).then(() => { if (BV === null && ui.querySelector('.evz')) showEvent(); });
+    scene = { mode: 'menu', bg: MB.EVENT.bg };
+    MUSIC.sync('menu'); BV = null; clock.speed = 1;
+    const E = MB.EVENT, e = MB.eventState(save, Date.now()), at = MB.eventAttempts(save, Date.now()), TR = E.track, N = TR.length;
+    const total = TR[N - 1][0], lvl = e.lvl;
+    const prevPts = lvl > 0 ? TR[lvl - 1][0] : 0, nextPts = lvl < N ? TR[lvl][0] : total;
+    const frac = lvl >= N ? 1 : Math.max(0, Math.min(1, (e.pts - prevPts) / (nextPts - prevPts)));
+    const fillX = lvl >= N ? (N - 0.5) * EV_UNIT : (lvl === 0 ? 0.5 * EV_UNIT * frac : (lvl - 0.5 + frac) * EV_UNIT);
+    let nodes = '';
+    TR.forEach((r, i) => {
+      const k = i + 1, st = k <= lvl ? 'done' : (k === lvl + 1 ? 'next' : 'lock'), big = k % 5 === 0, last = k === N;
+      nodes += '<div class="evn ' + st + (big ? ' big' : '') + (last ? ' last' : '') + '" style="left:' + (i * EV_UNIT) + 'px;width:' + EV_UNIT + 'px">' +
+        '<div class="evcard"><div class="rw">' + evRewardHtml(r, last) + '</div>' + (st === 'done' ? '<i class="chk"></i>' : '') + '</div>' +
+        '<div class="evnode"><b>' + k + '</b></div><div class="evpts">' + fmtN(r[0]) + '</div></div>';
+    });
+    const hk = E.rewardHero, heroOk = hk && ART.sprite(hk, 'idle');
+    const prize = '<div class="evprize"' + (hk ? ' data-act="bioshop" data-k="' + hk + '" title="' + T('История героя', 'Hero story') + '"' : '') + '><div class="evpedestal"></div>' + (heroOk ? '<img class="evhimg" src="assets/sprites/' + (MB.HEROES[hk].art || hk) + '_idle.webp" alt="">' : '<div class="evhq">?</div>') + '<div class="evplabel"><small>' + T('Главный приз · уровень ', 'Grand prize · level ') + N + '</small><b>' + (hk ? heroLoc(hk, 'name') : T('Новый герой', 'New hero')) + '</b></div></div>';
+    ui.innerHTML = topbar(evTopTitle(), 'hub') + '<div class="evz ' + EV_ASSETS.filter(n => evHave[n]).map(n => 'a-' + n).join(' ') + '"><div class="evside">' +
+      '<div class="evtitleban"><b class="out">' + T(E.name, 'Ice Assault') + '</b></div>' + prize +
+      '<div class="evstats"><div><small>' + T('Попытки сегодня', 'Attempts today') + '</small><b class="big">' + at.total + '</b></div><div><small>' + T('Лучший забег', 'Best run') + '</small><b>' + e.best + '/' + E.waves + '</b></div><div><small>' + T('Забегов', 'Runs') + '</small><b>' + e.runs + '</b></div></div>' +
+      '<button class="evb evb-go" data-act="evsquad"' + (evOn() ? '' : ' disabled') + "><span>" + (evOn() ? T('В бой', 'Fight') : T('Событие завершено', 'Event ended')) + '</span></button>' +
+      '<div class="evrow2"><button class="evb evb-buy" data-act="evbuy"' + (at.canBuy ? '' : ' disabled') + '><span>' + T('Попытка · ', 'Attempt · ') + E.extraCost + ' ' + ic('gem') + ' <small>(' + at.boughtToday + '/' + E.extraPerDay + ')</small></span></button>' +
+      '<button class="evb evb-rules" data-act="evrules" title="' + T('Правила', 'Rules') + '"><span>?</span></button></div></div>' +
+      '<div class="evmain"><div class="evbar"><b>' + T('Очки: ', 'Points: ') + fmtN(e.pts) + ' / ' + fmtN(total) + '</b><span class="evnext">' + (lvl < N ? T('до уровня ', 'to level ') + (lvl + 1) + ': <b>' + fmtN(nextPts - e.pts) + '</b>' : T('шкала пройдена!', 'track complete!')) + '</span><button class="evb evb-now" data-act="evnow"><span>' + T('К текущему', 'To current') + '</span></button></div>' +
+      '<div class="evwrap"><button class="evb evb-arrow l" data-act="evscrollL"><span>‹</span></button><div class="evscroll" id="evscroll"><div class="evtrack" style="width:' + (N * EV_UNIT + 40) + 'px"><div class="evrail"><i class="evfill" style="width:' + fillX.toFixed(1) + 'px"></i></div>' + nodes + '</div></div><button class="evb evb-arrow r" data-act="evscrollR"><span>›</span></button></div></div></div>';
+    applyUILang(); evAssets(); evBindScroll(); requestAnimationFrame(() => evCenter(false));
+  }
+  function setModal(html) { if (modal.classList.contains('on')) modal.innerHTML = HT(html); else openModal(html); }
+  function renderEvSquad() {
+    const e = MB.eventState(save, Date.now()), sq = evSquad(), at = MB.eventAttempts(save, Date.now());
+    const trialSave = MB.eventTrialSave(save);
+    const cells = MB.HERO_ORDER.filter(k => MB.eventRoster(save).includes(k)).map(k => {
+      const i = sq.indexOf(k);
+      return '<button class="evh' + (i >= 0 ? ' sel ' + (i < 3 ? 'main' : 'evreserve') : '') + '" data-act="evpick" data-k="' + k + '">' + pt(k, '', '<b>' + trialSave.heroes[k].lvl + '</b>', 64) + '<span>' + heroLoc(k, 'name') + '</span>' + (!save.unlocked.includes(k) ? '<small class="evtrial">' + T('Пробный герой', 'Trial hero') + '</small>' : '') + '<small>' + T('Сила ', 'Power ') + MB.power(trialSave, k) + '</small>' + (i >= 0 ? '<em>' + (i + 1) + '</em>' : '') + '</button>';
+    }).join('');
+    const row = (a, b) => sq.slice(a, b).map(k => pt(k, '', '<b>' + trialSave.heroes[k].lvl + '</b>', 52)).join('') || '<small>—</small>';
+    setModal('<div class="panel win" style="width:760px;position:relative"><button class="x" data-act="close">✕</button><h2 class="out">' + T('Отряд для штурма', 'Assault squad') + '</h2><div class="paper">' +
+      '<p class="note" style="margin-bottom:8px">' + T('Выберите до 6 героев. Первые три выходят на поле, следующие три ждут в запасе и вступают в бой, когда павшая тройка полностью погибнет. Порядок — по очереди нажатия.', 'Pick up to 6 heroes. The first three fight; the next three wait in reserve and step in when the first trio falls. Order = order of selection.') + '</p>' +
+      '<div class="evheroes">' + cells + '</div>' +
+      '<div class="evsq"><div><b>' + T('На поле', 'On the field') + '</b>' + row(0, 3) + '</div><div><b>' + T('В запасе', 'Reserve') + '</b>' + row(3, 6) + '</div></div></div>' +
+      '<div class="foot"><button class="btn small" data-act="evbest">' + T('Лучшие по силе', 'Strongest') + '</button><button class="btn small" data-act="evclear">' + T('Сбросить', 'Clear') + '</button>' +
+      '<button class="btn green" data-act="evstart"' + (at.total && sq.length ? '' : ' disabled') + '>' + (at.total ? T('Начать забег', 'Start run') + ' · ' + T('попыток: ', 'attempts: ') + at.total : T('Попыток нет', 'No attempts')) + '</button></div></div>');
+  }
+  function showEvRules() {
+    const E = MB.EVENT;
+    openModal('<div class="panel win" style="width:700px;position:relative"><button class="x" data-act="close">✕</button><h2 class="out">' + T('Правила события', 'Event rules') + '</h2><div class="paper evrules"><ul>' +
+      '<li>' + T('Каждый день 1 бесплатная попытка (обновление в 03:00 UTC). Ещё можно докупить до ' + E.extraPerDay + ' попыток в сутки по ' + E.extraCost + ' изумрудов.', 'One free attempt per day (reset at 03:00 UTC). You can buy up to ' + E.extraPerDay + ' more per day for ' + E.extraCost + ' gems.') + '</li>' +
+      '<li>' + T('Одна непрерывная схватка: за каждую пройденную волну — очки, чем дальше, тем больше. На 10, 20 и 30-й волнах — босс и бонус очков (+50, +150, +400).', 'One continuous fight: every cleared wave gives points, more the further you go. Waves 10, 20 and 30 have a boss and bonus points (+50, +150, +400).') + '</li>' +
+      '<li>' + T('Между волнами живые герои восстанавливают ' + Math.round(E.healBetween * 100) + '% здоровья. Перезарядка навыков сохраняется между волнами. Павшие не возвращаются. Когда погибает вся тройка, её сменяет запасная.', 'Between waves living heroes recover ' + Math.round(E.healBetween * 100) + '% HP. Skill cooldowns carry over between waves. Fallen heroes stay down. When the whole trio falls, the reserve steps in.') + '</li>' +
+      '<li><b>' + T('Заглушители', 'Silencers') + '</b>: ' + T('удары врагов с этой способностью запрещают лечение цели на ' + E.noHealTurns + ' хода.', 'their hits block healing on the target for ' + E.noHealTurns + ' turns.') + '</li>' +
+      '<li><b>' + T('Ярость', 'Rage') + '</b>: ' + T('у сильного врага осталось мало здоровья (до ' + Math.round(E.rageHp * 100) + '%) — он загорается красной аурой и с шансом ' + Math.round(E.rageChance * 100) + '% за ход бьёт три раза подряд. Добивайте таких врагов первыми.', 'a strong enemy at low HP (≤' + Math.round(E.rageHp * 100) + '%) glows red and may strike three times in a row (' + Math.round(E.rageChance * 100) + '% per turn). Finish them first.') + '</li>' +
+      '<li>' + T('Награды шкалы выдаются сразу после забега. За 50-й уровень — новый герой.', 'Track rewards are given right after each run. Level 50 grants a new hero.') + '</li></ul></div></div>');
+  }
+  // следующая волна или запасная тройка внутри одной схватки; false — бой окончен
+  function addVisual(bv, u, bossFight, nextMi) {
+    const idle = ART.sprite(u.key, 'idle'), hero = u.side === 'hero';
+    let px = (hero ? HX[u.slot] : 1 - HX[u.slot]), py = HY[u.slot], ds = DS[u.slot], slotKey = (hero ? 'h' : 'e') + u.slot;
+    if (!hero && bossFight) { slotKey = u.boss ? 'b' : 'm' + nextMi(); const p = u.boss ? BOSSPOS.boss : BOSSPOS.m[+slotKey.slice(1)]; px = p[0]; py = p[1]; ds = p[2]; }
+    const own = (LAYOUT[bv.layKey] || {})[slotKey]; if (own) { px = own[0]; py = own[1]; }
+    u.slotKey = slotKey;
+    const th = (hero ? 185 * ART.skinScale(u.key) : u.boss ? 280 * (u.def0.size || 1) : (u.elite ? 190 : 170) * (u.def0.size || 1)) * ds;
+    bv.units[u.id] = { u: u, x: px * W, y: py * H, k: th / idle.h, h: th, w: idle.w * th / idle.h, pose: 'idle', ox: 0, oy: 0, alpha: 1, shakeT: -999, ph: Math.random() * 6, hp: u.hp, maxHp: u.maxHp, shield: 0, st: [], alive: true, turnN: 0 };
+  }
+  async function evAdvance(bv) {
+    const b = bv.b, run = b.ev, C = MB.CHAPTERS[bv.ctx.ch - 1];
+    bv.current = null; bv.pick = null; renderActions(null); const q = $('#queue'); if (q) q.innerHTML = '';
+    if (b.result === 'win') {
+      run.cleared = run.wave;
+      if (run.wave >= MB.EVENT.waves) return false;
+      SFX.play('victory', 0.5);
+      bv.banner = { text: T('Волна ' + run.wave + ' пройдена', 'Wave ' + run.wave + ' cleared'), sub: '+' + (MB.eventWavePts(run.wave) + (MB.EVENT.bonus[run.wave] || 0)) + ' ' + T('очков', 'pts'), t0: clock.t, ms: 1500 };
+      await sleep(1500); if (BV !== bv || bv.skipping) return false;
+      MB.eventNextWave(b, run);
+      Object.keys(bv.units).forEach(id => { if (bv.units[id].u.side === 'enemy') delete bv.units[id]; });
+      const ens = b.units.filter(x => x.side === 'enemy'), bossFight = ens.some(x => x.boss); let mi = 0;
+      bv.layKey = C.bg + (bossFight ? '#boss' : '');
+      await preloadSkillIcons(ens); if (BV !== bv || bv.skipping) return false;
+      ens.forEach(x => { addVisual(bv, x, bossFight, () => mi++); bv.units[x.id].summonAt = clock.t; bv.units[x.id].alpha = 0; });
+      b.units.filter(x => x.side === 'hero').forEach(x => { const d = bv.units[x.id]; if (!d) return; const gain = x.hp - d.hp; d.hp = x.hp; d.st = []; d.shield = 0; if (d.alive && gain > 0) floatText(d, '+' + gain, '#8dff8a', 24); });
+      if (bossFight) SFX.play('boss_intro', 0.82); else SFX.play('battle_start', 0.6);
+      renderHud();
+      bv.banner = { text: (bossFight ? T('Босс! Волна ', 'Boss! Wave ') : T('Волна ', 'Wave ')) + run.wave, color: bossFight ? '#ff9d7a' : '#ffe9a8', t0: clock.t, ms: 1600 };
+      await sleep(1500); return BV === bv && !bv.skipping;
+    }
+    if (b.result === 'lose') {
+      if (!MB.eventSwapTrio(save, b, run)) return false;
+      Object.keys(bv.units).forEach(id => { if (bv.units[id].u.side === 'hero') delete bv.units[id]; });
+      const hs = b.units.filter(x => x.side === 'hero');
+      await preloadSkillIcons(hs); if (BV !== bv || bv.skipping) return false;
+      hs.forEach(x => { addVisual(bv, x, false, () => 0); bv.units[x.id].summonAt = clock.t; bv.units[x.id].alpha = 0; });
+      SFX.play('battle_start', 0.7); renderHud();
+      bv.banner = { text: T('В бой вступает запас!', 'The reserve steps in!'), sub: T('Осталось в запасе: ', 'Left in reserve: ') + MB.eventReserve(run), color: '#9fe4ff', t0: clock.t, ms: 1700 };
+      await sleep(1500); return BV === bv && !bv.skipping;
+    }
+    return false;
+  }
+  function eventDone(bv) {
+    clock.speed = 1;
+    const run = bv.b.ev, cleared = run.cleared, full = cleared >= MB.EVENT.waves, lvl0 = MB.eventState(save, Date.now()).lvl;
+    const ownedBefore = new Set(save.unlocked);
+    if (run.telemetryDone) return;
+    run.telemetryDone = true;
+    const out = MB.eventFinish(save, cleared);
+    if (run.telemetry) MB.net.eventTelemetry(save,Object.assign({},run.telemetry,{phase:'finish',waves:cleared}));
+    const xp = 2 + Math.floor(cleared / 5), partKeys = run.squad.slice(0, MB.EVENT.maxHeroes).filter(k => ownedBefore.has(k)), notes = [];
+    MB.grantXp(save, partKeys, xp).forEach(x => notes.push(heroLoc(x.key, 'name') + T(' достиг ', ' reached level ') + x.to + T(' уровня!', '!')));
+    persist();
+    const e = MB.eventState(save, Date.now());
+    const rw = [];
+    if (out.sparks) rw.push('<div class="r">' + ic('spark') + '+' + fmtN(out.sparks) + '</div>');
+    if (out.ore) rw.push('<div class="r">' + ic('ore') + '+' + out.ore + '</div>');
+    if (out.gems) rw.push('<div class="r">' + ic('gem') + '+' + out.gems + '</div>');
+    ['s', 'm', 'l'].forEach(k => { if (out.pots[k]) rw.push('<div class="r">⚡ ' + T({ s: 'Малая', m: 'Средняя', l: 'Большая' }[k] + ' банка энергии', k + ' potion') + ' ×' + out.pots[k] + '</div>'); });
+    out.items.forEach(it => rw.push('<div class="r" style="color:' + MB.RARITY[it.r].color + '">' + MB.itemName(it, save.team[0]) + ' · ' + MB.RARITY[it.r].name + '</div>'));
+    if (out.hero) { notes.push(T('Новый герой: ', 'New hero: ') + heroLoc(out.hero, 'full') + '!'); ART.ensureSprites(heroSprites(out.hero)); }
+    else if (out.heroPending) notes.push(T('Шкала пройдена! Новый герой будет выдан позже.', 'Track complete! The new hero will be granted later.'));
+    openModal('<div class="panel win result ' + (cleared ? '' : 'lose') + '"><h2 class="out">' + (full ? T('Все волны пройдены!', 'All waves cleared!') : T('Забег окончен', 'Run over')) + '</h2><div class="paper">' +
+      '<p style="text-align:center;font-size:22px;font-weight:800;margin:6px 0">' + T('Пройдено волн: ', 'Waves cleared: ') + cleared + ' / ' + MB.EVENT.waves + '</p>' +
+      '<div class="rew"><div class="r">★ +' + fmtN(out.pts) + ' ' + T('очков', 'pts') + '</div><div class="r">✦ +' + xp + ' XP</div></div>' +
+      '<p style="text-align:center;font-weight:700;margin:6px 0">' + T('Шкала: уровень ', 'Track: level ') + e.lvl + ' / ' + MB.EVENT.track.length + ' · ' + fmtN(e.pts) + ' ' + T('очков', 'pts') + (out.levels.length ? ' <b style="color:#2f9e44">(+' + out.levels.length + ' ' + T('ур.', 'lvl') + ')</b>' : '') + '</p>' +
+      (rw.length ? '<p style="text-align:center;font-weight:800;margin:6px 0">' + T('Награды за новые уровни шкалы:', 'Rewards for new track levels:') + '</p><div class="rew" style="flex-wrap:wrap">' + rw.join('') + '</div>' : '') +
+      notes.map(n => '<p style="text-align:center;font-weight:800;font-size:18px;margin:4px 0">' + n + '</p>').join('') + '</div>' +
+      '<div class="foot"><button class="btn green" data-act="event">' + T('К событию', 'Back to event') + '</button><button class="btn blue" data-act="evheroes">' + T('Герои', 'Heroes') + '</button></div></div>');
+    SFX.play(cleared ? 'victory' : 'defeat', 0.8);
+    if (out.gems) setTimeout(() => SFX.play('gem_gain', 0.72), 300);
+    if (out.hero) setTimeout(() => SFX.play('hero_unlock', 0.84), 600);
+    void lvl0;
+  }
+
   const ACT = {
+    event: () => { closeModal(); showEvent(); },
+    tutorialagain: () => { closeModal(); showHub(); if (window.MBTutorial) MBTutorial.restart(); },
+    evscrollL: () => evScroll(-1), evscrollR: () => evScroll(1), evnow: () => evCenter(true),
+    evrules: () => showEvRules(),
+    evsquad: () => { if (!evOn()) return; MB.eventState(save, Date.now()).squad = evSquad(); renderEvSquad(); },
+    evpick: d => {
+      const e = MB.eventState(save, Date.now()), sq = evSquad(), i = sq.indexOf(d.k);
+      if (i >= 0) sq.splice(i, 1); else if (sq.length < MB.EVENT.maxHeroes) sq.push(d.k); else { toast(T('В отряде уже 6 героев', 'The squad already has 6 heroes')); return; }
+      e.squad = sq; persist(); renderEvSquad();
+    },
+    evbest: () => { MB.eventState(save, Date.now()).squad = evBest(); persist(); renderEvSquad(); },
+    evclear: () => { MB.eventState(save, Date.now()).squad = []; persist(); renderEvSquad(); },
+    evbuy: () => {
+      if (!evOn()) return;
+      const at = MB.eventAttempts(save, Date.now());
+      if (!at.canBuy) { toast(T('На сегодня докупки закончились', 'No more purchases today')); return; }
+      if (!MB.eventBuyAttempt(save, Date.now())) { toast(T('Не хватает изумрудов', 'Not enough gems')); return; }
+      persist(); SFX.play('gem_gain', 0.6); showEvent();
+    },
+    evstart: () => {
+      const sq = evSquad();
+      if (!evOn() || !sq.length) return;
+      const startedAt = Date.now(), kind = MB.eventAttempts(save, startedAt).free ? "free" : "paid";
+      if (!MB.eventSpendAttempt(save, startedAt)) { toast(T('Попыток нет — приходите завтра или докупите', 'No attempts left — come back tomorrow or buy one')); return; }
+      MB.eventState(save, Date.now()).squad = sq; persist();
+      closeModal();
+      const run = MB.eventNewRun(sq);
+      if (startedAt >= MB.EVENT.start && startedAt < MB.EVENT.end && globalThis.crypto && crypto.randomUUID) {
+        run.telemetry = {attemptId:crypto.randomUUID(), startedAt, kind};
+        MB.net.eventTelemetry(save, Object.assign({},run.telemetry,{phase:'start',waves:0}));
+      }
+      if (sq.includes(MB.EVENT.rewardHero)) ART.ensureSprites(heroSprites(MB.EVENT.rewardHero)).then(() => startBattle({ type: 'ev', ch: 5, run }));
+      else startBattle({ type: 'ev', ch: 5, run });
+    },
+    evheroes: () => { closeModal(); showHeroes.back = 'event'; showHeroes(); },
     togglemusic: () => {
       save.musicMuted = !save.musicMuted;
       if (!save.musicMuted && !(save.musicVol > 0)) save.musicVol = 0.3;
@@ -3612,10 +3932,10 @@
         if (!p) { toast('Профиль не найден'); return; }
         const heroes = (p.unlocked || []).map(k => {
           const heroLvl = (p.heroLevels && p.heroLevels[k]) || 1;
-          return '<div style="display:inline-block;margin:6px;text-align:center;vertical-align:top">' + pt(k, '', '<b>' + heroLvl + '</b>', 56) + '<br><span style="font-size:12px">' + heroLoc(k, 'name') + '</span></div>';
+          return '<div style="display:inline-block;margin:6px;text-align:center;vertical-align:top">' + pt(k, '', '<b>' + heroLvl + '</b>', 56, id === save.playerId ? undefined : null) + '<br><span style="font-size:12px">' + heroLoc(k, 'name') + '</span></div>';
         }).join('');
         openModal('<div class="panel win" style="width:420px;position:relative"><button class="x" data-act="close">✕</button><h2 class="out">' + esc(p.name || 'Игрок') + '</h2><div class="paper" style="text-align:center">' +
-          '<div style="margin-bottom:8px">' + pt(p.avatar || 'viking', '', '<b>' + (p.level || 1) + '</b>', 64) + '</div>' +
+          '<div style="margin-bottom:8px">' + pt(p.avatar || 'viking', '', '<b>' + (p.level || 1) + '</b>', 64, id === save.playerId ? undefined : null) + '</div>' +
           '<p style="margin:6px 0;font-size:15px"><b>Уровень:</b> ' + (p.level || 1) + '</p>' +
           '<p style="margin:6px 0;font-size:15px">⭐ ' + (p.power || 0) + '</p>' +
           '<p style="font-weight:700;margin:10px 0 6px">Герои (' + (p.unlocked || []).length + ')</p>' +
@@ -4085,18 +4405,19 @@
     flee: () => {
       if (!BV) return;
       openModal('<div class="panel win" style="width:480px"><h2 class="out">' + t('flee') + '</h2><div class="paper" style="text-align:center;font-weight:700">' +
-        T('Вы точно уверены?', 'Are you sure?') + '</div>' +
+        T('Вы точно уверены?', 'Are you sure?') + (BV.ctx.type === 'ev' ? '<p class="note" style="margin-top:8px">' + T('Забег закончится, очки за пройденные волны сохранятся. Попытка не возвращается.', 'The run ends; points for cleared waves are kept. The attempt is not refunded.') + '</p>' : '') + '</div>' +
         '<div class="foot"><button class="btn red" data-act="fleeok">' + T('Да', 'Yes') + '</button><button class="btn" data-act="close">' + T('Нет', 'No') + '</button></div></div>');
     },
     fleeok: () => {
       if (!BV) { closeModal(); return; }
       const c = BV.ctx;
+      if (c.type === 'ev') { const bv = BV; bv.skipping = true; closeModal(); eventDone(bv); return; }       // очки за пройденные волны сохраняются
       if (c.type === 'clan') { clanBattleDone(BV, false, true); toast('Урон засчитан. Следующая попытка — завтра'); }
       BV = null; clock.speed = 1; closeModal(); leave(c);
     },
     auto: () => { if (!BV) return; if (!BV.cleared && isBattleCleared(BV.ctx)) BV.cleared = true; if (!BV.cleared) { toast('Доступно после прохождения уровня'); return; } BV.auto = !BV.auto; save.auto = BV.auto; persist(); renderHudToggles(); if (BV.auto && BV.waiting) BV.waiting.auto(); },
     skipresult: () => {
-      if (!BV || !BV.cleared || !BV.resultReady || BV.skipping) return;
+      if (!BV || BV.ctx.type === 'ev' || !BV.cleared || !BV.resultReady || BV.skipping) return;
       const bv = BV, b = bv.b;
       bv.skipping = true;
       bv.waiting = null; bv.pick = null; bv.current = null;
@@ -4136,7 +4457,7 @@
     team: () => { showTeam.back = 'heroes'; showTeam(); },
     teampick: d => { const i = save.team.indexOf(d.k); if (i >= 0) { if (save.team.length > 1) save.team.splice(i, 1); } else if (save.team.length < 3) save.team.push(d.k); else toast('В отряде уже 3 героя — сначала уберите одного'); persist(); showTeam(); },
     closeteam: () => { closeModal(); if (showTeam.back === 'campaign') showCampaign(); else showHeroes(); },
-    lockedhero: d => { const C = MB.CHAPTERS.find(c => c.unlock === d.k), H = MB.HEROES[d.k]; showBio(d.k); toast(C ? heroLoc(d.k, 'name') + T(' присоединится после победы над боссом главы ', ' joins after beating chapter boss ') + C.n : H.shop ? heroLoc(d.k, 'name') + T(' продаётся в магазине', ' is sold in the shop') : heroLoc(d.k, 'name') + T(' — награда за прохождение Колизея', ' — Coliseum clear reward')); },
+    lockedhero: d => { const C = MB.CHAPTERS.find(c => c.unlock === d.k), H = MB.HEROES[d.k]; showBio(d.k); toast(C ? heroLoc(d.k, 'name') + T(' присоединится после победы над боссом главы ', ' joins after beating chapter boss ') + C.n : d.k === 'burum' ? T('Бурум — награда за прохождение события «Ледяной штурм»', 'Burum — Ice Assault event reward') : H.shop ? heroLoc(d.k, 'name') + T(' продаётся в магазине', ' is sold in the shop') : heroLoc(d.k, 'name') + T(' — награда за прохождение Колизея', ' — Coliseum clear reward')); },
     filter: d => { bagFilter = d.f; showHeroes(); }, slotfilter: d => { bagFilter = d.sl; showHeroes(); },
     item: d => showItem(+d.id),
     equip: d => { const id = +d.id, it = MB.findItem(save, id), own = MB.ownerOf(save, id);
@@ -4220,8 +4541,8 @@
     ptreset: () => { delete ART.PT[ptSel]; ART.savePT(); showPtEditor(); },
     ptdone: () => { ART.savePT(); closeModal(); }
   };
-  function leave(c) { if (c.type === 'clan') showClanHall(); else if (c.type === 'lair') showLair(); else if (c.type === 'col') showColiseum(); else showCampaign(c.ch); }
-  function refreshTop() { const t = $('.top'); if (t && scene.mode !== 'battle') { const back = t.querySelector('[data-act]'); const h = t.querySelector('h1'); t.outerHTML = topbar(h ? h.textContent : '', back && back.textContent.indexOf('Назад') >= 0 ? back.dataset.act : null); } }
+  function leave(c) { if (c.type === 'ev') showEvent(); else if (c.type === 'clan') showClanHall(); else if (c.type === 'lair') showLair(); else if (c.type === 'col') showColiseum(); else showCampaign(c.ch); }
+  function refreshTop() { const t = $('.top'); if (t && scene.mode !== 'battle') { const back = t.querySelector('[data-act]'); const h = t.querySelector('h1'); t.outerHTML = topbar(t.querySelector('.evcount') ? evTopTitle() : (h ? h.textContent : ''), back && back.textContent.indexOf('Назад') >= 0 ? back.dataset.act : null); } }
   function renderHudToggles() { const t = document.querySelectorAll('.bright .tog'); if (t.length) { t[0].classList.toggle('on', !!(BV && BV.auto)); t[1].classList.toggle('on', clock.speed > 1); } }
   function onClick(e) {
     const el = e.target.closest('[data-act]');
@@ -4363,6 +4684,17 @@
     if (scene.mode === 'battle' && BV) {
       const list = Object.values(BV.units).sort((a, b) => a.y - b.y), pulse = 0.5 + 0.5 * Math.sin(clock.t / 160);
       list.forEach(d => {
+        if (d.summonAt != null) {
+          const age = Math.max(0, clock.t - d.summonAt), k = Math.min(1, age / 1500);
+          const fade = Math.max(0, Math.min(1, (age - 350) / 850));
+          d.alpha = fade * fade * (3 - 2 * fade);
+          const glow = Math.min(1, age / 220) * (1 - k);
+          g.save(); g.globalAlpha = glow; g.shadowColor = d.u.side === 'enemy' ? '#ff4949' : '#66dfff'; g.shadowBlur = 24;
+          g.strokeStyle = d.u.side === 'enemy' ? '#ffb0a0' : '#b6f5ff'; g.lineWidth = 5; g.beginPath(); g.ellipse(d.x, d.y + 2, Math.max(12, d.w * .48), 20, 0, 0, 7); g.stroke();
+          const cy = d.y - d.h * .4, r = Math.max(d.h, d.w) * .65;
+          const gr = g.createRadialGradient(d.x, cy, 0, d.x, cy, r); gr.addColorStop(0, d.u.side === 'enemy' ? 'rgba(255,85,65,.65)' : 'rgba(125,230,255,.65)'); gr.addColorStop(1, d.u.side === 'enemy' ? 'rgba(255,40,40,0)' : 'rgba(70,170,255,0)'); g.fillStyle = gr; g.fillRect(d.x-r, cy-r, r*2, r*2); g.restore();
+          if (k >= 1) { d.alpha = 1; delete d.summonAt; }
+        }
         if (d.alpha <= 0.01) return;
         const hero = d.u.side === 'hero';
         g.globalAlpha = d.alpha; g.fillStyle = 'rgba(0,0,0,.32)'; g.beginPath(); g.ellipse(d.x + d.ox, d.y + 2, d.w * 0.42, 15, 0, 0, 7); g.fill(); g.globalAlpha = 1;
@@ -4427,6 +4759,7 @@
             }
           }
         }
+        if (d.alive && d.st.indexOf('rage') >= 0) { const pul = 0.55 + 0.3 * Math.sin(clock.t / 150), cx = d.x, cy = d.y - d.h * 0.5, r0 = d.h * 0.8; g.save(); g.globalCompositeOperation = 'lighter'; const gr = g.createRadialGradient(cx, cy, r0 * 0.12, cx, cy, r0); gr.addColorStop(0, 'rgba(255,50,30,' + (0.5 * pul) + ')'); gr.addColorStop(1, 'rgba(255,0,0,0)'); g.fillStyle = gr; g.beginPath(); g.arc(cx, cy, r0, 0, 7); g.fill(); g.restore(); }
         if (d.alive && d.st.indexOf('freeze') >= 0 && ART.fx('freeze')) { const im = ART.fx('freeze'), r0 = im.naturalHeight / im.naturalWidth, w = Math.min(d.w * 1.05, d.h * 0.42 / r0), h = w * r0; g.globalAlpha = 0.9; g.drawImage(im, d.x - w / 2, d.y + 10 - h, w, h); g.globalAlpha = 1; }
         if (d.alive && d.shield > 0 && ART.fx('shield')) { const im = ART.fx('shield'), s2 = d.h * (1 + 0.02 * Math.sin(clock.t / 300)); g.globalAlpha = 0.28; g.drawImage(im, d.x - s2 / 2, d.y - d.h * 0.48 - s2 / 2, s2, s2); g.globalAlpha = 1; }
       });
@@ -4456,13 +4789,22 @@
         else { const dt = clock.t - f.t0; g.fillStyle = f.color; g.beginPath(); g.arc(f.x + f.vx * dt, f.y + f.vy * dt + 0.0004 * dt * dt, f.r * (1 - k * 0.6), 0, 7); g.fill(); }
         g.globalAlpha = 1; return true;
       });
-      list.forEach(d => { if (d.alive) drawBars(d); });
+      list.forEach(d => { if (d.alive && d.alpha >= .99) drawBars(d); });
       BV.floats = BV.floats.filter(f => {
         const k = (clock.t - f.t0) / 950; if (k >= 1) return false;
         const pop = k < 0.15 ? 0.6 + k / 0.15 * 0.5 : 1.1 - Math.min(0.1, (k - 0.15));
         g.globalAlpha = k > 0.7 ? 1 - (k - 0.7) / 0.3 : 1; g.font = '900 ' + Math.round(f.size * pop) + 'px ' + UIFONT; g.textAlign = 'center';
         g.lineWidth = 6; g.strokeStyle = '#3a2414'; g.strokeText(f.text, f.x, f.y - k * 60); g.fillStyle = f.color; g.fillText(f.text, f.x, f.y - k * 60); g.globalAlpha = 1; return true;
       });
+      if (BV.banner) {                                      // крупная надпись события («Волна 7», «В бой вступает запас»)
+        const k = (clock.t - BV.banner.t0) / BV.banner.ms;
+        if (k >= 1) BV.banner = null; else {
+          g.save(); g.globalAlpha = k < 0.15 ? k / 0.15 : k > 0.75 ? 1 - (k - 0.75) / 0.25 : 1; g.textAlign = 'center'; g.lineJoin = 'round';
+          g.font = '900 68px ' + UIFONT; g.lineWidth = 12; g.strokeStyle = '#3a2414'; g.strokeText(BV.banner.text, W * 0.5, H * 0.3); g.fillStyle = BV.banner.color || '#ffe9a8'; g.fillText(BV.banner.text, W * 0.5, H * 0.3);
+          if (BV.banner.sub) { g.font = '800 30px ' + UIFONT; g.lineWidth = 8; g.strokeText(BV.banner.sub, W * 0.5, H * 0.3 + 46); g.fillStyle = '#fff'; g.fillText(BV.banner.sub, W * 0.5, H * 0.3 + 46); }
+          g.restore();
+        }
+      }
       // передний план локации — поверх бойцов и эффектов
       drawFgParts(g, false);
     }
@@ -4687,5 +5029,6 @@ cv.addEventListener('click', onCanvas); cv.addEventListener('pointerdown', onDow
       startAssetLoad();
     }
   });
+  MB.lang = () => I18N.lang;                                   // язык интерфейса для обучения (tutorial.js)
   MB.debug = { get save() { return save; }, set save(s) { save = s; persist(); }, hub: showHub, get bv() { return BV; }, clock: clock };
 })();

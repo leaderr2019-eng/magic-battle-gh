@@ -75,13 +75,16 @@
   MB.newTree = function () { return { atk: [0, 0, 0], def: [0, 0, 0], mas: [0, 0, 0] }; };
   MB.MAX_LEVEL = 999;
   MB.STATUS = {
+    poisonImmune: { name: 'Иммунитет к яду', color: '#b8f5a1', ch: 'И' },
     poison: { name: 'Яд', color: '#5fd35f', ch: 'Я' },
     freeze: { name: 'Заморозка', color: '#7fd6ff', ch: 'Л' },
     curse: { name: 'Проклятие', color: '#b06cff', ch: 'П' },
     warcry: { name: 'Боевой клич', color: '#ff9d3c', ch: 'К' },
     stance: { name: 'Стойка', color: '#ffe066', ch: 'С' },
     stun: { name: 'Оглушение', color: '#ffd45e', ch: 'О' },
-    enrage: { name: 'Ярость', color: '#ff4d4d', ch: '!' }
+    enrage: { name: 'Ярость', color: '#ff4d4d', ch: '!' },
+    noheal: { name: 'Запрет лечения', color: '#c9a0ff', ch: 'З' },   // событие: лечение не действует
+    rage: { name: 'Ярость', color: '#ff2d2d', ch: 'Р' }              // событие: у врага мало здоровья, может ударить 3 раза за ход
   };
 
   /* ---------- Герои ---------- */
@@ -168,9 +171,20 @@
         { name: 'Удар из тени', target: 'enemy', mult: 1.8, alwaysCrit: true, pose: 'special', melee: true, cd: 3, special: true, desc: 'Подкрадывается: 180% Атаки, всегда крит.' },
         { name: 'Дымовая завеса', target: 'self', status: { type: 'stance', dur: 1 }, pose: 'special', fx: 'buff', cd: 4, special: true, desc: '+50% к увороту до своего следующего хода.' }
       ]
+    },
+    burum: {
+      bioTitle: "Лесной лекарь Тихой чащи", bio: ["Бурум должен был каждую зиму спать, как все приличные медведи. Но каждую зиму к его берлоге выстраивалась очередь: ёж с занозой, белка с больным зубом, лось с насморком. После третьей бессонной зимы Бурум махнул лапой на сон и стал лекарем: так хотя бы очередь двигалась быстрее.", "Посох он вырезал из ветки дуба, под которым однажды всё-таки задремал, а золотой жёлудь на нём вырос сам, наверное, от благодарности. Колокольчик на поясе звенит, когда рядом кому-то больно. Грибы на капюшоне Бурум никогда не срезает: он дал каждому имя и здоровается с ними по утрам. Все его отвары сварены на мёду, поэтому за ним вечно летит довольный рой пчёл."],
+      name: 'Бурум', full: 'Бурум', role: 'Друид · лечение и щиты', art: 'burum', event: true,
+      look: { skin: '#8b5a2b', hair: '#5b3a1e', armor: '#3f7d3a', trim: '#f2c14e', scarf: '#6aa84f', boots: '#5b3a1e', weapon: 'staff', ears: 'bear' },
+      hp: 150, atk: 9, def: 8, spd: 8, crit: 4, dodge: 3, base: { sup: 15, regen: 2 },
+      skills: [
+        { name: 'Удар посохом', target: 'enemy', mult: 1.0, pose: 'throw', melee: true, desc: 'Подбегает и бьёт посохом одну цель.' },
+        { name: 'Целебный мёд', target: 'team', heal: 0.2, pose: 'special', fx: 'heal', cd: 3, special: true, desc: 'Лечит весь отряд на 20% здоровья.' },
+        { name: 'Кора-защитница', target: 'team', shield: 0.12, pose: 'special', fx: 'shield', cd: 5, special: true, desc: 'Щит всему отряду на 12% здоровья каждого.' }
+      ]
     }
   };
-  MB.HERO_ORDER = ['viking', 'knight', 'gnome', 'witch', 'wizard', 'archer', 'boar', 'ninja'];
+  MB.HERO_ORDER = ['viking', 'knight', 'gnome', 'witch', 'wizard', 'archer', 'boar', 'ninja', 'burum'];
 
   /* ---------- Враги ---------- */
   // art: имя спрайтов (если есть), ph: параметры заглушки
@@ -203,7 +217,7 @@
     troll: { name: 'Пещерный тролль', art: 'troll', boss: true, hp: 260, atk: 14, def: 6, spd: 8, crit: 8, dodge: 0, melee: true, mech: 'enrage', mechText: 'Ярость: при здоровье ниже 50% ходит дважды за раунд.' },
     dragon: { name: 'Кристальный дракончик', art: 'dragon', boss: true, hp: 240, atk: 13, def: 8, spd: 12, crit: 10, dodge: 5, proj: 'ice', skill: { type: 'shieldSelf', pct: 0.15, every: 4, name: 'Кристальный щит' }, breath: true, mechText: 'Каждый второй ход дышит льдом и замораживает героя, каждые 4 хода ставит себе щит.' },
     minotaur: { name: 'Минотавр Арены', art: 'minotaur', boss: true, hp: 300, atk: 16, def: 8, spd: 9, crit: 10, dodge: 5, melee: true, onHit: { stun: 0.15 }, mech: 'enrage', mechText: 'Слепая ярость: при здоровье ниже 50% ходит дважды за раунд, удары топором оглушают (15%).' },
-    andoor: { name: 'Король Лич Андоор', art: 'lich', attackArt: ['attack1', 'attack2'], boss: true, size: 1.35, hp: 380, atk: 22, def: 12, spd: 10, crit: 12, dodge: 5, proj: 'lich_orb', proj2: 'lich_vortex', onHit: { curse: 0.3 }, skill: { type: 'shieldSelf', pct: 0.12, every: 4, name: 'Пелена тлена' }, mechText: 'Две атаки: шар тлена бьёт одного героя, вихрь душ — второй. Атаки проклинают (30%), каждые 4 хода ставит себе щит.' }
+    andoor: { name: 'Король Лич Андоор', art: 'lich', attackArt: ['attack1', 'attack2'], boss: true, size: 1.35, hp: 380, atk: 22, def: 12, spd: 10, crit: 12, dodge: 5, proj: 'lich_orb', proj2: 'lich_vortex', onHit: { curse: 0.3 }, skill: { type: 'shieldSelf', pct: 0.12, every: 4, name: 'Пелена тлена', poisonImmune: 2 }, mechText: 'Две атаки: шар тлена бьёт одного героя, вихрь душ — второй. Атаки проклинают (30%), каждые 4 хода ставит себе щит и получает иммунитет к яду на 2 хода.' }
   };
   MB.CHAPTERS = [
     { n: 1, name: 'Волшебная поляна', bg: 'fon_polyana', enemies: ['goblin', 'wolf', 'penek', 'hedgehog'], boss: 'golem', ore: 20, unlock: 'gnome' },
@@ -275,6 +289,195 @@
     return [{ type: pool[(f * 7) % pool.length], lvl: L, elite: f >= 3 }];
   };
   MB.coliseumOpen = function (save) { return !!save.bosses[MB.COLISEUM.needBoss] && MB.HERO_ORDER.some(k => save.unlocked.indexOf(k) >= 0 && save.heroes[k].lvl >= MB.COLISEUM.needLvl); };
+
+  /* ---------- Временное событие «Ледяной штурм» ---------- */
+  // Серия волн врагов на локации 5-й главы. Отряд до 6 героев (тройка на поле + тройка в запасе), одна непрерывная схватка:
+  // павшая тройка заменяется запасной. Очки за волны копятся на шкале из 50 уровней, за последний — новый герой.
+  MB.EVENT = {
+    id: 'snow1', name: 'Ледяной штурм', bg: 'fon_crystaallsnow',
+    start: Date.UTC(2026, 11, 14, 3, 0), end: Date.UTC(2027, 1, 13, 3, 0),       // 61 день; попытки обновляются в 03:00 UTC, как лимиты рекламы
+    waves: 30, maxHeroes: 6, extraCost: 20, extraPerDay: 10,                       // докупка попытки — 20 изумрудов, не более extraPerDay в сутки
+    rewardHero: 'burum',                                                           // герой-награда за 50-й уровень шкалы
+    healBetween: 0.2,                                                              // между волнами живые герои восстанавливают 20% здоровья
+    noHealTurns: 2, rageHp: 0.3, rageChance: 0.35, rageMult: 0.7,                  // запрет лечения на 2 хода; Ярость: ≤30% здоровья, шанс 35% за ход, 3 удара по 70%
+    lvl0: 45, lvlStep: 3.2,                                                        // уровень врагов: lvl0 + lvlStep × (волна − 1)
+    pts0: 10, ptsGrow: 1.08, bonus: { 10: 50, 20: 150, 30: 400 },
+    // шкала: [очки всего, искры, руда, изумруды, банка энергии (s/m/l), сундук]
+    track: [
+      [410, 100, 0, 0, "", ""],
+      [950, 0, 10, 0, "", ""],
+      [1600, 0, 0, 5, "", ""],
+      [2300, 0, 0, 0, "s", ""],
+      [3050, 0, 0, 0, "", "green"],
+      [3800, 100, 0, 0, "", ""],
+      [4600, 0, 10, 0, "", ""],
+      [5450, 0, 0, 5, "", ""],
+      [6350, 0, 0, 0, "s", ""],
+      [7200, 0, 0, 0, "", "green"],
+      [8150, 150, 0, 0, "", ""],
+      [9050, 0, 15, 0, "", ""],
+      [10050, 0, 0, 5, "", ""],
+      [11000, 0, 0, 0, "s", ""],
+      [12000, 0, 0, 0, "", "blue"],
+      [13000, 150, 0, 0, "", ""],
+      [14000, 0, 15, 0, "", ""],
+      [15050, 0, 0, 5, "", ""],
+      [16100, 0, 0, 0, "s", ""],
+      [17200, 0, 0, 0, "", "blue"],
+      [18250, 250, 0, 0, "", ""],
+      [19350, 0, 20, 0, "", ""],
+      [20450, 0, 0, 10, "", ""],
+      [21550, 0, 0, 0, "m", ""],
+      [22700, 0, 0, 0, "", "purple"],
+      [23850, 250, 0, 0, "", ""],
+      [25000, 0, 20, 0, "", ""],
+      [26150, 0, 0, 10, "", ""],
+      [27350, 0, 0, 0, "m", ""],
+      [28500, 0, 0, 0, "", "purple"],
+      [29700, 400, 0, 0, "", ""],
+      [30900, 0, 25, 0, "", ""],
+      [32100, 0, 0, 10, "", ""],
+      [33350, 0, 0, 0, "m", ""],
+      [34600, 0, 0, 0, "", "purple"],
+      [35800, 400, 0, 0, "", ""],
+      [37050, 0, 25, 0, "", ""],
+      [38300, 0, 0, 10, "", ""],
+      [39600, 0, 0, 0, "l", ""],
+      [40850, 0, 0, 0, "", "gold"],
+      [42150, 500, 0, 0, "", ""],
+      [43450, 0, 30, 0, "", ""],
+      [44700, 0, 0, 20, "", ""],
+      [46050, 0, 0, 0, "l", ""],
+      [47350, 0, 0, 0, "", "purple"],
+      [48650, 1000, 0, 0, "", ""],
+      [50000, 0, 50, 0, "", ""],
+      [51300, 0, 0, 30, "", ""],
+      [52650, 0, 0, 0, "", "gold"],
+      [54000, 0, 0, 0, "", ""]
+    ]
+  };
+  MB.eventWavePts = function (n) { return Math.round(MB.EVENT.pts0 * Math.pow(MB.EVENT.ptsGrow, n - 1)); };
+  MB.eventPoints = function (cleared) { let s = 0; for (let n = 1; n <= cleared; n++) s += MB.eventWavePts(n) + (MB.EVENT.bonus[n] || 0); return s; };
+  MB.eventEnemyLvl = function (n, delta) { return Math.max(1, Math.round(MB.EVENT.lvl0 + MB.EVENT.lvlStep * (n - 1) + (delta || 0))); };
+  MB.eventBarLevel = function (pts) { let k = 0; while (k < MB.EVENT.track.length && pts >= MB.EVENT.track[k][0]) k++; return k; };
+
+  const EV_LOW = ['goblin', 'wolf', 'penek', 'kobold', 'bat', 'beetle', 'hedgehog', 'rat'];
+  const EV_MID = ['frog', 'mosquito', 'sporeling', 'trollkid', 'spider', 'imp', 'yeti', 'bear'];
+  const EV_HIGH = ['bear', 'guard', 'shard', 'yeti', 'imp', 'spider', 'trollkid', 'wolf'];
+  const EV_CASTER = ['shaman', 'wisp', 'shard'];                                    // «Заглушители»: удары запрещают лечение
+  const EV_BOSS = { 10: 'king', 20: 'dragon', 30: 'minotaur' };
+  const EV_RAGE_ELITE = { 12: 1, 15: 1, 18: 1, 22: 2, 25: 1, 27: 1, 28: 2 };        // элиты с Яростью
+  const EV_ANTI_CASTERS = { 8: 1, 13: 1, 17: 1, 23: 2, 27: 1 };                     // волны с Заглушителями
+  const EV_ANTI_ELITE = { 15: 1, 25: 1, 28: 2 };                                    // элиты с запретом лечения
+  // Состав волны n (1..30): до 3 врагов; на 10/20/30-й — босс с Яростью (20 и 30 — ещё и запрет лечения)
+  MB.eventWave = function (n, delta) {
+    const L = MB.eventEnemyLvl(n, delta), count = n <= 2 ? 2 : 3;
+    const pool = n < 10 ? EV_LOW.concat(EV_MID.slice(0, 4)) : n < 20 ? EV_MID.concat(EV_HIGH.slice(0, 3)) : EV_HIGH;
+    let list = [];
+    for (let i = 0; i < count; i++) list.push({ type: pool[(n * 3 + i * 5) % pool.length], lvl: L });
+    if (EV_BOSS[n]) {
+      list = [{ type: EV_BOSS[n], lvl: L + 2, boss: true, rage: true, anti: n >= 20 }, list[0], list[1]];
+      return list;
+    }
+    const ne = n === 29 ? 3 : n === 5 ? 1 : (EV_RAGE_ELITE[n] || 0);
+    for (let j = 0; j < ne; j++) { list[j].elite = true; if (n >= 12 && n !== 29) list[j].rage = true; if (j < (EV_ANTI_ELITE[n] || 0)) list[j].anti = true; }
+    for (let k = 0; k < (EV_ANTI_CASTERS[n] || 0); k++) list[count - 1 - k] = { type: EV_CASTER[(n + k) % EV_CASTER.length], lvl: L, anti: true };
+    return list;
+  };
+
+  // Бой события: squad — до 6 героев по порядку (первая тройка на поле, вторая в запасе)
+  MB.eventNewRun = function (squad, opts) { return Object.assign({ squad: squad.slice(0, MB.EVENT.maxHeroes), trio: 0, wave: 1, cleared: 0, delta: 0 }, opts || {}); };
+  MB.eventTrio = function (run) { return run.squad.slice(run.trio * 3, run.trio * 3 + 3); };
+  MB.eventReserve = function (run) { return Math.max(0, run.squad.length - (run.trio + 1) * 3); };
+  // Trial hero is a battle-only snapshot, never an unlock or persistent upgrade.
+  MB.eventRoster = save => Array.from(new Set(save.unlocked.concat(MB.EVENT.rewardHero)));
+  MB.eventTrialSave = function (save) {
+    const k = MB.EVENT.rewardHero;
+    if (save.unlocked.includes(k)) return save;
+    const ref = save.unlocked.slice().sort((a,b) => MB.power(save,b)-MB.power(save,a))[0];
+    const lvl = ref ? save.heroes[ref].lvl : 1;
+    return Object.assign({}, save, { heroes: Object.assign({}, save.heroes, { [k]: { lvl, xp: 0, tr: MB.newTree(), resets: 0, equip: {} } }) });
+  };
+  MB.createEventBattle = function (save, run, rng) {
+    if (!run.sv && run.squad.includes(MB.EVENT.rewardHero) && !save.unlocked.includes(MB.EVENT.rewardHero)) run.sv = MB.eventTrialSave(save);
+    const b = MB.createBattle(run.sv || save, MB.eventTrio(run), MB.eventWave(run.wave, run.delta), rng);
+    b.ev = run; return b;
+  };
+  // следующая волна: прежние враги убираются, живые герои немного восстанавливаются
+  MB.eventNextWave = function (b, run) {
+    run.wave++;
+    b.units = b.units.filter(u => u.side === 'hero');
+    const en = MB.eventWave(run.wave, run.delta), order = en.length === 3 && en[0].boss ? [1, 0, 2] : [0, 1, 2];
+    en.forEach((e, i) => b.units.push(mkEnemyUnit(e, order[i], 'e' + i)));
+    b.units.forEach(u => { if (u.side !== 'hero' || !u.alive) return; u.hp = Math.min(u.maxHp, u.hp + Math.round(u.maxHp * MB.EVENT.healBetween)); u.st = {}; u.shield = 0; u.shieldDur = 0; });
+    b.queue = []; b.result = null;
+  };
+  // павшая тройка заменяется запасной (враги и их здоровье остаются); false — запаса нет
+  MB.eventSwapTrio = function (save, b, run) {
+    if (run.squad.length <= (run.trio + 1) * 3) return false;
+    run.trio++;
+    b.units = b.units.filter(u => u.side === 'enemy');
+    MB.eventTrio(run).forEach((k, i) => b.units.push(mkHeroUnit(run.sv || save, k, i, 'h' + i)));
+    b.queue = []; b.result = null;
+    return true;
+  };
+  // Состояние события в сохранении + ежедневные попытки (1 бесплатная и докупленные)
+  MB.eventState = function (save, nowMs) {
+    let e = save.ev;
+    if (!e || e.id !== MB.EVENT.id) e = save.ev = { id: MB.EVENT.id, pts: 0, lvl: 0, best: 0, runs: 0, day: '', freeUsed: 0, extra: 0, bought: 0, squad: [] };
+    const dk = MB.adsDayKey(nowMs || Date.now());
+    if (e.day !== dk) { e.day = dk; e.freeUsed = 0; e.bought = 0; }
+    return e;
+  };
+  MB.eventActive = function (ms = Date.now()) { return ms >= MB.EVENT.start && ms < MB.EVENT.end; };
+  MB.eventAttempts = function (save, nowMs) { const e = MB.eventState(save, nowMs); if (!MB.eventActive(nowMs)) return {free:0, extra:0, total:0, canBuy:false, boughtToday:e.bought}; return { free: e.freeUsed ? 0 : 1, extra: e.extra, total: (e.freeUsed ? 0 : 1) + e.extra, canBuy: e.bought < MB.EVENT.extraPerDay, boughtToday: e.bought }; };
+  MB.eventBuyAttempt = function (save, nowMs) {
+    if (!MB.eventActive(nowMs)) return false;
+    const e = MB.eventState(save, nowMs);
+    if (e.bought >= MB.EVENT.extraPerDay || save.gems < MB.EVENT.extraCost) return false;
+    save.gems -= MB.EVENT.extraCost; e.bought++; e.extra++; return true;
+  };
+  MB.eventSpendAttempt = function (save, nowMs) {
+    if (!MB.eventActive(nowMs)) return false;
+    const e = MB.eventState(save, nowMs);
+    if (!e.freeUsed) { e.freeUsed = 1; return true; }
+    if (e.extra > 0) { e.extra--; return true; }
+    return false;
+  };
+  // Итоги забега: очки за пройденные волны → награды за новые уровни шкалы. Возвращает сводку для показа.
+  MB.eventFinish = function (save, cleared) {
+    const e = MB.eventState(save);
+    e.runs++; e.best = Math.max(e.best, cleared); e.pts += MB.eventPoints(cleared);
+    return MB.eventGrantEarned(save, cleared);
+  };
+  MB.eventGrantEarned = function (save, cleared = 0) {
+    const e = MB.eventState(save), T = MB.EVENT.track, out = { cleared: cleared, pts: MB.eventPoints(cleared), levels: [], sparks: 0, ore: 0, gems: 0, pots: { s: 0, m: 0, l: 0 }, items: [], hero: null, heroPending: false };
+    while (e.lvl < T.length && e.pts >= T[e.lvl][0]) {
+      const r = T[e.lvl]; e.lvl++; out.levels.push(e.lvl);
+      out.sparks += r[1] || 0; out.ore += r[2] || 0; out.gems += r[3] || 0;
+      if (r[4]) { out.pots[r[4]]++; save.potions[r[4]] = (save.potions[r[4]] || 0) + 1; }
+      if (r[5]) out.items.push(MB.rollItem(save, 5, r[5]));
+      if (e.lvl === T.length) { const hk = MB.EVENT.rewardHero; if (hk && save.unlocked.indexOf(hk) < 0) { save.unlocked.push(hk); out.hero = hk; } else if (!hk) out.heroPending = true; }
+    }
+    save.sparks += out.sparks; save.ore += out.ore; save.gems += out.gems;
+    out.items.forEach(it => save.bag.push(it));
+    return out;
+  };
+  // Автопрогон забега без отрисовки (проверка баланса): возвращает число пройденных волн
+  MB.simulateEvent = function (save, squad, rng) {
+    const run = MB.eventNewRun(squad), b = MB.createEventBattle(save, run, rng); let guard = 0;
+    for (;;) {
+      while (!b.result && guard++ < 60000) {
+        const t = MB.nextTurn(b); if (!t || t.skip) continue;
+        if (t.unit.side === 'hero') { const c = MB.autoChoose(b, t.unit); MB.act(b, t.unit, c.si, c.target); } else MB.enemyAct(b, t.unit);
+      }
+      if (b.result === 'win') { run.cleared = run.wave; if (run.wave >= MB.EVENT.waves) break; MB.eventNextWave(b, run); continue; }
+      if (b.result === 'lose' && MB.eventSwapTrio(save, b, run)) continue;
+      break;
+    }
+    return run.cleared;
+  };
+
   MB.DAY_NAMES = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 
   /* ---------- Формулы ---------- */
@@ -344,7 +547,7 @@
     if (it.customName) return it.customName;
     if (it.slot === 'amulet') return MB.AMULETS[it.amu].name;
     if (it.slot === 'weapon') {
-      const w = { viking: 'Топоры', knight: 'Меч', gnome: 'Молот', witch: 'Черпак', wizard: 'Посох', archer: 'Лук', boar: 'Булава', ninja: 'Кинжалы' };
+      const w = { viking: 'Топоры', knight: 'Меч', gnome: 'Молот', witch: 'Черпак', wizard: 'Посох', archer: 'Лук', boar: 'Булава', ninja: 'Кинжалы', burum: 'Посох' };
       return w[heroKey] || 'Оружие';
     }
     return MB.SLOT_NAME[it.slot];
@@ -396,7 +599,7 @@
       progress: {}, bosses: {}, lair: { date: '', used: {}, diff: {} }, daily: { week: '', claimed: [] },
       skins: {}, skinUse: {}, ckeys: { date: '', free: 2, paid: 0 },
       team: ['viking', 'knight'], auto: false, speed: 1, seenIntro: false, musicMuted: false, musicVol: 0.3, sfxVol: 0.2, sfxMuted: false, lang: 'ru',
-      gems: 50, energy: { val: 200, ts: Date.now() }, potions: { s: 1, m: 0, l: 0 }, energyElixir: false, ads: { date: '', n: 0, potN: 0 }, gift: { date: '' }, paidOrders: [], col: { best: 0 }, clan: null };
+      gems: 50, energy: { val: 200, ts: Date.now() }, potions: { s: 1, m: 0, l: 0 }, energyElixir: false, ads: { date: '', n: 0, potN: 0 }, gift: { date: '' }, paidOrders: [], col: { best: 0 }, ev: null, clan: null };
     MB.HERO_ORDER.forEach(k => { s.heroes[k] = { lvl: 1, xp: 0, tr: MB.newTree(), resets: 0, equip: {} }; });
     return s;
   };
@@ -496,7 +699,7 @@
     const hp = e.hpMax ? Math.round(e.hpMax) : Math.round(d.hp * m * hpM);   // hpMax/hpCur — клановый босс с постоянным здоровьем
     const hp0 = e.hpCur != null ? Math.max(1, Math.min(hp, Math.round(e.hpCur))) : hp;
     return { id: id, side: 'enemy', slot: slot, key: e.type, name: d.name, lvl: e.lvl, displayLvl: e.displayLvl || null, maxHp: hp, hp: hp0, atk: Math.round(d.atk * m * (d.boss ? 1 : MB.TUNE.mobAtk)), def: Math.round(d.def * m), spd: d.spd, crit: d.crit || 5, dodge: d.dodge || 0,
-      cds: [0, 0, 0], st: {}, shield: 0, shieldDur: 0, freezeImmune: 0, alive: true, specPow: 1, supPow: 1, regen: 0, perks: { critMult: 2 }, extra: 0, stun: 0, block: 0, pierce: 0, bossDmg: 0, ctrl: 0, nextCrit: false, turns: 0, def0: d, boss: !!d.boss, elite: !!e.elite };
+      cds: [0, 0, 0], st: {}, shield: 0, shieldDur: 0, freezeImmune: 0, alive: true, specPow: 1, supPow: 1, regen: 0, perks: { critMult: 2 }, extra: 0, stun: 0, block: 0, pierce: 0, bossDmg: 0, ctrl: 0, nextCrit: false, turns: 0, def0: d, boss: !!d.boss, elite: !!e.elite, anti: !!e.anti, rageCap: !!e.rage, rageUsed: false };
   }
   MB.createBattle = function (save, team, enemies, rng) {
     const b = { units: [], round: 0, queue: [], rng: rng || Math.random, result: null };
@@ -510,7 +713,7 @@
   MB.unit = U;
   function alive(b, side) { return b.units.filter(u => u.alive && u.side === side); }
   MB.alive = alive;
-  function snap(u) { return { hp: u.hp, shield: u.shield, alive: u.alive, st: Object.keys(u.st).filter(k => u.st[k].dur > 0 || k === 'enrage' || k === 'freeze' || k === 'stun') }; }
+  function snap(u) { return { hp: u.hp, shield: u.shield, alive: u.alive, st: Object.keys(u.st).filter(k => u.st[k].dur > 0 || k === 'enrage' || k === 'rage' || k === 'freeze' || k === 'stun') }; }
   function checkEnd(b) {
     if (!alive(b, 'enemy').length) b.result = 'win'; else if (!alive(b, 'hero').length) b.result = 'lose';
     return b.result;
@@ -535,6 +738,7 @@
     t.hp = Math.max(0, t.hp - dmg);
     if (t.hp <= 0) { t.alive = false; t.st = {}; t.shield = 0; }
     else if (t.def0.mech === 'enrage' && !t.st.enrage && t.hp < t.maxHp / 2) t.st.enrage = { dur: 99 };
+    if (t.alive && t.rageCap && !t.rageUsed && !t.st.rage && t.hp <= t.maxHp * MB.EVENT.rageHp) t.st.rage = { dur: 99 };
     return absorbed;
   }
   function applyStatus(b, t, type, dur, src) {
@@ -543,6 +747,7 @@
     // яд: рост от supPow ограничен — максимум 12% от maxHp за тик по обычным врагам и 5% по боссам,
     // а для яда от героев тик не может превышать 10× атаки наложившего (защита от миллионных тиков по клановому боссу)
     if (type === 'poison') {
+      if (t.st.poisonImmune && t.st.poisonImmune.dur > 0) return false;
       const pct = Math.min((t.boss ? 0.03 : 0.08) * (src ? src.supPow : 1), t.boss ? 0.05 : 0.12);
       const cap = src && src.side === 'hero' ? Math.max(1, Math.round(src.atk * 10)) : 0;
       t.st.poison = { dur: dur, pct: pct, cap: cap };
@@ -568,6 +773,7 @@
     if (a.def0.lifesteal && a.alive) { const h = Math.min(a.maxHp - a.hp, Math.round(dmg * a.def0.lifesteal)); if (h > 0) { a.hp += h; r.steal = { id: a.id, amt: h, snap: snap(a) }; } }
     if (t.alive && o.status && applyStatus(b, t, o.status.type, o.status.dur, a)) r.status = o.status.type;
     if (t.alive && !r.status && a.stun && b.rng() * 100 < a.stun && applyStatus(b, t, 'stun', 1, a)) r.status = 'stun';
+    if (t.alive && !r.status && a.anti && applyStatus(b, t, 'noheal', MB.EVENT.noHealTurns, a)) r.status = 'noheal';
     r.snap = snap(t);
     return r;
   }
@@ -584,7 +790,7 @@
     const ev = [];
     u.turns++;
     // снять истёкшие эффекты
-    for (const k in u.st) if (k !== 'enrage' && k !== 'freeze' && k !== 'stun' && u.st[k].dur <= 0) delete u.st[k];
+    for (const k in u.st) if (k !== 'enrage' && k !== 'rage' && k !== 'freeze' && k !== 'stun' && u.st[k].dur <= 0) delete u.st[k];
     if (u.shield > 0 && u.shieldDur <= 0) u.shield = 0;
     if (u.st.poison) {
       const raw = Math.max(1, Math.round(u.maxHp * u.st.poison.pct));
@@ -593,7 +799,7 @@
       ev.push({ t: 'tick', id: u.id, dmg: d, dead: !u.alive, snap: snap(u) });
       if (!u.alive) { checkEnd(b); return { unit: u, events: ev, skip: true, died: true }; }
     }
-    if (u.regen > 0 && u.hp < u.maxHp) {
+    if (u.regen > 0 && u.hp < u.maxHp && !u.st.noheal) {
       const h = Math.min(u.maxHp - u.hp, Math.max(1, Math.round(u.maxHp * u.regen))); u.hp += h;
       ev.push({ t: 'heal', id: u.id, amt: h, snap: snap(u) });
     }
@@ -607,7 +813,7 @@
     return { unit: u, events: ev, skip: false };
   };
   function endTurn(b, u) {
-    for (const k in u.st) if (k !== 'enrage' && k !== 'freeze' && k !== 'stun') { if (u.st[k].fresh) u.st[k].fresh = false; else u.st[k].dur--; }
+    for (const k in u.st) if (k !== 'enrage' && k !== 'rage' && k !== 'freeze' && k !== 'stun') { if (u.st[k].fresh) u.st[k].fresh = false; else u.st[k].dur--; }
     for (let i = 0; i < 3; i++) if (u.cds[i] > 0) u.cds[i]--;
     if (u.shield > 0) u.shieldDur--;
     if (u.freezeImmune > 0) u.freezeImmune--;
@@ -627,7 +833,7 @@
     ev.friendly = sk.target === 'ally' || sk.target === 'team' || sk.target === 'self';
     targets.forEach(t => {
       if (sk.mult) res.push(strike(b, u, t, sk.mult, { special: sk.special, alwaysCrit: sk.alwaysCrit, status: sk.status }));
-      else if (sk.heal) { const h = Math.min(t.maxHp - t.hp, Math.round(t.maxHp * sk.heal * u.supPow)); t.hp += h; res.push({ id: t.id, kind: 'heal', amt: h, snap: snap(t) }); }
+      else if (sk.heal) { if (t.st.noheal) { res.push({ id: t.id, kind: 'heal', amt: 0, blocked: true, snap: snap(t) }); } else { const h = Math.min(t.maxHp - t.hp, Math.round(t.maxHp * sk.heal * u.supPow)); t.hp += h; res.push({ id: t.id, kind: 'heal', amt: h, snap: snap(t) }); } }
       else if (sk.shield) { const s = Math.round(t.maxHp * sk.shield * u.supPow); t.shield = Math.max(t.shield, s); t.shieldDur = 3; res.push({ id: t.id, kind: 'shield', amt: s, snap: snap(t) }); }
       else if (sk.status) {
         const ok = applyStatus(b, t, sk.status.type, sk.status.dur, u);
@@ -651,9 +857,20 @@
     const ev = { t: 'cast', id: u.id, skill: { name: 'Атака', pose: 'attack', proj: d.proj2 && d.attackArt && u.turns % d.attackArt.length === 1 ? d.proj2 : d.proj, melee: d.melee }, targets: [], results: res };
     const pick = () => heroes[Math.floor(b.rng() * heroes.length)];
     const sk = d.skill;
+    if (u.st.rage && !u.rageUsed && heroes.length && b.rng() < MB.EVENT.rageChance) {      // событие: Ярость — 3 удара подряд за ход
+      u.rageUsed = true; delete u.st.rage;
+      ev.skill = { name: 'Ярость!', pose: 'attack', proj: d.proj, melee: d.melee, big: true, rage: true };
+      for (let i = 0; i < 3; i++) {
+        const hs = alive(b, 'hero'); if (!hs.length) break;
+        const t = hs[Math.floor(b.rng() * hs.length)];
+        ev.targets.push(t.id); res.push(strike(b, u, t, MB.EVENT.rageMult, {}));
+      }
+      endTurn(b, u); ev.self = snap(u); checkEnd(b);
+      return ev;
+    }
     if (sk && u.turns % sk.every === 0) {
       ev.skill = { name: sk.name, pose: 'idle', fx: sk.type === 'shieldSelf' ? 'shield' : 'heal' }; ev.friendly = true;
-      if (sk.type === 'shieldSelf') { const s = Math.round(u.maxHp * sk.pct); u.shield = s; u.shieldDur = 3; res.push({ id: u.id, kind: 'shield', amt: s, snap: snap(u) }); ev.targets = [u.id]; }
+      if (sk.type === 'shieldSelf') { const s = Math.round(u.maxHp * sk.pct); u.shield = s; u.shieldDur = 3; if (sk.poisonImmune) { delete u.st.poison; u.st.poisonImmune = { dur: sk.poisonImmune, fresh: true }; } res.push({ id: u.id, kind: 'shield', amt: s, snap: snap(u) }); ev.targets = [u.id]; }
       else {
         const ts = sk.type === 'healAll' ? mates : [mates.slice().sort((x, y) => x.hp / x.maxHp - y.hp / y.maxHp)[0]];
         ts.forEach(t => { const h = Math.min(t.maxHp - t.hp, Math.round(t.maxHp * sk.pct)); t.hp += h; res.push({ id: t.id, kind: 'heal', amt: h, snap: snap(t) }); });

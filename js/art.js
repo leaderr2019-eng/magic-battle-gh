@@ -178,7 +178,7 @@
   // эффекты и снаряды из папки VFX
   ART.FX_NAMES = ['axe', 'hammer', 'orb', 'pick', 'flask', 'rock', 'freeze', 'poison', 'curse', 'hit', 'slam', 'crit', 'heal', 'shield', 'coins', 'wave', 'ice', 'snowball', 'dragon_breath', 'spore', 'orbg', 'warcry', 'stun', 'arrow', 'shuriken', 'web', 'cone', 'bomb', 'quill', 'quill_feather', 'wisp_orb', 'wisp_orb_plain',
     'sk_viking_1', 'sk_viking_2', 'sk_viking_3', 'sk_knight_1', 'sk_knight_2', 'sk_knight_3', 'sk_gnome_1', 'sk_gnome_2', 'sk_gnome_3', 'sk_witch_1', 'sk_witch_2', 'sk_witch_3',
-    'sk_wizard_1', 'sk_wizard_2', 'sk_wizard_3', 'sk_archer_1', 'sk_archer_2', 'sk_archer_3', 'sk_boar_1', 'sk_boar_2', 'sk_boar_3', 'sk_ninja_1', 'sk_ninja_2', 'sk_ninja_3', 'axe_gold', 'lich_orb', 'lich_vortex'];
+    'sk_wizard_1', 'sk_wizard_2', 'sk_wizard_3', 'sk_archer_1', 'sk_archer_2', 'sk_archer_3', 'sk_boar_1', 'sk_boar_2', 'sk_boar_3', 'sk_ninja_1', 'sk_ninja_2', 'sk_ninja_3', 'sk_burum_1', 'sk_burum_2', 'sk_burum_3', 'axe_gold', 'lich_orb', 'lich_vortex'];
   ART.fx = k => { const im = cache['fx:' + k]; return im && im.complete && im.naturalWidth ? im : null; };
   // передний план локации (прозрачный оверлей, рисуется поверх бойцов)
   ART.FG_FILES = ['fon_polyana_fg_l', 'fon_polyana_fg_r', 'fon_shahta_fg_l', 'fon_shahta_fg_r', 'fon_mashroom_fg_l', 'fon_mashroom_fg_r', 'fon_cavetroll_fg_l', 'fon_cavetroll_fg_r', 'fon_crystaallsnow_fg_l', 'fon_crystaallsnow_fg_r', 'fon_lich_fg_b'];
@@ -285,13 +285,13 @@
   ART.SKIN_SCALE = { viking_leg: 1.08 };
   ART.skinScale = key => ART.SKIN_SCALE[ART.heroArt[key]] || 1;
   // key — ключ героя/врага, pose — idle|throw|special|hit|defeat|victory|attack
-  ART.sprite = function (key, pose, turn) {
+  ART.sprite = function (key, pose, turn, skin) {
     const hero = MB.HEROES[key], def = hero || MB.ENEMIES[key] || MB.BOSSES[key];
     if (!def) return cache[key + '_' + (pose || 'idle')] || cache[key + '_idle'] || null;
     if (def.art) {
       let p = pose;
       if (!hero) { if (p === 'attack' && def.attackArt) p = def.attackArt[(turn || 0) % def.attackArt.length]; if (p === 'victory' || p === 'special' || p === 'throw') p = 'idle'; }
-      const art = (hero && ART.heroArt[key]) || def.art;
+      const art = (hero && (skin === undefined ? ART.heroArt[key] : skin)) || def.art;
       return cache[art + '_' + p] || cache[art + '_idle'] || cache[def.art + '_' + p] || cache[def.art + '_idle'];
     }
     const ck = 'ph:' + key + ':' + pose;
@@ -300,8 +300,8 @@
   };
   ART.isPlaceholder = key => { const d = MB.HEROES[key] || MB.ENEMIES[key] || MB.BOSSES[key]; return !d.art; };
   // целая картинка для меню (dataURL/URL)
-  ART.url = function (key, pose) {
-    const s = ART.sprite(key, pose || 'idle');
+  ART.url = function (key, pose, skin) {
+    const s = ART.sprite(key, pose || 'idle', 0, skin);
     if (!s || !s.img) return 'assets/sprites/' + key + '_' + (pose || 'idle') + '.webp';
     if (s.img.tagName === 'CANVAS') { if (!s.url) s.url = s.img.toDataURL(); return s.url; }
     return s.img.src;
@@ -309,13 +309,13 @@
   // круглый портрет: стиль для блока .pt (обрезка спрайта через background)
   // ART.PT[key] = [sx, sy, zoom] — положение и масштаб рамки портрета (правится в редакторе «Портреты»)
   // зафиксированные вручную положения портретов (подобраны для видимости лиц) — значения по умолчанию, localStorage их может перекрывать
-  ART.PT_DEF = {viking:[64.57, 0, 0.94], viking_leg:[104, 84, 0.94], knight:[13.39, 14.63, 0.94], gnome:[46.95, 0, 0.94], witch:[0, 0, 0.7807], wizard:[0, 0, 0.8306], archer:[23.87, 0, 0.6899], boar:[68.76, 0, 0.8306], ninja:[64.41, 1.2, 0.7339], goblin:[37.45, 0, 0.7339], wolf:[0, 5.46, 0.7807], penek:[21.16, 26.99, 0.6899], kobold:[47.67, 0, 0.8306], bat:[145.03, 1.11, 0.8306], beetle:[17.61, 29.4, 0.7807], frog:[45.99, 0, 0.8306], mosquito:[0, 66.82, 0.8836], sporeling:[29.22, 60.26, 0.7339], trollkid:[19.77, 0, 0.7807], spider:[128.79, 70.7, 0.8306], shaman:[35.55, 0, 0.7807], imp:[18.48, 0, 0.7807], yeti:[31.77, 0, 0.8306], guard:[259.58, 0, 0.8276], hedgehog:[64.6, 90.05, 0.8836], rat:[9.62, 0, 0.7807], wisp:[36.57, 96.89, 0.7807], bear:[0, 0, 0.7339], shard:[18.32, 0, 0.7339], golem:[83.86, 0, 0.8836], kirka:[66.85, 5.4, 0.8306], king:[28.28, 0, 0.7807], troll:[162.54, 0, 0.8836], dragon:[12.22, 0, 0.8306], minotaur:[78, 14, 1.25], andoor:[75, 22, 1.25]};
+  ART.PT_DEF = {viking:[64.57, 0, 0.94], viking_leg:[104, 84, 0.94], knight:[13.39, 14.63, 0.94], gnome:[46.95, 0, 0.94], witch:[0, 0, 0.7807], wizard:[0, 0, 0.8306], archer:[23.87, 0, 0.6899], boar:[68.76, 0, 0.8306], burum:[69, 19, 1.15], ninja:[64.41, 1.2, 0.7339], goblin:[37.45, 0, 0.7339], wolf:[0, 5.46, 0.7807], penek:[21.16, 26.99, 0.6899], kobold:[47.67, 0, 0.8306], bat:[145.03, 1.11, 0.8306], beetle:[17.61, 29.4, 0.7807], frog:[45.99, 0, 0.8306], mosquito:[0, 66.82, 0.8836], sporeling:[29.22, 60.26, 0.7339], trollkid:[19.77, 0, 0.7807], spider:[128.79, 70.7, 0.8306], shaman:[35.55, 0, 0.7807], imp:[18.48, 0, 0.7807], yeti:[31.77, 0, 0.8306], guard:[259.58, 0, 0.8276], hedgehog:[64.6, 90.05, 0.8836], rat:[9.62, 0, 0.7807], wisp:[36.57, 96.89, 0.7807], bear:[0, 0, 0.7339], shard:[18.32, 0, 0.7339], golem:[83.86, 0, 0.8836], kirka:[66.85, 5.4, 0.8306], king:[28.28, 0, 0.7807], troll:[162.54, 0, 0.8836], dragon:[12.22, 0, 0.8306], minotaur:[78, 14, 1.25], andoor:[75, 22, 1.25]};
   ART.PT = {};
   try { ART.PT = JSON.parse(localStorage.getItem('magicbattle_pt_v1')) || {}; } catch (e) { ART.PT = {}; }
   ART.savePT = function () { try { localStorage.setItem('magicbattle_pt_v1', JSON.stringify(ART.PT)); } catch (e) { /* хранилище недоступно */ } };
-  ART.ptState = function (key, D) {
+  ART.ptState = function (key, D, skin) {
     D = D || 58;
-    const s = ART.sprite(key, 'idle'), akey = ART.heroArt[key] || key, e = ART.PT[akey] || ART.PT_DEF[akey] || ART.PT[key] || ART.PT_DEF[key];
+    const s = ART.sprite(key, 'idle', 0, skin), akey = (skin === undefined ? ART.heroArt[key] : skin) || key, e = ART.PT[akey] || ART.PT_DEF[akey] || ART.PT[key] || ART.PT_DEF[key];
     const zoom = e ? (e[2] || 1) : 1;
     const sz = Math.min(s.w, s.h) * 0.6 / zoom, k = D / sz, flip = !MB.HEROES[key];
     let sx = e ? e[0] : s.ax - sz / 2 + (flip ? -sz * 0.1 : sz * 0.1);
@@ -324,10 +324,10 @@
     sy = Math.max(0, Math.min(s.h - sz, sy));
     return { sx: sx, sy: sy, sz: sz, k: k, zoom: zoom, w: s.w, h: s.h };
   };
-  ART.ptStyle = function (key, D) {
+  ART.ptStyle = function (key, D, skin) {
     D = D || 58;
-    const st = ART.ptState(key, D), s = ART.sprite(key, 'idle');
-    return 'background-image:url(' + ART.url(key) + ');background-size:' + (s.w * st.k).toFixed(1) + 'px ' + (s.h * st.k).toFixed(1) + 'px;background-position:' + (-st.sx * st.k).toFixed(1) + 'px ' + (-st.sy * st.k).toFixed(1) + 'px';
+    const st = ART.ptState(key, D, skin), s = ART.sprite(key, 'idle', 0, skin);
+    return 'background-image:url(' + ART.url(key, 'idle', skin) + ');background-size:' + (s.w * st.k).toFixed(1) + 'px ' + (s.h * st.k).toFixed(1) + 'px;background-position:' + (-st.sx * st.k).toFixed(1) + 'px ' + (-st.sy * st.k).toFixed(1) + 'px';
   };
 
   /* ---------- Иконки (SVG) ---------- */
