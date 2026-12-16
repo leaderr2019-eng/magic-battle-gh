@@ -66,6 +66,8 @@
 
   // Читает игрока из SDK площадки (если доступен)
   function readSdkPlayer() {
+    const pkb = root.PKBAUTH;
+    if (pkb && pkb.expected && pkb.key) { const p = (root.PikabuSDK || {}).player || {}; return {id:pkb.id, name:sanitizeName(p.name || p.displayName || ''), avatar:p.avatar || '', source:'sdk'}; }
     // VK Play: аккаунт платформы (js/vkplay.js). id вида vkp_<uid> одинаков на всех устройствах игрока.
     try {
       const v = root.VKP;
@@ -340,7 +342,7 @@
     if (root.PKBAUTH && root.PKBAUTH.key && root.PKBAUTH.id === String(id)) return root.PKBAUTH.key;
     return '';
   };
-  const effKey = sv => (sv && platformKey(sv.playerId)) || (sv && sv.cloudKey) || '';
+  const effKey = sv => (root.PKBAUTH && root.PKBAUTH.expected && !root.PKBAUTH.guest) ? (sv && platformKey(sv.playerId) || '') : ((sv && platformKey(sv.playerId)) || (sv && sv.cloudKey) || '');
   const playerKey = () => effKey(currentSaveRef);
 
   async function netFetch(path, init, opts) {
@@ -378,6 +380,14 @@
   }
   async function api(method, path, body, opts) {
     const rid = requestPlayerId(path, body);
+    const pkb = root.PKBAUTH;
+    if (pkb && pkb.expected) {
+      await pkb.ready;
+      if (!pkb.guest) {
+        if (!pkb.key || (rid && rid !== pkb.id)) { const e = new Error('pkb_auth_required'); e.code = 'pkb_auth_required'; throw e; }
+        opts = Object.assign({}, opts, {key:pkb.key});
+      }
+    }
     const rpa = platAcct(rid);
     if (rid && rpa && !(opts && opts.key !== undefined)) {
       if (!rpa.key) { try { await rpa.ready; } catch (e) { /* */ } }

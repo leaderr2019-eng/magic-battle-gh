@@ -382,6 +382,7 @@
     } catch (e) { return Promise.resolve(null); }
   }
   function cloudSaveSet(data) {
+    if (!data || (window.PKBAUTH && window.PKBAUTH.key)) return;
     try { const st = sdkStorage(); if (st) Promise.resolve(st.set('save', data)).catch(() => {}); } catch (e) { /* SDK недоступен */ }
   }
   let persistTimer = 0;
@@ -398,7 +399,7 @@
   // досохранение при закрытии вкладки (в т.ч. то, что ещё ждёт в таймере persist)
   window.addEventListener('beforeunload', () => {
     try { save._ts = Date.now(); localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) { /* */ }
-    cloudSaveSet(save);
+    if (save) cloudSaveSet(save);
   });
 
   /* ---------- Сетевые помощники ---------- */
@@ -4935,23 +4936,7 @@
     VKG.onHide = () => { try { MUSIC.setMuted(true); } catch (e) { /* */ } };
     VKG.onShow = () => { try { MUSIC.setMuted(!!save.musicMuted || save.musicVol <= 0); } catch (e) { /* */ } };
   }
-  // Pikabu SDK init
-  window.__pkbSdkReady = async function () {
-    if (window.PikabuSDK || !window.PkbSDK) return;
-    try {
-      const sdk = await PkbSDK.init();
-      window.PikabuSDK = sdk;
-      if (typeof MB !== 'undefined' && MB.net && MB.net.attachContext && save) {
-        MB.net.attachContext(save, persist);
-      }
-      if (sdk && typeof sdk.gameStarted === 'function') {
-        setTimeout(() => sdk.gameStarted(), 300);
-      }
-    } catch (e) { /* SDK недоступен вне платформы */ }
-  };
-  if (window.PkbSDK && !window.PikabuSDK) window.__pkbSdkReady();
-
-  window.addEventListener('load', function () {
+  window.addEventListener('load', async function () {
     cv = $('#cv'); g = cv.getContext('2d'); ui = $('#ui'); modal = $('#modal');
     setupPinch();
     fit();
@@ -4972,9 +4957,37 @@
     $('#stage').addEventListener('click', onUiTap);
     $('#stage').addEventListener('pointerup', e => { if (e.pointerType === 'touch' || e.pointerType === 'pen') onUiTap(e); });
 cv.addEventListener('click', onCanvas); cv.addEventListener('pointerdown', onDown); cv.addEventListener('pointermove', onMove); cv.addEventListener('pointerup', onUp); cv.addEventListener('pointercancel', onUp); cv.addEventListener('wheel', onWheel, { passive: false });
-    save = loadSave(); syncSkins();
+    const pkb = window.PKBAUTH;
+    if (pkb && pkb.expected) {
+      ui.innerHTML = '<div class="loading"><div class="load-label">Подключение к аккаунту Пикабу…</div></div>';
+      await pkb.ready;
+      if (!pkb.key && !pkb.guest) {
+        ui.innerHTML = '<div class="loading"><div class="load-label">Не удалось подтвердить аккаунт Пикабу. Прогресс не изменён. <button id="pkbRetry">Повторить</button></div></div>';
+        $('#pkbRetry').onclick = () => location.reload(); return;
+      }
+    }
+    save = loadSave();
+    if (pkb && pkb.key && save.playerId && save.playerId !== pkb.id) {
+      try { localStorage.setItem(SAVE_KEY + '_backup_' + save.playerId, JSON.stringify(save)); } catch(e) { ui.textContent='Не удалось создать резервную копию. Перезагрузите игру.'; return; }
+      save = MB.newSave();
+    }
+    if (pkb && pkb.key) {
+      save.playerId=pkb.id; save.cloudKey=pkb.key; save.authSource='platform'; save.authVerified=true;
+      try {
+        const remote = await MB.net.cloud.fetchByCode(MB.net.cloud.recoveryCode(save));
+        if (remote.remote.found) {
+          const r=remote.remote.data;
+          const pts=x=>x.ev && x.ev.id===MB.EVENT.id ? (+x.ev.pts||0) : 0;
+          if (pts(r)>pts(save) || (pts(r)===pts(save) && (MB.net.cloud.progressScore(r)>MB.net.cloud.progressScore(save) || (MB.net.cloud.progressScore(r)===MB.net.cloud.progressScore(save) && remote.remote.updatedAt >= (save._ts||0))))) {
+            try {localStorage.setItem(SAVE_KEY+'_backup',JSON.stringify(save));} catch(e){}
+            save=normalizeLoaded(r); save.playerId=pkb.id; save.cloudKey=pkb.key; save.authSource='platform'; save.authVerified=true;
+          }
+        }
+      } catch(e) { save=undefined; ui.innerHTML='<div class="loading"><div class="load-label">Не удалось загрузить облачное сохранение. <button id="pkbRetry">Повторить</button></div></div>'; $('#pkbRetry').onclick=()=>location.reload(); return; }
+    }
+    syncSkins();
     // SDK-хранилище площадки: подхватываем более продвинутое сохранение (асинхронно, без блокировки запуска)
-    cloudSaveGet().then(remote => {
+    if (!(pkb && pkb.key)) cloudSaveGet().then(remote => {
       try {
         if (remote && remote.v === 1 && MB.net && MB.net.cloud && MB.net.cloud.progressScore(remote) > MB.net.cloud.progressScore(save)) handleCloudRestore({ data: remote });
       } catch (e) { /* */ }
