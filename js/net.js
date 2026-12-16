@@ -433,6 +433,11 @@
     } catch (e) { /* */ }
     return Math.round(n);
   }
+  function eventRank(save) {
+    const e = save && save.ev;
+    return e && e.id === MB.EVENT.id ? [e.pts || 0, e.lvl || 0, e.runs || 0] : [0,0,0];
+  }
+  function eventCompare(a,b) { const x=eventRank(a), y=eventRank(b); for(let i=0;i<x.length;i++) if(x[i]!==y[i]) return x[i]-y[i]; return 0; }
   function cloudBlob(save) {
     const o = JSON.parse(JSON.stringify(save));
     delete o.cloudKey; delete o._appliedClanTx;          // секрет и служебное в облако не уходят
@@ -457,7 +462,7 @@
     } catch (e) { if (e.status === 404) return { found: false }; throw e; }
   }
   function cloudPut(save, force) {
-    return api('PUT', '/saves/' + encodeURIComponent(save.playerId), { data: cloudBlob(save), score: progressScore(save), force: !!force }, { timeoutMs: 40000 });
+    return api('PUT', '/saves/' + encodeURIComponent(save.playerId), { data: cloudBlob(save), score: progressScore(save), force: !!force, baseRev: CLOUD.rev }, { timeoutMs: 40000 });
   }
   async function cloudPush(force) {
     const save = CLOUD.getSave && CLOUD.getSave();
@@ -470,7 +475,7 @@
     } catch (e) {
       if (e.status === 409) {       // на сервере прогресс продвинутее (играли с другого устройства) — предлагаем восстановить
         CLOUD.state = 'conflict';
-        try { const remote = await cloudGet(save.playerId, effKey(save)); if (remote.found && CLOUD.hooks && CLOUD.hooks.onRestore) CLOUD.hooks.onRestore(remote, { reason: 'conflict' }); } catch (e2) { /* */ }
+        try { const remote = await cloudGet(save.playerId, effKey(save)); if (remote.found && CLOUD.hooks && CLOUD.hooks.onRestore) { CLOUD.rev = remote.rev; CLOUD.hooks.onRestore(remote, { reason: 'conflict' }); } } catch (e2) { /* */ }
       } else { CLOUD.state = 'error'; CLOUD.lastError = e.message; setTimeout(() => cloudTouch(), 30000); }
       return false;
     } finally { CLOUD.pushing = false; }
@@ -494,7 +499,8 @@
         CLOUD.state = 'syncing';
         const remote = await cloudGet(save.playerId, effKey(save));
         CLOUD.started = true;
-        if (remote.found && remote.score > progressScore(save)) {
+        if (remote.found) CLOUD.rev = remote.rev;
+        if (remote.found && (eventCompare(remote.data, save) > 0 || (eventCompare(remote.data, save) === 0 && (remote.score > progressScore(save) || (remote.data.ev && remote.updatedAt >= (save._ts || 0)))))) {
           CLOUD.state = 'ok'; CLOUD.score = remote.score; CLOUD.rev = remote.rev;
           if (CLOUD.hooks.onRestore) CLOUD.hooks.onRestore(remote, { reason: 'startup' });
           return;
@@ -510,6 +516,18 @@
     CLOUD.started = true;          // сеть недоступна: работаем локально, облако догонит позже
   }
   const cloudApi = {
+    async refresh() {
+      const save = CLOUD.getSave && CLOUD.getSave();
+      if (!save || !CLOUD.started || CLOUD.pushing) return false;
+      try {
+        const remote = await cloudGet(save.playerId, effKey(save));
+        if (remote.found && remote.rev !== CLOUD.rev) {
+          CLOUD.rev = remote.rev;
+          if (CLOUD.hooks && CLOUD.hooks.onRestore) CLOUD.hooks.onRestore(remote, {reason:'refresh'});
+        }
+        return true;
+      } catch(e) { return false; }
+    },
     start: cloudStart, touch: cloudTouch, pushNow: force => cloudPush(force), progressScore: progressScore,
     recoveryCode: recoveryCode, parseRecoveryCode: parseRecoveryCode,
     /** Для «Восстановить по коду»: возвращает { id, key, remote } или бросает ошибку. */

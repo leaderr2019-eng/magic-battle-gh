@@ -3763,6 +3763,7 @@
     const xp = 2 + Math.floor(cleared / 5), partKeys = run.squad.slice(0, MB.EVENT.maxHeroes).filter(k => ownedBefore.has(k)), notes = [];
     MB.grantXp(save, partKeys, xp).forEach(x => notes.push(heroLoc(x.key, 'name') + T(' достиг ', ' reached level ') + x.to + T(' уровня!', '!')));
     persist();
+    MB.net.cloud.pushNow(false);
     const e = MB.eventState(save, Date.now());
     const rw = [];
     if (out.sparks) rw.push('<div class="r">' + ic('spark') + '+' + fmtN(out.sparks) + '</div>');
@@ -3785,8 +3786,13 @@
     void lvl0;
   }
 
+  let evSyncBusy = false;
+  async function evCommit() {
+    if (!netOn()) return false;
+    return MB.net.cloud.pushNow(false);
+  }
   const ACT = {
-    event: () => { closeModal(); showEvent(); },
+    event: async () => { if (netOn()) await MB.net.cloud.refresh(); closeModal(); showEvent(); },
     tutorialagain: () => { closeModal(); showHub(); if (window.MBTutorial) MBTutorial.restart(); },
     evscrollL: () => evScroll(-1), evscrollR: () => evScroll(1), evnow: () => evCenter(true),
     evrules: () => showEvRules(),
@@ -3798,19 +3804,25 @@
     },
     evbest: () => { MB.eventState(save, Date.now()).squad = evBest(); persist(); renderEvSquad(); },
     evclear: () => { MB.eventState(save, Date.now()).squad = []; persist(); renderEvSquad(); },
-    evbuy: () => {
+    evbuy: async () => {
       if (!evOn()) return;
       const at = MB.eventAttempts(save, Date.now());
       if (!at.canBuy) { toast(T('На сегодня докупки закончились', 'No more purchases today')); return; }
       if (!MB.eventBuyAttempt(save, Date.now())) { toast(T('Не хватает изумрудов', 'Not enough gems')); return; }
-      persist(); SFX.play('gem_gain', 0.6); showEvent();
+      persist(); await evCommit(); SFX.play('gem_gain', 0.6); showEvent();
     },
-    evstart: () => {
+    evstart: async () => {
+      if (evSyncBusy) return;
+      if (!netOn() || !await MB.net.cloud.refresh()) { toast(T('Нет связи с сервером', 'Server unavailable')); return; }
       const sq = evSquad();
       if (!evOn() || !sq.length) return;
       const startedAt = Date.now(), kind = MB.eventAttempts(save, startedAt).free ? "free" : "paid";
       if (!MB.eventSpendAttempt(save, startedAt)) { toast(T('Попыток нет — приходите завтра или докупите', 'No attempts left — come back tomorrow or buy one')); return; }
-      MB.eventState(save, Date.now()).squad = sq; persist();
+      MB.eventState(save, Date.now()).squad = sq;
+      evSyncBusy = true;
+      const ok = await evCommit(); evSyncBusy = false;
+      persist();
+      if (!ok) { toast(T('Попытка не подтверждена сервером', 'Attempt not confirmed')); return; }
       closeModal();
       const run = MB.eventNewRun(sq);
       if (startedAt >= MB.EVENT.start && startedAt < MB.EVENT.end && globalThis.crypto && crypto.randomUUID) {
