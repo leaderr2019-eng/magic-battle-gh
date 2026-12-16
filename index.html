@@ -57,10 +57,12 @@
   };
 
   window.__pkbSdkReady = async function() {
+    if (window.__pkbSdk || window.__pkbInitializing) return;
+    window.__pkbInitializing = true;
     try {
       if (typeof PkbSDK === 'undefined') return;
       const sdk = await PkbSDK.init();
-      window.__pkbSdk = sdk;
+      window.__pkbSdk = window.PikabuSDK = sdk;
       console.log('[pkb] SDK init OK');
 
       // Preloader ad (only before gameStarted, mobile)
@@ -84,10 +86,11 @@
       }
     } catch (e) {
       console.warn('[pkb] init failed', e);
-    }
+    } finally { window.__pkbInitializing = false; }
   };
 
-  if (location.hostname.indexOf('pikabu') >= 0 || document.referrer.indexOf('pikabu') >= 0) {
+  window.__pkbExpected = [location.hostname, document.referrer, ...Array.from(location.ancestorOrigins || [])].some(v => { try { const h = new URL(v.includes('://') ? v : 'https://' + v).hostname; return h === 'pikabu.ru' || h.endsWith('.pikabu.ru'); } catch(e) { return false; } });
+  if (window.__pkbExpected) {
     const s = document.createElement('script');
     s.src = 'https://games.pikabu.ru/sdk/sdk.js';
     s.async = true;
