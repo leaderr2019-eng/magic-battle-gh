@@ -1841,7 +1841,7 @@
     const title = ctx.type === 'clan' ? 'Клановый босс: ' + ctx.bossName : ctx.type === 'col' ? 'Колизей, арена ' + ctx.f : ctx.type === 'stage' ? 'Глава ' + ctx.ch + ', уровень ' + ctx.st : ctx.type === 'boss' ? 'Босс: ' + MB.BOSSES[C.boss].name : 'Логово: ' + MB.BOSSES[C.boss].name + ' (' + MB.LAIR[ctx.diff].name + ')';
     let en = '';
     ctx.enemies.forEach(e => { const d = MB.ENEMIES[e.type] || MB.BOSSES[e.type]; en += '<div class="e">' + pt(e.type, '', '', 56) + '<span>' + d.name + (e.elite ? ' ★' : '') + '<small>ур. ' + (e.displayLvl || e.lvl) + (e.elite ? ' · элитный' : '') + (e.hpMax ? ' · ❤ ' + e.hpCur + '/' + e.hpMax : '') + '</small></span></div>'; });
-    const boss = ctx.enemies[0].boss ? '<p class="note" style="margin-top:6px"><b>Особенность босса.</b> ' + MB.BOSSES[ctx.enemies[0].type].mechText + '</p>' : '';
+    const boss = ctx.enemies[0].boss ? '<p class="note" style="margin-top:6px"><b>Особенность босса.</b> ' + (ctx.type === 'clan' ? MB.clanLichDescription(I18N.lang) : MB.BOSSES[ctx.enemies[0].type].mechText) + '</p>' : '';
     // Награды за бой: игрок заранее видит, что получит за первое и повторное прохождение
     let rewHtml = '';
     if (ctx.type === 'clan') {
@@ -1896,7 +1896,7 @@
     openModal('<div class="panel win" style="position:relative"><button class="x" data-act="close">✕</button><div class="winscroll"><h2 class="out">' + title + '</h2>' +
       '<div class="paper"><b>' + (colDuel ? 'Противник' : 'Противники') + '</b><div class="enemyrow" style="margin-top:6px">' + en + '</div>' + boss + '</div>' + rewHtml +
       '<div class="paper" style="margin-top:10px"><b>' + (colDuel ? 'Ваш боец' : 'Ваш отряд') + '</b> <span class="note">' + (colDuel ? '— один герой на дуэль' : '— до 3 героев, номер = место в строю (1 — впереди)') + '</span><div class="teampick">' + team + '</div></div>' +
-      '<p style="text-align:center;font-weight:800;font-size:18px;margin-top:10px">' + (function () { const tp = MB.teamPower(save, fightKeys), rp = MB.recPower(ctx.enemies); return (colDuel ? 'Сила бойца: ' : 'Сила отряда: ') + '<span style="color:' + (tp >= rp ? '#8dff8a' : tp >= rp * 0.85 ? '#ffd45e' : '#ff8a7a') + '">' + tp + '</span>' })() + '</p>' +
+      '<p style="text-align:center;font-weight:800;font-size:18px;margin-top:10px">' + (function () { const tp = MB.teamPower(save, fightKeys), rp = MB.recPower(ctx.enemies); if(ctx.type==='clan')return T('Сила отряда: ','Squad power: ')+tp; return (colDuel ? 'Сила бойца: ' : 'Сила отряда: ') + '<span style="color:' + (tp >= rp ? '#8dff8a' : tp >= rp * 0.85 ? '#ffd45e' : '#ff8a7a') + '">' + tp + '</span>' })() + '</p>' +
       '<div class="foot" style="margin-top:8px"><button class="btn green" data-act="fight" style="min-width:260px;font-size:24px">В бой! <span class="cost">' + (ctx.type === 'clan' ? '<img src="assets/ui/key_clan.webp" alt="" style="width:26px;height:26px;vertical-align:-6px"> 1 ключ · осталось ' + MB.clanKeys(save) : isTrainingStage(ctx) && trainingPending() ? T('0 энергии · повтор','0 energy · retry') : ic('energy') + MB.ENERGY.cost) + '</span></button></div></div></div>');
   }
 
@@ -1968,6 +1968,7 @@
       acceptBossResponse(r);setBossJournal({phase:'active',clanId,payload:{sessionId:r.session.id}});
       ctx.session=r.session;ctx.bossHp0=r.session.units.find(u=>u.id==='e0').hp;
       startBattle(ctx);
+      if(r.session.protocol===2)toast(T('Продолжение прежнего боя: старый баланс.','Resuming previous battle: previous balance.'));
     }catch(e){if(e.status===400||['boss_defeated','clan_cooldown','session_finished','not_member'].includes(e.code))setBossJournal(null);MB.net.cloud.unlockBoss();toast(errText(e));}
     finally{bossBusy=false;}
   }
@@ -3417,6 +3418,7 @@
           '</div>' +
         '</div>' +
         '<div class="paper clanboss-info">' +
+          '<p>' + MB.clanLichDescription(I18N.lang) + '</p>' +
           '<p>' + T('Урон сохраняется в течение недели. За урон дают', 'Damage carries through the week. Damage grants') + ' <b>' + T('Искры', 'Sparks') + '</b>, <b>' + T('опыт', 'XP') + '</b> ' + T('и', 'and') + ' <b>' + T('очки активности', 'activity points') + '</b>.</p>' +
           '<p>' + T('Каждый бой:', 'Each battle:') + ' <b>+20 XP ' + T('и', 'and') + ' +20 ' + T('клановых монет', 'clan coins') + '</b>.</p>' +
           '<p>' + T('Победа над боссом:', 'Boss victory:') + ' <b>+500 XP ' + T('и', 'and') + ' +400 ' + T('монет', 'coins') + '</b> ' + T('всем соклановцам', 'to all clan members') + '.</p>' +
