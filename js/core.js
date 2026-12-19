@@ -507,7 +507,7 @@
     return ups;
   };
   // Ключи кланового босса: 2 бесплатных каждый день, купленные не сгорают
-  MB.clanKeys = function (save) { const w = MB.weekInfo(new Date()).week, k = save.ckeys; if (k.date !== w) { k.date = w; k.free = 2; } return k.free + k.paid; };
+  MB.clanKeys = function (save) { const w = save._bossRev != null ? new Date(Date.now() - ((new Date().getUTCDay()+6)%7)*86400000).toISOString().slice(0,10) : MB.weekInfo(new Date()).week, k = save.ckeys; if (k.date !== w) { k.date = w; k.free = 2; } return k.free + k.paid; };
   MB.spendClanKey = function (save) { MB.clanKeys(save); const k = save.ckeys; if (k.free > 0) { k.free--; return true; } if (k.paid > 0) { k.paid--; return true; } return false; };
   // Клановый магазин: товары за клановые монеты (cc) и ключ за изумруды (gems)
   MB.CLAN_SHOP = [
@@ -703,13 +703,47 @@
     return { id: id, side: 'enemy', slot: slot, key: e.type, name: d.name, lvl: e.lvl, displayLvl: e.displayLvl || null, maxHp: hp, hp: hp0, atk: Math.round(d.atk * m * (d.boss ? 1 : MB.TUNE.mobAtk) * scale), def: Math.round(d.def * m * scale), spd: d.spd, crit: d.crit || 5, dodge: d.dodge || 0,
       cds: [0, 0, 0], st: {}, shield: 0, shieldDur: 0, freezeImmune: 0, alive: true, specPow: 1, supPow: 1, regen: 0, perks: { critMult: 2 }, extra: 0, stun: 0, block: 0, pierce: 0, bossDmg: 0, ctrl: 0, nextCrit: false, turns: 0, def0: d, boss: !!d.boss, elite: !!e.elite, anti: !!e.anti, rageCap: !!e.rage, rageUsed: false };
   }
+  MB.CLAN_ROUND_LIMIT = 100;
+  MB.clanRageMultiplier = round => [1, 1.25, 1.5, 2, 3][Math.min(4, Math.max(0, Math.floor((round - 1) / 20)))];
   MB.createBattle = function (save, team, enemies, rng) {
-    const b = { units: [], round: 0, queue: [], rng: rng || Math.random, result: null };
+    const b = { units: [], round: 0, clanBoss: enemies.some(e => e.clanBoss === true), queue: [], rng: rng || Math.random, result: null };
     team.forEach((k, i) => b.units.push(mkHeroUnit(save, k, i, 'h' + i)));
     // босс встаёт в середину, чтобы не закрывать слуг
     const order = enemies.length === 3 && enemies[0].boss ? [1, 0, 2] : [0, 1, 2];
     enemies.forEach((e, i) => b.units.push(mkEnemyUnit(e, order[i], 'e' + i)));
     return b;
+  };
+  // Versioned deterministic clan fight; server stores initial units and seed.
+  MB.CLAN_PROTOCOL = 2;
+  MB.clanSeedRng = function (seed) {
+    let a = seed >>> 0;
+    return function () { a = (a + 0x6D2B79F5) >>> 0; let x = Math.imul(a ^ (a >>> 15), a | 1); x ^= x + Math.imul(x ^ (x >>> 7), x | 61); return ((x ^ (x >>> 14)) >>> 0) / 4294967296; };
+  };
+  MB.clanSessionBattle = function (session) {
+    const units = JSON.parse(JSON.stringify(session.units));
+    units.forEach(u => {
+      u.def0 = u.side === 'hero' ? MB.HEROES[u.key] : (MB.BOSSES[u.key] || MB.ENEMIES[u.key]);
+      if (u.side === 'hero') u.skills = u.def0.skills;
+    });
+    return {units, round: 0, clanBoss: true, queue: [], rng: MB.clanSeedRng(session.seed), result: null};
+  };
+  MB.clanReplay = function (session, actions, fled) {
+    if (!Array.isArray(actions) || actions.length > 300 || typeof fled !== 'boolean') throw Error('bad_actions');
+    const b = MB.clanSessionBattle(session); let i = 0, guard = 0;
+    while (!b.result && guard++ < 500) {
+      const t = MB.nextTurn(b); if (!t) break; if (t.skip) continue;
+      if (t.unit.side !== 'hero') { MB.enemyAct(b, t.unit); continue; }
+      if (i === actions.length && fled) break;
+      const a = actions[i++], u = t.unit;
+      if (!a || a[0] !== u.id || !Number.isInteger(a[1]) || a[1] < 0 || a[1] > 2 || u.cds[a[1]] > 0) throw Error('illegal_action');
+      const sk = u.skills[a[1]], id = a[2], target = MB.unit(b, id);
+      if (id != null && (!target || !target.alive || (sk.target === 'enemy' && target.side !== 'enemy') || (sk.target === 'ally' && target.side !== 'hero'))) throw Error('illegal_target');
+      MB.act(b, u, a[1], id);
+    }
+    if (i !== actions.length || (!fled && !b.result) || guard >= 500) throw Error('incomplete_or_extra_actions');
+    const boss = MB.unit(b, 'e0');
+    return {dealt: fled ? 0 : Math.max(0, session.units.find(u => u.id === 'e0').hp - boss.hp), rounds:b.round, result:fled?'fled':b.result,
+      heroes:b.units.filter(u=>u.side==='hero').map(u=>({key:u.key,turns:u.turns,atk:u.atk,maxHp:u.maxHp,hp:u.hp}))};
   };
   function U(b, id) { return b.units.find(u => u.id === id); }
   MB.unit = U;
@@ -765,6 +799,7 @@
     let dmg = a.atk * mult * (o.special ? a.specPow : 1) - t.def * (1 - a.pierce / 100) / 2;
     dmg = Math.max(1, dmg) * (0.9 + b.rng() * 0.2);
     if (crit) dmg *= a.perks.critMult || 2;
+    if (b.clanBoss && a.side === 'enemy' && a.key === 'andoor') dmg *= MB.clanRageMultiplier(b.round);
     if (a.st.warcry) dmg *= 1.2;
     if (t.st.curse) dmg *= 1.25;
     if (t.def0.mech === 'stoneskin' && !t.st.freeze && !t.st.curse) dmg *= 0.7;
@@ -785,7 +820,10 @@
     if (b.result) return null;
     let u = null;
     while (!u) {
-      if (!b.queue.length) buildQueue(b);
+      if (!b.queue.length) {
+        if (b.clanBoss && b.round >= MB.CLAN_ROUND_LIMIT) { b.result = 'limit'; return null; }
+        buildQueue(b);
+      }
       const c = U(b, b.queue.shift());
       if (c.alive) u = c;
     }

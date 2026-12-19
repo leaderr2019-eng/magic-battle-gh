@@ -59,7 +59,7 @@
     { id: 'prep', kind: 'click', scene: ['prep'], rewind: true,
       target: () => byFirst(['#modal [data-act="fight"]']),
       title: () => T('Начало боя', 'Starting a fight'),
-      text: () => T('Здесь видно врагов и награды. Нажмите <b>«В бой!»</b> — бой стоит немного энергии.', 'Here you see the enemies and rewards. Tap <b>Fight!</b> — a fight costs some energy.') },
+      text: () => T('Здесь видно врагов и награды. Нажмите <b>«В бой!»</b>. Если первый бой прервался, повтор не требует энергии. В бою выберите навык и нажмите на цель. Число на навыке — перезарядка. ×2 ускоряет бой, АВТО откроется после победы.', 'See enemies and rewards. Tap <b>Fight!</b>. If the first battle was interrupted, retry at no extra energy cost. Pick a skill and tap its target. A number means cooldown. ×2 speeds up combat; AUTO unlocks after victory.') },
     { id: 'b_actions', kind: 'info', scene: ['battle'],
       target: () => { const a = $('#actions'); if (a && a.children.length && a.getBoundingClientRect().width > 0) return a; return canvasBand(0.18, 0.84, 0.82, 1.0); },
       title: () => T('Ваш ход', 'Your turn'),
@@ -215,7 +215,13 @@
   function hideAll() { root.classList.remove('on'); }
   function tick() {
     if (!active) return;
-    build(); const s = STEPS[idx], sc = scene();
+    build(); const sc = scene();
+    // В первой миссии инструкции встроены в HUD; оверлей не заслоняет бой.
+    if (sc === 'battle' && $('.training-battle')) {
+      if (idx < STEPS.findIndex(x=>x.id==='result')) go(STEPS.findIndex(x=>x.id==='result'));
+      hideAll(); return;
+    }
+    const s = STEPS[idx];
     if (s.scene.indexOf(sc) < 0) {                                   // игрок на другом экране
       const j = findStepFor(sc);
       if (j >= 0 && j !== idx) { go(j); return tick(); }
@@ -264,7 +270,13 @@
   document.addEventListener('click', function (e) {
     if (!active) return; const s = STEPS[idx]; if (!s || s.kind !== 'click' || !s.target) return;
     const t = s.target(); if (!t || !t.nodeType || !t.contains(e.target)) return;
-    const my = idx; setTimeout(function () { if (active && idx === my) next(); }, 260);
+    const my = idx; setTimeout(function () {
+      if (!active || idx !== my) return;
+      const current = scene();
+      // Не продвигаем обучение, если кнопка не выполнила действие (например, не хватило энергии).
+      if (s.id === 'prep' && current === 'prep') return;
+      next();
+    }, 260);
   }, true);
 
   /* ---------- Запуск и завершение ---------- */
@@ -284,6 +296,7 @@
   if (window.visualViewport) window.visualViewport.addEventListener('resize', function () { lastSig = ''; });
   function restart() { try { localStorage.removeItem(FLAG); localStorage.removeItem(STEP_KEY); } catch (e) { /* */ } active = false; start(); }
 
-  window.MBTutorial = { start: function () { setTimeout(start, 500); }, restart: restart, isDone: done, skip: finish, _steps: STEPS, _scene: scene };
+  function retryBattle() { const n = STEPS.findIndex(x=>x.id==='prep'); if (active) go(n); else if (!done()) { saveStep('prep'); start(); } }
+  window.MBTutorial = { start: function () { setTimeout(start, 500); }, restart: restart, isDone: done, skip: finish, retryBattle: retryBattle, _steps: STEPS, _scene: scene };
   window.__startTutorialIfNeeded = window.MBTutorial.start;
 })();

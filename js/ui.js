@@ -1,6 +1,7 @@
 /* Magic Battle — экраны, бой на canvas, сохранение. */
 (function () {
   'use strict';
+  const DEV_DEBUG=['localhost','127.0.0.1','[::1]'].includes(location.hostname)&&!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform());
   const MB = window.MB, ART = MB.ART, W = 1280, H = 720, SAVE_KEY = 'magicbattle_save_v1', UIFONT = "'Fira Sans', 'PT Sans', 'Trebuchet MS', sans-serif";
   const $ = s => document.querySelector(s);
   let save, cv, g, ui, modal, scene = { mode: 'load', bg: 'fon_polyana' }, BV = null, heroTab = 'viking', bagFilter = 'all', campCh = 1, scrapRar = 'all', scrapSel = {};
@@ -396,6 +397,59 @@
       if (MB.net && MB.net.cloud) MB.net.cloud.touch();     // облачная копия на нашем сервере (с задержкой и защитой от затирания)
     }, 120);
   }
+  // Критическая запись: энергия и метка учебной попытки сохраняются одним JSON.
+  function persistTraining() {
+    save._ts = Date.now();
+    localStorage.setItem(SAVE_KEY, JSON.stringify(save));
+    persist();
+  }
+  function isTrainingStage(ctx) { return !!ctx && ctx.type === 'stage' && ctx.ch === 1 && ctx.st === 1 && !(save.progress[1] > 0); }
+  function trainingPending() {
+    const a = save && save._tutorialAttempt;
+    return !!(a && a.v === 1 && typeof a.id === 'string' && a.cost === MB.ENERGY.cost && !(save.progress[1] > 0) && a.id !== save._tutorialSettled);
+  }
+  let trainingStarting = false, trainingOwner = null;
+  let gameAssetsReady = false;
+  function recoverTraining(ctx, e, bv) {
+    if (trainingOwner !== ctx || (bv && BV !== bv) || (!bv && (!trainingStarting || (BV && BV.ctx !== ctx)))) return;
+    console.warn('[training] battle interrupted', e);
+    trainingStarting = false; trainingOwner = null;
+    BV = null;
+    if (bv) { clearInterval(bv.trainingWatch); if (bv.waiting) bv.waiting.cancel(); }
+    clock.speed = 1; closeModal();
+    showCampaign(1);
+    if (trainingPending()) {
+      if (window.MBTutorial) window.MBTutorial.retryBattle();
+      openPrep({type:'stage',ch:1,st:1});
+      toast(T('Бой прерван. Повторите попытку без списания энергии.', 'Battle interrupted. Retry without spending energy.'));
+    } else toast(T('Бой завершён. Прогресс сохранён.', 'Battle ended. Progress saved.'));
+  }
+  function launchTraining(ctx) {
+    if (trainingStarting || (BV && BV.training && !BV.trainingCommitted)) return;
+    trainingStarting = true;
+    const before = save.energy && {...save.energy}, old = save._tutorialAttempt;
+    if (!trainingPending()) {
+      if (!MB.spendEnergy(save, Date.now())) { trainingStarting = false; showEnergy(true); return; }
+      save._tutorialAttempt = {v:1,id:Date.now().toString(36)+'-'+Math.random().toString(36).slice(2),cost:MB.ENERGY.cost};
+    }
+    try { persistTraining(); }
+    catch (e) {
+      save.energy = before;
+      if (old) save._tutorialAttempt = old; else delete save._tutorialAttempt;
+      trainingStarting = false;
+      toast(T('Не удалось сохранить попытку. Энергия не списана.', 'Could not save attempt. No energy charged.'));
+      return;
+    }
+    ctx.training = true; ctx.trainingId = save._tutorialAttempt.id; trainingOwner = ctx;
+    try { Promise.resolve(startBattle(ctx)).catch(e => recoverTraining(ctx,e, BV && BV.ctx === ctx ? BV : null)); }
+    catch(e) { recoverTraining(ctx,e,null); }
+  }
+  function settleTraining(ctx) {
+    if (!ctx.training || save._tutorialAttempt?.id !== ctx.trainingId) throw Error('training attempt missing');
+    save._tutorialSettled = ctx.trainingId;
+    delete save._tutorialAttempt;
+    persistTraining();
+  }
   // досохранение при закрытии вкладки (в т.ч. то, что ещё ждёт в таймере persist)
   window.addEventListener('beforeunload', () => {
     try { save._ts = Date.now(); localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) { /* */ }
@@ -415,6 +469,8 @@
       clan_not_found: T('Клан больше не существует', 'The clan no longer exists'), boss_defeated: T('Босс уже повержен на этой неделе', 'The boss is already defeated this week'),
       bad_key: T('Это устройство не привязано к аккаунту: введите код восстановления в Настройках', 'This device is not linked to the account: enter the recovery code in Settings'),
       auth_required: T('Это устройство не привязано к аккаунту: введите код восстановления в Настройках', 'This device is not linked to the account: enter the recovery code in Settings'),
+      no_boss_keys:T('Нет ключей босса','No boss keys'), update_required:T('Обновите игру для боя с Личем','Update the game for Lich battles'),
+      invalid_hero_save:T('Не удалось проверить характеристики отряда. Проверьте снаряжение и таланты.','Could not validate squad stats. Check equipment and talents.'),
       too_many_requests: T('Слишком часто, подождите немного', 'Too many requests, please wait')
     };
     return m[c] || T('Сервер недоступен, попробуйте позже', 'Server unavailable, try again later');
@@ -436,9 +492,14 @@
   }
   function handleCloudRestore(remote) {
     const go = () => {
-      if (BV) { setTimeout(go, 5000); return; }          // бой не прерываем
+      if (Number(remote.data?._bossRev||0)<Number(save._bossRev||0)) return;
+      if (!gameAssetsReady || BV || trainingStarting) { setTimeout(go, 5000); return; }          // бой не прерываем
+      if (save._tutorialSettled && remote.data?._tutorialAttempt?.id === save._tutorialSettled &&
+          Number(remote.data._yooCreditRev||0)<=Number(save._yooCreditRev||0) &&
+          Number(remote.data._bossRev||0)<=Number(save._bossRev||0) &&
+          MB.net.cloud.progressScore(remote.data)<=MB.net.cloud.progressScore(save)) { persist(); return; }
       if (applyRemoteSave(remote.data, 'cloud')) {
-        persist(); closeModal(); showHub(); pushRating(true);
+        persist(); closeModal(); showHub(); resumeTrainingPrep(); pushRating(true);
         toast(T('Прогресс восстановлен из облака', 'Progress restored from the cloud'));
       }
     };
@@ -450,7 +511,18 @@
     if (!netOn()) return;
     MB.net.state.onAuthProblem = code => { if (authToastShown) return; authToastShown = true; toast(errText({ code: code })); };
     MB.net.wake().then(() => { pushRating(true); healClan(); });
-    MB.net.cloud.start(() => save, { onRestore: handleCloudRestore });
+    MB.net.cloud.start(() => save, { onRestore: handleCloudRestore }).then(async()=>{
+      if(!save.playerId||!MB.net.cloud.status().rev)return;
+      try{
+        const j=bossJournal();
+        if(j?.phase==='finish'||j?.phase==='buy'){
+          if(await MB.net.cloud.lockBoss(false)){try{await recoverBossPending();if(!BV)showHub();}finally{MB.net.cloud.unlockBoss();}}
+        } else {
+          const r=await bossRequest('/boss/recover',{});
+          if(r.session && !j)setBossJournal({phase:'active',clanId:r.session.clanId,payload:{sessionId:r.session.id}});
+        }
+      }catch(e){}
+    });
     // «хвост» сохранения при закрытии/сворачивании вкладки
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && MB.net.cloud.status().dirty) MB.net.cloud.pushNow(false); });
     setInterval(() => { if (save && save.clan && save.clan.id && !save.clan.synced) healClan(); }, 60000);
@@ -504,6 +576,7 @@
   function sleep(ms) { return new Promise(r => tweens.push({ t0: clock.t, ms: ms, r: r })); }
   let lastTs = 0, frameAcc = 0;
   function frame(ts) {
+    requestAnimationFrame(frame); // даже исключение отрисовки не останавливает следующие кадры
     const dt = Math.min(50, ts - lastTs || 16); lastTs = ts; clock.t += dt * clock.speed;
     for (let i = tweens.length - 1; i >= 0; i--) {
       const w = tweens[i], k = Math.min(1, (clock.t - w.t0) / w.ms);
@@ -513,8 +586,15 @@
     // В меню хватает ~30 кадров: меньше нагрузки на телефон
     const cap = (scene && scene.mode === 'battle') ? 16 : 33;
     frameAcc += dt;
-    if (frameAcc >= cap) { frameAcc = 0; draw(); }
-    requestAnimationFrame(frame);
+    if (frameAcc >= cap) {
+      frameAcc = 0;
+      try { draw(); if (BV) BV.drawErrors = 0; }
+      catch(e) {
+        const bv = BV;
+        if (bv && bv.training && !bv.trainingCommitted && (bv.drawErrors = (bv.drawErrors||0)+1) >= 3) recoverTraining(bv.ctx,e,bv);
+        else if (!frame.lastError || Date.now()-frame.lastError>5000) { frame.lastError=Date.now(); console.warn('[draw]',e); }
+      }
+    }
   }
 
   /* ---------- Фоновая музыка (меню / бой) с плавным затуханием ---------- */
@@ -867,7 +947,7 @@
   }
   function fmtT(ms) { if (!ms) return ''; const t = Math.ceil(ms / 1000), m = Math.floor(t / 60), x = t % 60; return m + ':' + String(x).padStart(2, '0'); }
   setInterval(() => {
-    if (BV && BV.ctx.type !== 'ev' && BV.cleared && !BV.resultReady && !BV.b.result && Date.now() - BV.startMs >= 5000) {
+    if (BV && BV.ctx.type !== 'ev' && BV.ctx.type !== 'clan' && BV.cleared && !BV.resultReady && !BV.b.result && Date.now() - BV.startMs >= 5000) {
       BV.resultReady = true;
       const rb = $('#btn-result');
       if (rb) { rb.disabled = false; rb.removeAttribute('title'); }
@@ -1744,6 +1824,13 @@
 
   /* ---------- Подготовка к бою ---------- */
   let prep = null;
+  function resumeTrainingPrep() {
+    if (!save.name || !trainingPending() || BV || trainingStarting) return;
+    closeModal(); showCampaign(1);
+    if (window.MBTutorial) window.MBTutorial.retryBattle();
+    openPrep({type:'stage',ch:1,st:1});
+    toast(T('Незавершённая попытка сохранена. Повторный бой бесплатен.', 'Unfinished attempt saved. Retry at no extra cost.'));
+  }
   function openPrep(ctx) {
     prep = ctx;
     const C = MB.CHAPTERS[ctx.ch - 1];
@@ -1810,7 +1897,7 @@
       '<div class="paper"><b>' + (colDuel ? 'Противник' : 'Противники') + '</b><div class="enemyrow" style="margin-top:6px">' + en + '</div>' + boss + '</div>' + rewHtml +
       '<div class="paper" style="margin-top:10px"><b>' + (colDuel ? 'Ваш боец' : 'Ваш отряд') + '</b> <span class="note">' + (colDuel ? '— один герой на дуэль' : '— до 3 героев, номер = место в строю (1 — впереди)') + '</span><div class="teampick">' + team + '</div></div>' +
       '<p style="text-align:center;font-weight:800;font-size:18px;margin-top:10px">' + (function () { const tp = MB.teamPower(save, fightKeys), rp = MB.recPower(ctx.enemies); return (colDuel ? 'Сила бойца: ' : 'Сила отряда: ') + '<span style="color:' + (tp >= rp ? '#8dff8a' : tp >= rp * 0.85 ? '#ffd45e' : '#ff8a7a') + '">' + tp + '</span>' })() + '</p>' +
-      '<div class="foot" style="margin-top:8px"><button class="btn green" data-act="fight" style="min-width:260px;font-size:24px">В бой! <span class="cost">' + (ctx.type === 'clan' ? '<img src="assets/ui/key_clan.webp" alt="" style="width:26px;height:26px;vertical-align:-6px"> 1 ключ · осталось ' + MB.clanKeys(save) : ic('energy') + MB.ENERGY.cost) + '</span></button></div></div></div>');
+      '<div class="foot" style="margin-top:8px"><button class="btn green" data-act="fight" style="min-width:260px;font-size:24px">В бой! <span class="cost">' + (ctx.type === 'clan' ? '<img src="assets/ui/key_clan.webp" alt="" style="width:26px;height:26px;vertical-align:-6px"> 1 ключ · осталось ' + MB.clanKeys(save) : isTrainingStage(ctx) && trainingPending() ? T('0 энергии · повтор','0 energy · retry') : ic('energy') + MB.ENERGY.cost) + '</span></button></div></div></div>');
   }
 
   /* ---------- Бой: подготовка сцены ---------- */
@@ -1849,9 +1936,58 @@
     });
     return Promise.all(Array.from(urls).map(src => new Promise(resolve => {
       const img = new Image();
-      img.onload = img.onerror = resolve;
+      const done = () => { clearTimeout(timer); img.onload = img.onerror = null; resolve(); };
+      const timer = setTimeout(done, 4000);
+      img.onload = img.onerror = done;
       img.src = src;
+      if (img.complete) done();
     })));
+  }
+  const bossJournalKey = () => 'mb_boss_v2_'+save.playerId;
+  function bossJournal(){try{return JSON.parse(localStorage.getItem(bossJournalKey()))||null;}catch(e){return null;}}
+  function setBossJournal(v){if(v)localStorage.setItem(bossJournalKey(),JSON.stringify(v));else localStorage.removeItem(bossJournalKey());}
+  const bossUuid=()=>window.crypto.randomUUID ? window.crypto.randomUUID() : Array.from(window.crypto.getRandomValues(new Uint8Array(16)),(v,i)=>(i===4||i===6||i===8||i===10?'-':'')+v.toString(16).padStart(2,'0')).join('');
+  let bossBusy=false;
+  async function bossRequest(path,payload){const pid=save.playerId;const r=await MB.net.api('POST',path,{...payload,protocol:MB.CLAN_PROTOCOL,playerId:pid},{timeoutMs:40000,retries:0});if(save.playerId!==pid)throw Error('account_changed');return r;}
+  function acceptBossResponse(r){const prefs=Object.fromEntries(['auto','speed','musicMuted','musicVol','sfxVol','sfxMuted','lang'].map(k=>[k,save[k]]));if(!r?.save?.data||(r.save.data.playerId&&r.save.data.playerId!==save.playerId)||!applyRemoteSave(r.save.data,'boss'))throw Error('boss_save_missing');Object.assign(save,prefs);MB.net.cloud.acceptBoss(r.save);if(r.clan)MB.net.applySnapshot(save,r.clan);persist();}
+  async function recoverBossPending(){
+    const j=bossJournal();if(!j||!['finish','buy'].includes(j.phase))return true;
+    const r=await bossRequest(j.phase==='buy'?'/boss/key':'/clans/'+enc(j.clanId)+'/battle',j.payload);
+    acceptBossResponse(r);setBossJournal(null);return true;
+  }
+  async function secureBossStart(ctx){
+    if(bossBusy)return;bossBusy=true;const pid=save.playerId;
+    try{
+      const pending=bossJournal();
+      if(!await MB.net.cloud.lockBoss(!pending?.phase||pending.phase==='active'))throw Error('cloud_sync_required');
+      await recoverBossPending();
+      if(save.playerId!==pid)throw Error('account_changed');
+      const j=bossJournal(), id=j?.payload?.sessionId||bossUuid(),clanId=save.clan.id;
+      setBossJournal({phase:'start',clanId,payload:{sessionId:id}});
+      const r=await bossRequest('/clans/'+enc(clanId)+'/battle-start',{sessionId:id});
+      acceptBossResponse(r);setBossJournal({phase:'active',clanId,payload:{sessionId:r.session.id}});
+      ctx.session=r.session;ctx.bossHp0=r.session.units.find(u=>u.id==='e0').hp;
+      startBattle(ctx);
+    }catch(e){if(e.status===400||['boss_defeated','clan_cooldown','session_finished','not_member'].includes(e.code))setBossJournal(null);MB.net.cloud.unlockBoss();toast(errText(e));}
+    finally{bossBusy=false;}
+  }
+  async function secureBossRecover(){
+    if(bossBusy)return;bossBusy=true;
+    try{if(!await MB.net.cloud.lockBoss(false))throw Error('cloud_sync_required');await recoverBossPending();showClanHall();toast(T('Результат восстановлен','Result recovered'));}
+    catch(e){if(e.code==='session_missing'||e.code==='invalid_battle_result'){const j=bossJournal();if(j?.phase==='finish')setBossJournal(e.code==='session_missing'?null:{phase:'active',clanId:j.clanId,payload:{sessionId:j.payload.sessionId}});}toast(errText(e));}
+    finally{MB.net.cloud.unlockBoss();bossBusy=false;}
+  }
+  async function secureBossBuy(){
+    if(bossBusy)return;bossBusy=true;
+    try{
+      const j=bossJournal();if(!await MB.net.cloud.lockBoss(!j))throw Error('cloud_sync_required');
+      if(j?.phase==='buy'){await recoverBossPending();showShop();return;}
+      if(j?.phase==='finish')await recoverBossPending();
+      if(bossJournal())throw Error('boss_active');
+      const payload={sessionId:bossUuid()};setBossJournal({phase:'buy',payload});
+      const r=await bossRequest('/boss/key',payload);acceptBossResponse(r);setBossJournal(null);showShop();toast('Ключ кланового босса куплен!');
+    }catch(e){if(e.status===400)setBossJournal(null);toast(errText(e));}
+    finally{MB.net.cloud.unlockBoss();bossBusy=false;}
   }
   function startBattle(ctx) {
     closeModal();
@@ -1861,12 +1997,13 @@
     }
     persist();
     const fighters = ctx.type === 'col' ? [ctx.hero || save.unlocked[0]] : save.team.slice(0, 3);
-    const C = MB.CHAPTERS[ctx.ch - 1], b = ctx.type === 'ev' ? MB.createEventBattle(save, ctx.run) : MB.createBattle(save, fighters, ctx.enemies);
+    const C = MB.CHAPTERS[ctx.ch - 1], b = ctx.type === 'ev' ? MB.createEventBattle(save, ctx.run) : ctx.session ? MB.clanSessionBattle(ctx.session) : MB.createBattle(save, fighters, ctx.enemies);
     ui.innerHTML = '<div class="loading"><img class="loading-bg" src="assets/ui/loading_screen.webp" alt=""><div class="bar"><i style="width:30%"></i><div class="load-label">' + T('Подготовка боя...', 'Preparing battle...') + '</div></div></div>';
-    preloadSkillIcons(b.units).then(() => {
+    return preloadSkillIcons(b.units).then(() => {
+      if (ctx.training && (!trainingStarting || trainingOwner !== ctx || save._tutorialAttempt?.id !== ctx.trainingId)) { if (trainingOwner === ctx) { trainingStarting = false; trainingOwner = null; } return; }
       const BGS = MB.CHAPTERS.map(c => c.bg);
       const cleared = isBattleCleared(ctx);
-      const bv = { b: b, ctx: ctx, units: {}, fx: [], sfx: [], floats: [], projs: [], current: null, pick: null, sel: 0, shake: 0, dim: 0, waiting: null, cleared: cleared, auto: cleared ? !!save.auto : false, startMs: Date.now(), resultReady: false, skipping: false };
+      const bv = { actions: [], b: b, ctx: ctx, units: {}, fx: [], sfx: [], floats: [], projs: [], current: null, pick: null, sel: 0, shake: 0, dim: 0, waiting: null, cleared: cleared, auto: cleared ? !!save.auto : false, startMs: Date.now(), resultReady: false, skipping: false };
       const bossFight = b.units.some(u => u.boss); let mi = 0;
       SFX.play('battle_start', 0.78);
       if (bossFight) setTimeout(() => SFX.play('boss_intro', 0.82), 260);
@@ -1884,7 +2021,16 @@
       });
       bv.layKey = layKey; BV = bv; scene = { mode: 'battle', bg: ctx.type === 'col' ? 'fon_coliseum' : ctx.type === 'clan' ? 'fon_lich' : C.bg }; clock.speed = save.speed || 1;
       MUSIC.sync('battle');
-      renderHud(); battleLoop(bv);
+      if (ctx.training) {
+        bv.training = true; clock.speed = Number(save.speed) === 2 ? 2 : 1; trainingStarting = false; bv.trainingIdle = 0;
+        // Не считаем паузу игрока, скрытую вкладку и открытые настройки зависанием.
+        bv.trainingWatch = setInterval(() => {
+          if (BV !== bv || bv.trainingCommitted) { clearInterval(bv.trainingWatch); return; }
+          if (document.hidden || modal.classList.contains('on') || bv.waiting) { bv.trainingIdle = 0; return; }
+          if (++bv.trainingIdle >= 30) recoverTraining(ctx, new Error('training turn watchdog'), bv);
+        }, 1000);
+      }
+      renderHud(); return battleLoop(bv);
     });
   }
   function renderHud() {
@@ -1897,8 +2043,8 @@
     else if (c.type === 'boss') title = T('Босс главы ', 'Chapter boss ') + c.ch;
     else title = T('Логово · ', 'Lair · ') + (I18N.lang === 'en' ? (LAIR_EN[c.diff] || MB.LAIR[c.diff].name) : MB.LAIR[c.diff].name);
     const autoDis = BV.cleared ? '' : ' disabled title="' + t('after_clear') + '"';
-    const resDis = c.type === 'ev' ? ' disabled title="' + T('Недоступно в событии', 'Unavailable in event') + '"' : (BV.cleared && BV.resultReady) ? '' : ' disabled title="' + (BV.cleared ? T('Станет доступно через 5 сек. боя', 'Available after 5 sec of battle') : t('after_clear')) + '"';
-    ui.innerHTML = '<div class="bhud"><div class="bleft"><button class="btn small red" data-act="flee">' + t('flee') + '</button><b class="out">' + title + '</b></div>' +
+    const resDis = c.type === 'clan' ? ' disabled title="' + T('Недоступно в бою с Личем', 'Unavailable in Lich battle') + '"' : c.type === 'ev' ? ' disabled title="' + T('Недоступно в событии', 'Unavailable in event') + '"' : (BV.cleared && BV.resultReady) ? '' : ' disabled title="' + (BV.cleared ? T('Станет доступно через 5 сек. боя', 'Available after 5 sec of battle') : t('after_clear')) + '"';
+    ui.innerHTML = '<div class="bhud' + (BV.training ? ' training-battle' : '') + '"><div class="bleft"><button class="btn small red" data-act="flee">' + t('flee') + '</button><b class="out">' + title + '</b></div>' +
       '<div class="queue" id="queue"></div><div class="bright"><button class="settings-gear" data-act="settings" title="' + t('settings') + '"><img src="assets/ui/set_gear.png" alt=""></button><button class="btn small tog ' + (BV.auto ? 'on' : '') + '" data-act="auto"' + autoDis + '>' + T('АВТО', 'AUTO') + '</button><button class="btn small tog ' + (clock.speed > 1 ? 'on' : '') + '" data-act="speed">×2</button><button class="btn small gold" id="btn-result" data-act="skipresult"' + resDis + '>' + T('Результат', 'Result') + '</button></div>' +
       '<div class="hint" id="hint" style="display:none"></div><div class="actions" id="actions"></div></div>';
     applyUILang();
@@ -1906,7 +2052,7 @@
   function renderQueue(cur) {
     const q = $('#queue'); if (!q || !BV) return;
     const ids = [cur.id].concat(MB.peekQueue(BV.b)).slice(0, 8);
-    q.innerHTML = '<span>' + T('Ход:', 'Turn:') + '</span>' + ids.map(id => { const u = MB.unit(BV.b, id); return pt(u.key, u.side, '', id === ids[0] && ids.indexOf(id) === 0 && u.id === cur.id ? 56 : 42); }).join('');
+    q.innerHTML = (BV.b.clanBoss ? '<span>' + T('Раунд ', 'Round ') + BV.b.round + '/100 · ' + T('Ярость ', 'Rage ') + '+' + Math.round((MB.clanRageMultiplier(BV.b.round)-1)*100) + '%</span>' : '') + '<span>' + T('Ход:', 'Turn:') + '</span>' + ids.map(id => { const u = MB.unit(BV.b, id); return pt(u.key, u.side, '', id === ids[0] && ids.indexOf(id) === 0 && u.id === cur.id ? 56 : 42); }).join('');
   }
   // Иконка навыка: картинка снаряда/эффекта из assets/fx, для рукопашных — оружие героя
   function skillIcon(s, u, i) {
@@ -1920,7 +2066,7 @@
   }
   function renderActions(u) {
     const a = $('#actions'), h = $('#hint'); if (!a) return;
-    if (!u) { a.innerHTML = ''; h.style.display = 'none'; return; }
+    if (!u) { a.innerHTML = ''; h.style.display = 'none'; h.innerHTML = ''; return; }
     a.innerHTML = u.skills.map((s, i) => {
       const sn = (u.side === 'hero') ? skillLoc(u.key, i, 'name') : s.name;
       const sd = (u.side === 'hero') ? skillLoc(u.key, i, 'desc') : s.desc;
@@ -1928,9 +2074,18 @@
       (u.cds[i] > 0 ? '<span class="cdn out">' + u.cds[i] + '</span>' : '') + '</button>';
     }).join('');
     const s = u.skills[BV.sel];
-    h.style.display = 'block';
+    h.style.display = BV.training ? 'flex' : 'block';
     const uname = unitName(u);
-    h.textContent = uname + ': ' + (s.target === 'enemy' ? T('нажмите на врага', 'tap an enemy') : s.target === 'ally' ? T('нажмите на союзника', 'tap an ally') : T('нажмите кнопку ещё раз', 'tap the button again'));
+    const instruction = uname + ': ' + (s.target === 'enemy' ? T('нажмите на врага', 'tap an enemy') : s.target === 'ally' ? T('нажмите на союзника', 'tap an ally') : T('нажмите кнопку ещё раз', 'tap the button again'));
+    h.textContent = instruction;
+    if (BV.training) {
+      const help = document.createElement('button'); help.className = 'btn small green training-move'; help.dataset.act = 'trainingmove'; help.type = 'button';
+      help.textContent = T('Помочь с ходом','Help with turn');
+      h.appendChild(help);
+      const note = document.createElement('span'); note.className = 'training-note';
+      note.textContent = T('Обычная атака автоматически через 0:20','Basic attack in 0:20');
+      h.appendChild(note);
+    }
   }
 
   /* ---------- Бой: цикл ---------- */
@@ -2034,15 +2189,33 @@
   function playerChoice(bv, u) {
     return new Promise(res => {
       bv.sel = 0; bv.current = u.id;
+      let doneOnce = false, timer = 0, seconds = 20;
       const setPick = () => { const s = u.skills[bv.sel]; bv.pick = s.target === 'enemy' ? 'enemy' : s.target === 'ally' ? 'hero' : null; renderActions(u); };
+      function basic() {
+        const enemy = MB.alive(bv.b, 'enemy')[0];
+        if (enemy && u.skills[0].target === 'enemy' && !u.cds[0]) return done({si:0,target:enemy.id});
+        return done(MB.autoChoose(bv.b,u));
+      }
       bv.waiting = {
-        skill: i => { if (u.cds[i] > 0) return; const s = u.skills[i]; if (bv.sel === i && s.target !== 'enemy' && s.target !== 'ally') return done({ si: i }); bv.sel = i;
+        skill: i => { if (!u.skills[i] || u.cds[i] > 0) return; seconds = 20; const s = u.skills[i]; if (bv.sel === i && s.target !== 'enemy' && s.target !== 'ally') return done({ si: i }); bv.sel = i;
           if (s.target === 'enemy' && MB.alive(bv.b, 'enemy').length === 1 && i > 0) return done({ si: i, target: MB.alive(bv.b, 'enemy')[0].id }); setPick(); },
-        unit: id => { const t = MB.unit(bv.b, id), s = u.skills[bv.sel]; if (!t.alive) return; if (bv.pick === 'enemy' && t.side === 'enemy' || bv.pick === 'hero' && t.side === 'hero') done({ si: bv.sel, target: id }); },
-        auto: () => done(MB.autoChoose(bv.b, u))
+        unit: id => { const t = MB.unit(bv.b, id); if (!t || !t.alive) return; if (bv.pick === 'enemy' && t.side === 'enemy' || bv.pick === 'hero' && t.side === 'hero') done({ si: bv.sel, target: id }); },
+        auto: () => done(MB.autoChoose(bv.b, u)),
+        help: basic,
+        cancel: () => done(null)
       };
-      function done(c) { bv.waiting = null; bv.pick = null; renderActions(null); res(c); }
+      function done(c) {
+        if (doneOnce) return; doneOnce = true; clearInterval(timer);
+        bv.waiting = null; bv.pick = null; if (BV === bv) renderActions(null); res(c);
+      }
       setPick();
+      if (bv.training) timer = setInterval(() => {
+        if (BV !== bv) { done(null); return; }
+        if (document.hidden || modal.classList.contains('on')) return;
+        const note = $('.training-note');
+        if (--seconds <= 0) { basic(); return; }
+        if(note) note.textContent = T('Обычная атака через 0:', 'Basic attack in 0:') + String(seconds).padStart(2,'0');
+      },1000);
     });
   }
   async function battleLoop(bv) {
@@ -2050,11 +2223,12 @@
     for (;;) {
     while (!b.result && BV === bv && !bv.skipping) {
       const t = MB.nextTurn(b); if (!t) break;
+      bv.trainingIdle = 0;
       bv.current = t.unit.id; renderQueue(t.unit);
       await playTurnEvents(bv, t.events); if (BV !== bv || bv.skipping) return;
       if (t.skip) continue;
       let ev;
-      if (t.unit.side === 'hero') { const c = bv.auto ? MB.autoChoose(b, t.unit) : await playerChoice(bv, t.unit); if (BV !== bv || bv.skipping) return; ev = MB.act(b, t.unit, c.si, c.target); }
+      if (t.unit.side === 'hero') { const c = bv.auto ? MB.autoChoose(b, t.unit) : await playerChoice(bv, t.unit); if (BV !== bv || bv.skipping) return; if (bv.ctx.session) bv.actions.push([t.unit.id,c.si,c.target??null]); ev = MB.act(b, t.unit, c.si, c.target); }
       else { await sleep(250); if (BV !== bv || bv.skipping) return; ev = MB.enemyAct(b, t.unit); }
       if (ev.skill && ev.skill.rage) {                    // Ярость: три удара подряд, каждый показываем отдельно
         for (let i = 0; i < ev.results.length; i++) {
@@ -2068,78 +2242,42 @@
     break;
     }
     if (BV !== bv || bv.skipping) return;
+    if (bv.training && b.result !== 'win' && b.result !== 'lose') throw Error('training result missing');
     bv.current = null; renderActions(null); const q = $('#queue'); if (q) q.innerHTML = '';
     if (b.result === 'win') { Object.values(bv.units).forEach(d => { if (d.alive && d.u.side === 'hero') d.pose = 'victory'; }); sfx('coins', W * 0.72, H * 0.52, 460, 1300, { glow: '#ffd23a', rise: 40 }); }
     await sleep(900); if (BV !== bv || bv.skipping) return;
-    finishBattle(bv);
+    await finishBattle(bv);
   }
 
   /* ---------- Итоги боя ---------- */
   function grantChest(ch, minR, fixed) { const it = MB.rollItem(save, ch, minR, null, fixed); save.bag.push(it); return it; }
   // Итог боя с клановым боссом: урон сохраняется между днями, ключ тратится в любом случае.
   // Каждый бой: 20 XP и 20 клановых монет; победа над боссом: всем 500 XP и 400 монет
-  function clanBattleDone(bv, win, fled) {
+  async function clanBattleDone(bv, win, fled) {
     const c = bv.ctx, clan = save.clan, out = { sparks: 0, ore: 0, gems: 0, xp: 0, cc: 0, items: [], notes: [], dealt: 0 };
     if (!clan) return out;
     const unit = MB.unit(bv.b, 'e0');
     const dealt = Math.max(0, Math.round((c.bossHp0 || 0) - (unit && unit.hp > 0 ? unit.hp : 0)));
     const partKeys = bv.b.units.filter(u => u.side === 'hero').map(u => u.key);
-    const defeated = Boolean(unit && !unit.alive);
+    const defeated = Boolean(!fled && unit && !unit.alive);
 
-    if (MB.net && typeof MB.net.submitClanBattle === 'function') {
-      const txId = bv.clanTxId || (bv.clanTxId = 'cbt_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7));
-      // Синхронно применяем локально и отправляем в сетевой слой / бэкенд
-      const player = MB.net.getPlayerProfile ? MB.net.getPlayerProfile(save) : { id: 'me', name: 'Вы' };
-      out.dealt = dealt;
-      out.xp = MB.XP.clanFight; out.cc = MB.CCOIN.clanFight;
-      save.ccoin = (save.ccoin || 0) + out.cc;
-      MB.grantXp(save, partKeys, out.xp).forEach(u => out.notes.push(heroLoc(u.key, 'name') + T(' достиг ', ' reached level ') + u.to + T(' уровня!', '!')));
-      let addedAct = 0;
-      if (!fled && dealt > 0) {
-        clan.myBossDmg = (clan.myBossDmg || 0) + dealt;
-        out.sparks = Math.round(dealt / 300);
-        save.sparks += out.sparks;
-        addedAct = 5;
-        MB.clanAddActivity(save, addedAct, addedAct);
-        MB.clanTaskProgress(save, 'dmg', dealt);
-      }
-      const membersList = Array.isArray(clan.members) ? clan.members : [];
-      let selfRow = membersList.find(m => m.id === player.id);
-      if (!selfRow && player.id) {
-        selfRow = { id: player.id, name: player.name || save.name || 'Игрок', power: MB.accountPower(save), role: clan.myRole || (clan.own ? 'leader' : 'member'), contrib: 0, bossDmg: 0 };
-        membersList.push(selfRow);
-      }
-      if (selfRow) {
-        if (addedAct) selfRow.contrib = (selfRow.contrib || 0) + addedAct;
-        if (!fled && dealt > 0) selfRow.bossDmg = (selfRow.bossDmg || 0) + dealt;
-      }
-      const ups = MB.clanAddExp(save, MB.CLAN.clanFightExp || 5);
-      if (ups) out.notes.push('Клан вырос до ' + clan.lvl + ' уровня! Получено очко прокачки клана.');
-      if (defeated) {
-        out.gems = 200; save.gems += out.gems;
-        out.ore = 200; save.ore += out.ore;
-        out.items.push(grantChest(MB.topChapter(save), 'purple')); out.chest = 'purple';
-        MB.clanAddExp(save, MB.CLAN.killExp);
-        registerClanBossReward(clan);
-        clan.bossDefeatedThisWeek = true;
-        out.notes.push('Клановый босс повержен! Награда ' + MB.XP.clanKill + ' XP и ' + MB.CCOIN.clanKill + ' монет доступна всем соклановцам — заберите её в зале клана.');
-        clan.bossLvl = MB.CLAN.bossLvl(1);
-        clan.bossHp = MB.CLAN.bossHp(1);
-      } else {
-        clan.bossHp = Math.max(1, clan.bossHp - dealt);
-      }
-      persist();
-      if (MB.net.isRemote && MB.net.isRemote() && MB.net.config && MB.net.config.apiUrl) {
-        MB.net.fetch('/clans/' + encodeURIComponent(clan.id || MB.net.config.sharedClanId) + '/battle', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ txId: txId, player: player, dealt: dealt, fled: !!fled, defeated: defeated, telemetry: {durationMs: Date.now()-bv.startMs, rounds: bv.b.round, heroes: bv.b.units.filter(u=>u.side==='hero').map(u=>({key:u.key, turns:u.turns, atk:u.atk, maxHp:u.maxHp, hp:u.hp}))} })
-        }).then(() => MB.net.refreshClanState(save, persist)).catch(() => {});
-      }
+    if (netOn() || c.session) {
+      if (!c.session||bv.clanSubmitting) return out;
+      bv.clanSubmitting=true;
+      const payload={sessionId:c.session.id,actions:bv.actions,fled:!!fled,dealt:fled?0:dealt};
+      try {
+        setBossJournal({phase:'finish',clanId:c.session.clanId,payload});
+        const resp=await bossRequest('/clans/'+enc(c.session.clanId)+'/battle',payload);
+        acceptBossResponse(resp);setBossJournal(null);
+        Object.assign(out,resp.reward);
+        if(resp.result==='limit')out.notes.push(T('Лимит 100 раундов исчерпан.','100-round limit reached.'));
+      } catch(e) {
+        out.pending=true;out.notes.push(T('Результат сохранён для повторной отправки. Откройте бой с Личем при восстановлении связи.','Result queued. Open Lich battle to retry when connected.'));
+      } finally {MB.net.cloud.unlockBoss();}
       return out;
     }
 
-    out.dealt = dealt;
+    out.dealt = fled ? 0 : dealt;
     out.xp = MB.XP.clanFight; out.cc = MB.CCOIN.clanFight;
     save.ccoin = (save.ccoin || 0) + out.cc;
     MB.grantXp(save, partKeys, out.xp).forEach(u => out.notes.push(heroLoc(u.key, 'name') + T(' достиг ', ' reached level ') + u.to + T(' уровня!', '!')));
@@ -2164,16 +2302,20 @@
       clan.bossLvl = MB.CLAN.bossLvl(1);
       clan.bossHp = MB.CLAN.bossHp(1);
     } else {
-      clan.bossHp = Math.max(1, clan.bossHp - dealt);
+      clan.bossHp = Math.max(1, clan.bossHp - out.dealt);
     }
+    if (bv.b.result === 'limit') out.notes.push(T('Лимит 100 раундов исчерпан.', '100-round limit reached.'));
     persist();
     return out;
   }
-  function finishBattle(bv) {
+  async function finishBattle(bv) {
     if (bv.ctx.type === 'ev') { eventDone(bv); return; }
     const c = bv.ctx, win = bv.b.result === 'win', C = MB.CHAPTERS[c.ch - 1], out = { sparks: 0, ore: 0, items: [], notes: [] };
     clock.speed = 1;
-    if (c.type === 'clan') { persist(); showResult(bv, clanBattleDone(bv, win, false), win); return; }
+    if (c.type === 'clan') { const result = await clanBattleDone(bv, win, false); if (BV === bv) showResult(bv, result, !!result.chest); return; }
+    if (bv.training && bv.trainingCommitted) return;
+    const trainingSnapshot = bv.training ? JSON.stringify(save) : null;
+    try {
     // опыт героям отряда: победа 5, поражение 2 (+бонусы за первое прохождение кампании)
     const partKeys = bv.b.units.filter(u => u.side === 'hero').map(u => u.key);
     let xp = win ? MB.XP.win : MB.XP.loss;
@@ -2218,7 +2360,12 @@
     }
     out.xp = xp;
     MB.grantXp(save, partKeys, xp).forEach(u => out.notes.push(heroLoc(u.key, 'name') + T(' достиг ', ' reached level ') + u.to + T(' уровня!', '!')));
+    if (bv.training) { settleTraining(c); bv.trainingCommitted = true; clearInterval(bv.trainingWatch); }
     if (win) bv.cleared = true; persist(); showResult(bv, out, win);
+    } catch(e) {
+      if (trainingSnapshot && !bv.trainingCommitted) { save = JSON.parse(trainingSnapshot); if(MB.net?.attachContext) MB.net.attachContext(save,persist); }
+      throw e;
+    }
     if (win) {
       SFX.play('victory', 0.82);
       if (out.sparks) setTimeout(() => SFX.play('spark_gain', 0.68), 180);
@@ -2240,7 +2387,7 @@
         (rew ? '<div class="rew">' + rew + '</div>' : '') +
         out.notes.map(n => '<p style="text-align:center;font-weight:800;font-size:18px;margin:4px 0">' + n + '</p>').join('') +
         (win ? '<div id="chestbox" style="text-align:center;min-height:150px"><button class="chestbtn" data-act="openchest">' + ART.icon('chest', MB.CHESTS[out.chest].col) + '<small>' + (I18N.lang==='en' && CHEST_EN[out.chest] ? CHEST_EN[out.chest] : (I18N.lang==='en' && CHEST_EN[out.chest] ? CHEST_EN[out.chest] : MB.CHESTS[out.chest].name)) + '</small></button></div>'
-          : '<p style="text-align:center;font-weight:700">У босса осталось ' + clan.bossHp + ' здоровья из ' + info.maxHp + '. Завтра вы продолжите с этого места!</p>');
+          : out.pending ? '' : '<p style="text-align:center;font-weight:700">У босса осталось ' + clan.bossHp + ' здоровья из ' + info.maxHp + '. Завтра вы продолжите с этого места!</p>');
     } else if (win) {
       const sparkRew = out.sparks ? '<div class="r">' + ic('spark') + '+' + out.sparks + (out.first ? ' <small>(первое прохождение ×2)</small>' : '') + '</div>' : '';
       const chestBox = out.chest ? '<div id="chestbox" style="text-align:center;min-height:150px"><button class="chestbtn" data-act="openchest">' + ART.icon('chest', MB.CHESTS[out.chest].col) + '<small>' + (I18N.lang==='en' && CHEST_EN[out.chest] ? CHEST_EN[out.chest] : (I18N.lang==='en' && CHEST_EN[out.chest] ? CHEST_EN[out.chest] : MB.CHESTS[out.chest].name)) + '</small></button></div>' : '';
@@ -2676,6 +2823,7 @@
 
   function buy(i) {
     const o = showShop.items[i]; if (!o) return;
+    if(o.kind==='key'&&netOn()){secureBossBuy();return;}
     if (o.cc) { if ((save.ccoin || 0) < o.cc) return; save.ccoin -= o.cc; }
     else if (o.gems) { if (save.gems < o.gems) return; save.gems -= o.gems; }
     if (o.kind === 'key') { save.ckeys.paid++; persist(); showShop(); toast('Ключ кланового босса куплен! Ключей: ' + MB.clanKeys(save)); return; }
@@ -3093,6 +3241,7 @@
     return open ? { reward: open, pending: false } : null;
   }
   function showClanXpPicker(reward) {
+    showClanXpPicker.secureReward=reward.serverManaged?reward:null;
     const heroes = (save.unlocked || []).filter(k => save.heroes[k]);
     const cards = heroes.map(k =>
       '<button class="btn" data-act="applyclanxp" data-k="' + k + '" style="display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 10px;min-width:90px">' +
@@ -3100,7 +3249,7 @@
     ).join('');
     openModal('<div class="panel win" style="position:relative;width:640px"><button class="x" data-act="close">✕</button><h2 class="out">Награда за босса</h2>' +
       '<div class="paper"><p style="font-weight:700">Выберите героя, который получит <b>' + reward.xp + ' XP</b>.</p>' +
-      '<p class="note">Монеты уже начислены. Если закрыть окно, опыт можно будет забрать позже — награда не пропадёт.</p>' +
+      (reward.serverManaged?'<p class="note">Монеты и опыт будут начислены сервером одновременно после выбора героя.</p>':'<p class="note">Монеты уже начислены. Если закрыть окно, опыт можно будет забрать позже — награда не пропадёт.</p>') +
       '<div style="display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin-top:10px">' + cards + '</div></div></div>');
   }
   function showClanHall(tab) {
@@ -3219,7 +3368,7 @@
       const bossDefeated = !!clan.bossDefeatedThisWeek;
       const onCooldown = save.clanLeaveCooldown && Date.now() < save.clanLeaveCooldown;
       const cooldownLeft = onCooldown ? Math.ceil((save.clanLeaveCooldown - Date.now()) / 86400000) : 0;
-      const fightBtn = onCooldown
+      const fightBtn = bossJournal()?.phase==='finish' ? '<button class="btn gold clanfight" data-act="bossrecover">Получить результат боя</button>' : bossJournal() && ['active','start'].includes(bossJournal().phase) ? '<button class="btn red clanfight" data-act="clanboss">Продолжить бой с Личем</button>' : onCooldown
         ? '<div class="paper" style="text-align:center;padding:12px"><b style="color:#e74c3c">Кулдаун на босса</b><div style="margin-top:6px">Осталось: ' + cooldownLeft + ' дн.</div></div>'
         : bossDefeated
         ? '<div class="paper" style="text-align:center;padding:12px"><b style="color:#3f9a24">Босс повержен!</b><div style="margin-top:6px">Следующий босс появится в понедельник</div><div style="margin-top:4px;color:#e74c3c;font-size:18px" id="clan-boss-reset-timer" data-target="' + resetTargetMs + '">' + resetLeftStr + '</div></div>'
@@ -3939,7 +4088,7 @@
     lairfight: d => openPrep({ type: 'lair', ch: +d.ch, diff: +d.d }),
     pick: d => { const i = save.team.indexOf(d.k); if (i >= 0) { if (save.team.length > 1) save.team.splice(i, 1); } else if (save.team.length < 3) save.team.push(d.k); else toast('В отряде уже 3 героя — сначала уберите одного'); openPrep(prep); },
     colpick: d => { if (!prep || prep.type !== 'col' || save.unlocked.indexOf(d.k) < 0) return; prep.hero = d.k; openPrep(prep); },
-    fight: () => { if (prep.type === 'clan') { if (!MB.spendClanKey(save)) { toast('Нет ключей кланового босса — 2 новых дадут завтра, ещё можно купить в клановом магазине'); return; } prep.bossHp0 = save.clan.bossHp; persist(); startBattle(prep); return; } if (!MB.spendEnergy(save, Date.now())) { showEnergy(true); return; } persist(); startBattle(prep); },
+    fight: () => { if (!prep || trainingStarting) return; if (isTrainingStage(prep)) { launchTraining(prep); return; } if (prep.type === 'clan') { if (netOn()) {secureBossStart(prep);return;} if (!MB.spendClanKey(save)) { toast('Нет ключей кланового босса — 2 новых дадут завтра, ещё можно купить в клановом магазине'); return; } prep.bossHp0 = save.clan.bossHp; persist(); startBattle(prep); return; } if (!MB.spendEnergy(save, Date.now())) { showEnergy(true); return; } persist(); startBattle(prep); },
     energy: () => showEnergy(false), drink: d => { if (save.potions[d.p] > 0) { save.potions[d.p]--; save.energy.val += MB.POTIONS[d.p].amt; SFX.play('potion_drink', 0.76); persist(); toast('+' + MB.POTIONS[d.p].amt + T(' энергии', ' energy')); refreshTop(); showEnergy(showEnergy.need); } },
     shop: () => { showShop.back = 'hub'; showShop(); },
     shoptab: d => { if (d.from === 'clankeys') showShop.back = 'clans'; showShop(d.t); }, coliseum: () => { if (!MB.coliseumOpen(save)) { toast('Колизей откроется после победы над боссом главы ' + MB.COLISEUM.needBoss + ' и ' + MB.COLISEUM.needLvl + '-го уровня любого героя'); return; } showColiseum(); },
@@ -4139,6 +4288,7 @@
         toast(T('Клан создан. Сервер недоступен — другие игроки увидят его после синхронизации', 'Clan created. Server unavailable — others will see it after sync'));
       }).then(() => { ACT._creating = false; });
     },
+    bossrecover: () => secureBossRecover(),
     clanboss: () => { 
       if (!save.clan) return; 
       if (save.clanLeaveCooldown && Date.now() < save.clanLeaveCooldown) {
@@ -4146,8 +4296,8 @@
         toast('Кулдаун на босса: ' + left + ' дн.');
         return;
       }
-      if (save.clan.bossDefeatedThisWeek) { toast('Босс уже повержен на этой неделе'); return; }
-      if (!MB.clanKeys(save)) { ACT.clanbuykeys(); return; } 
+      if (save.clan.bossDefeatedThisWeek && !bossJournal()) { toast('Босс уже повержен на этой неделе'); return; }
+      if (!MB.clanKeys(save) && !bossJournal()) { ACT.clanbuykeys(); return; } 
       openPrep({ type: 'clan', ch: MB.topChapter(save) }); 
     },
     clanbuykeys: () => {
@@ -4209,6 +4359,7 @@
 
       if (st) {
         const r = st.reward;
+        if(netOn()&&/^kill_[a-f0-9-]{36}$/.test(r.id)){if(mvpNote)persist();showClanXpPicker({...r,serverManaged:true});return;}
         if (!save.clanBossPending || save.clanBossPending.id !== r.id) {
           if (save.clanBossDone && save.clanBossDone[r.id]) {
             if (mvpNote) { persist(); toast(mvpNote.trim()); showClanHall(); }
@@ -4229,7 +4380,8 @@
         showClanHall();
       }
     },
-    applyclanxp: d => {
+    applyclanxp: async d => {
+      if(showClanXpPicker.secureReward){if(bossBusy)return;bossBusy=true;try{if(!await MB.net.cloud.lockBoss(true))throw Error('cloud_sync_required');const r=await bossRequest('/clans/'+enc(save.clan.id)+'/boss-claim',{rewardId:showClanXpPicker.secureReward.id,hero:d.k});acceptBossResponse(r);showClanXpPicker.secureReward=null;closeModal();showClanHall();toast('Награда получена: +500 XP и 400 монет');}catch(e){toast(errText(e));}finally{MB.net.cloud.unlockBoss();bossBusy=false;}return;}
       const p = save.clanBossPending;
       if (!p || !p.id || (save.clanBossDone && save.clanBossDone[p.id])) { closeModal(); return; }
       const k = d.k;
@@ -4434,16 +4586,22 @@
         T('Вы точно уверены?', 'Are you sure?') + (BV.ctx.type === 'ev' ? '<p class="note" style="margin-top:8px">' + T('Забег закончится, очки за пройденные волны сохранятся. Попытка не возвращается.', 'The run ends; points for cleared waves are kept. The attempt is not refunded.') + '</p>' : '') + '</div>' +
         '<div class="foot"><button class="btn red" data-act="fleeok">' + T('Да', 'Yes') + '</button><button class="btn" data-act="close">' + T('Нет', 'No') + '</button></div></div>');
     },
-    fleeok: () => {
+    fleeok: async () => {
       if (!BV) { closeModal(); return; }
       const c = BV.ctx;
+      if (BV.training && !BV.trainingCommitted) {
+        const bv = BV, snapshot = JSON.stringify(save);
+        try { settleTraining(c); bv.trainingCommitted = true; clearInterval(bv.trainingWatch); }
+        catch(e) { save=JSON.parse(snapshot); if(MB.net?.attachContext) MB.net.attachContext(save,persist); toast(T('Сохранение недоступно. Попробуйте ещё раз.','Save unavailable. Try again.')); return; }
+        BV = null; if (bv.waiting) bv.waiting.cancel(); clock.speed = 1; closeModal(); leave(c); if (window.MBTutorial) window.MBTutorial.retryBattle(); return;
+      }
       if (c.type === 'ev') { const bv = BV; bv.skipping = true; closeModal(); eventDone(bv); return; }       // очки за пройденные волны сохраняются
-      if (c.type === 'clan') { clanBattleDone(BV, false, true); toast('Урон засчитан. Следующая попытка — завтра'); }
+      if (c.type === 'clan') { const bv = BV; if (bv.clanSubmitting) return; bv.skipping = true; const result = await clanBattleDone(bv, false, true); if (BV !== bv) return; toast(result.notes[0] || T('Бой завершён', 'Battle ended')); }
       BV = null; clock.speed = 1; closeModal(); leave(c);
     },
     auto: () => { if (!BV) return; if (!BV.cleared && isBattleCleared(BV.ctx)) BV.cleared = true; if (!BV.cleared) { toast('Доступно после прохождения уровня'); return; } BV.auto = !BV.auto; save.auto = BV.auto; persist(); renderHudToggles(); if (BV.auto && BV.waiting) BV.waiting.auto(); },
     skipresult: () => {
-      if (!BV || BV.ctx.type === 'ev' || !BV.cleared || !BV.resultReady || BV.skipping) return;
+      if (!BV || BV.ctx.type === 'ev' || BV.ctx.type === 'clan' || !BV.cleared || !BV.resultReady || BV.skipping) return;
       const bv = BV, b = bv.b;
       bv.skipping = true;
       bv.waiting = null; bv.pick = null; bv.current = null;
@@ -4469,6 +4627,7 @@
       openModal('<div class="panel win" style="position:relative;width:640px"><button class="x" data-act="close">✕</button><h2 class="out">Позиции бойцов</h2><p>Текст уже скопирован. Если нет — выделите его и скопируйте вручную, потом пришлите мне, и я сделаю эти позиции стандартными для всех.</p><textarea style="width:100%;height:140px;font:13px monospace" readonly onclick="this.select()">' + txt + '</textarea></div>'); },
     speed: () => { if (!BV) return; clock.speed = clock.speed > 1 ? 1 : 2; save.speed = clock.speed; persist(); renderHudToggles(); },
     skill: d => { if (BV && BV.waiting) BV.waiting.skill(+d.i); },
+    trainingmove: () => { if (BV && BV.training && BV.waiting) BV.waiting.help(); },
     openchest: () => {
       const its = showResult.items || [], box = $('#chestbox'); if (!box) return;
       const isGold = its.some(it => (it.r || 0) >= 3) || (BV && BV.ctx && (BV.ctx.type === 'boss' || BV.ctx.type === 'col'));
@@ -5033,7 +5192,7 @@ cv.addEventListener('click', onCanvas); cv.addEventListener('pointerdown', onDow
     SFX.setVolume(save.sfxVol);
     SFX.setMuted(!!save.sfxMuted);
     ['pointerdown', 'keydown'].forEach(evName => window.addEventListener(evName, () => MUSIC.resumeOnGesture(), { once: true })); if (MB.net && typeof MB.net.attachContext === 'function') MB.net.attachContext(save, persist);
-    if (['#nointro', '#battle', '#heroes', '#coliseum', '#clans', '#clanhall', '#lair'].indexOf(location.hash) >= 0 || location.hash.indexOf('#fgeditor') === 0) { save.seenIntro = true; const w = MB.weekInfo(new Date()); save.daily = { week: w.week, claimed: [true, true, true, true, true, true, true] }; }
+    if (DEV_DEBUG && (['#nointro', '#battle', '#heroes', '#coliseum', '#clans', '#clanhall', '#lair'].indexOf(location.hash) >= 0 || location.hash.indexOf('#fgeditor') === 0)) { save.seenIntro = true; const w = MB.weekInfo(new Date()); save.daily = { week: w.week, claimed: [true, true, true, true, true, true, true] }; }
     // 1) Сначала показываем экран загрузки и ждём его картинку — только потом ART.load
     ui.innerHTML = '<div class="loading"><img class="loading-bg" src="assets/ui/loading_screen.webp" alt="" fetchpriority="high" decoding="sync"><div class="bar"><i id="ld" style="width:0"></i><div class="load-label">Идёт загрузка</div></div></div>';
     applyUILang();
@@ -5046,10 +5205,11 @@ cv.addEventListener('click', onCanvas); cv.addEventListener('pointerdown', onDow
       });
       const topCh = (typeof MB.topChapter === 'function') ? MB.topChapter(save) : 1;
       ART.load(p => { const b = $('#ld'); if (b) b.style.width = Math.round(p * 100) + '%'; }, { unlocked: save.unlocked || ['viking', 'knight'], topChapter: Math.max(1, topCh || 1) }).then(() => {
-        showHub(); requestAnimationFrame(frame);
+        gameAssetsReady = true; showHub(); resumeTrainingPrep(); requestAnimationFrame(frame);
         if (window.PikabuSDK && typeof window.PikabuSDK.gameStarted === 'function') {
           window.PikabuSDK.gameStarted();
         }
+        if(!DEV_DEBUG)return;
         if (location.hash === '#battle') { save.seenIntro = true; openPrep({ type: 'stage', ch: 1, st: 1 }); ACT.fight(); }
         else if (location.hash === '#heroes') { save.seenIntro = true; showHeroes(save.unlocked[0] || MB.HERO_ORDER[0]); }
         else if (location.hash === '#coliseum') { save.seenIntro = true; save.name = save.name || 'Тестер'; save.bosses[MB.COLISEUM.needBoss] = true; const hk = save.unlocked[0] || MB.HERO_ORDER[0]; save.unlocked = MB.HERO_ORDER.slice(); save.heroes[hk].lvl = Math.max(save.heroes[hk].lvl, MB.COLISEUM.needLvl); closeModal(); showColiseum(); }
@@ -5068,5 +5228,5 @@ cv.addEventListener('click', onCanvas); cv.addEventListener('pointerdown', onDow
     }
   });
   MB.lang = () => I18N.lang;                                   // язык интерфейса для обучения (tutorial.js)
-  MB.debug = { get save() { return save; }, set save(s) { save = s; persist(); }, hub: showHub, get bv() { return BV; }, clock: clock };
+  if(DEV_DEBUG) MB.debug = { get save() { return save; }, set save(s) { save = s; persist(); }, hub: showHub, get bv() { return BV; }, clock: clock };
 })();

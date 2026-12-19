@@ -228,6 +228,7 @@
     if (typeof snap.lvl === 'number') c.lvl = Math.max(1, snap.lvl);
     if (typeof snap.exp === 'number') c.exp = Math.max(0, snap.exp);
     if (typeof snap.pts === 'number') c.pts = Math.max(0, snap.pts);
+    if (typeof snap.bossWeek === 'string') c.bossWeek=snap.bossWeek;
     if (typeof snap.bossHp === 'number') c.bossHp = Math.max(0, snap.bossHp);
     if (typeof snap.bossLvl === 'number') c.bossLvl = snap.bossLvl;
     if (typeof snap.bossDefeatedThisWeek === 'boolean') c.bossDefeatedThisWeek = snap.bossDefeatedThisWeek;
@@ -265,6 +266,7 @@
         }
       }
     }
+    if (Array.isArray(snap.bossRewards)) c.bossRewards = snap.bossRewards.slice();
     if (typeof snap.myContrib === 'number') c.myContrib = snap.myContrib;
     if (typeof snap.myBossDmg === 'number') c.myBossDmg = snap.myBossDmg;
     save.clan = c;
@@ -476,7 +478,7 @@
   }
   async function cloudPush(force) {
     const save = CLOUD.getSave && CLOUD.getSave();
-    if (!save || !save.playerId || !effKey(save) || CLOUD.pushing || !isRemoteEnabled()) return false;
+    if (!save || !save.playerId || !effKey(save) || CLOUD.pushing || CLOUD.bossLocked || !isRemoteEnabled()) return false;
     CLOUD.pushing = true; CLOUD.state = 'syncing';
     try {
       const r = await cloudPut(save, force);
@@ -510,7 +512,7 @@
         const remote = await cloudGet(save.playerId, effKey(save));
         CLOUD.started = true;
         if (remote.found) CLOUD.rev = remote.rev;
-        if (remote.found && (eventCompare(remote.data, save) > 0 || (eventCompare(remote.data, save) === 0 && (remote.score > progressScore(save) || (remote.data.ev && remote.updatedAt >= (save._ts || 0)))))) {
+        if (remote.found && ((Number(remote.data._yooCreditRev)||0) > (Number(save._yooCreditRev)||0) || (Number(remote.data._bossRev)||0) > (Number(save._bossRev)||0) || (eventCompare(remote.data, save) > 0 || (eventCompare(remote.data, save) === 0 && (remote.score > progressScore(save) || (remote.data.ev && remote.updatedAt >= (save._ts || 0))))))) {
           CLOUD.state = 'ok'; CLOUD.score = remote.score; CLOUD.rev = remote.rev;
           if (CLOUD.hooks.onRestore) CLOUD.hooks.onRestore(remote, { reason: 'startup' });
           return;
@@ -528,7 +530,7 @@
   const cloudApi = {
     async refresh() {
       const save = CLOUD.getSave && CLOUD.getSave();
-      if (!save || !CLOUD.started || CLOUD.pushing) return false;
+      if (!save || !CLOUD.started || CLOUD.pushing || CLOUD.bossLocked) return false;
       try {
         const remote = await cloudGet(save.playerId, effKey(save));
         if (remote.found && remote.rev !== CLOUD.rev) {
@@ -538,6 +540,15 @@
         return true;
       } catch(e) { return false; }
     },
+    async lockBoss(sync) {
+      if(CLOUD.bossLocked) return false;
+      for(let i=0;CLOUD.pushing&&i<100;i++) await sleep(100);
+      if(CLOUD.pushing||!CLOUD.started)return false;
+      if(sync && !await cloudPush(false)) return false;
+      CLOUD.bossLocked=true;return true;
+    },
+    unlockBoss(){CLOUD.bossLocked=false;},
+    acceptBoss(remote){CLOUD.rev=remote.rev;CLOUD.score=remote.score;CLOUD.lastOkAt=Date.now();CLOUD.dirty=false;CLOUD.state='ok';},
     start: cloudStart, touch: cloudTouch, pushNow: force => cloudPush(force), progressScore: progressScore,
     recoveryCode: recoveryCode, parseRecoveryCode: parseRecoveryCode,
     /** Для «Восстановить по коду»: возвращает { id, key, remote } или бросает ошибку. */
@@ -723,6 +734,11 @@
       return save.clan;
     },
     // Отправка результата битвы с клановым боссом и применение наград по формулам
+    async confirmClanBattle(save, payload) {
+      const clan = MB.ensureClan(save);
+      if (!clan || !isRemoteEnabled() || !cfg.apiUrl) throw new Error('clan_server_unavailable');
+      return api('POST', '/clans/' + encodeURIComponent(clan.id || cfg.sharedClanId) + '/battle', Object.assign({}, payload, {player: resolvePlayerProfile(save)}), {retries:0});
+    },
     async submitClanBattle(save, payload, persistFn) {
       const clan = MB.ensureClan(save);
       if (!clan) return null;
@@ -739,7 +755,7 @@
             player: player,
             dealt: payload.dealt || 0,
             fled: !!payload.fled,
-            win: !!payload.win
+            win: !!payload.win, telemetry: payload.telemetry
           });
           if (resp && resp.clan) {
             applyServerClanSnapshot(save, resp.clan, persistFn);
@@ -748,8 +764,9 @@
             return resp.reward;
           }
         } catch (e) {
-          // Если сеть недоступна — применяем локально с тем же txId
+          throw e; // сетевой бой не выдаёт локальные награды при отказе
         }
+        throw new Error('unconfirmed_battle');
       }
 
       const dealt = Math.max(0, Math.round(payload.dealt || 0));
