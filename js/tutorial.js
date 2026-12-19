@@ -216,6 +216,9 @@
   function tick() {
     if (!active) return;
     build(); const sc = scene();
+    // В первом бою подсказка находится в самой панели, а кнопка — вне прокрутки.
+    // Блокирующий оверлей не должен перехватывать прокрутку или нажатия.
+    if (sc === 'prep' && $('#modal .training-prep')) { hideAll(); return; }
     // В первой миссии инструкции встроены в HUD; оверлей не заслоняет бой.
     if (sc === 'battle' && $('.training-battle')) {
       if (idx < STEPS.findIndex(x=>x.id==='result')) go(STEPS.findIndex(x=>x.id==='result'));

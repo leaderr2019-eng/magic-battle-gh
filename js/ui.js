@@ -1851,6 +1851,7 @@
   }
   function openPrep(ctx) {
     prep = ctx;
+    const tutorialPrep = isTrainingStage(ctx);
     const C = MB.CHAPTERS[ctx.ch - 1];
     if (ctx.type === 'clan') { const info = MB.clanBossInfo(save.clan); ctx.bossName = info.name; ctx.enemies = [{ type: info.art, lvl: info.lvl, displayLvl: info.displayLvl, boss: true, clanBoss: true, hpMax: info.maxHp, hpCur: save.clan.bossHp }]; }
     else ctx.enemies = ctx.type === 'stage' ? MB.stageEnemies(ctx.ch, ctx.st) : ctx.type === 'col' ? MB.coliseumFloor(ctx.f) : MB.bossEnemies(ctx.ch, ctx.type === 'lair' ? MB.LAIR[ctx.diff].lvl : 0);
@@ -1911,11 +1912,12 @@
       }
     });
     const fightKeys = colDuel ? [ctx.hero] : save.team.slice(0, 3);
-    openModal('<div class="panel win" style="position:relative"><button class="x" data-act="close">✕</button><div class="winscroll"><h2 class="out">' + title + '</h2>' +
+    openModal('<div class="panel win' + (tutorialPrep ? ' training-prep' : '') + '" style="position:relative"><button class="x" data-act="close">✕</button><div class="winscroll"' + (tutorialPrep ? ' style="max-height:510px"' : '') + '><h2 class="out">' + title + '</h2>' +
       '<div class="paper"><b>' + (colDuel ? 'Противник' : 'Противники') + '</b><div class="enemyrow" style="margin-top:6px">' + en + '</div>' + boss + '</div>' + rewHtml +
       '<div class="paper" style="margin-top:10px"><b>' + (colDuel ? 'Ваш боец' : 'Ваш отряд') + '</b> <span class="note">' + (colDuel ? '— один герой на дуэль' : '— до 3 героев, номер = место в строю (1 — впереди)') + '</span><div class="teampick">' + team + '</div></div>' +
       '<p style="text-align:center;font-weight:800;font-size:18px;margin-top:10px">' + (function () { const tp = MB.teamPower(save, fightKeys), rp = MB.recPower(ctx.enemies); if(ctx.type==='clan')return T('Сила отряда: ','Squad power: ')+tp; return (colDuel ? 'Сила бойца: ' : 'Сила отряда: ') + '<span style="color:' + (tp >= rp ? '#8dff8a' : tp >= rp * 0.85 ? '#ffd45e' : '#ff8a7a') + '">' + tp + '</span>' })() + '</p>' +
-      '<div class="foot" style="margin-top:8px"><button class="btn green" data-act="fight" style="min-width:260px;font-size:24px">В бой! <span class="cost">' + (ctx.type === 'clan' ? '<img src="assets/ui/key_clan.webp" alt="" style="width:26px;height:26px;vertical-align:-6px"> 1 ключ · осталось ' + MB.clanKeys(save) : isTrainingStage(ctx) ? (trainingPending() ? T('Бесплатный повтор','Free retry') : T('Бесплатно','Free')) : ic('energy') + MB.ENERGY.cost) + '</span></button></div></div></div>');
+      (tutorialPrep ? '</div><p class="note" style="margin-top:8px;text-align:center">' + T('Нажмите «В бой!» — энергия не списывается.','Tap Fight! No energy is charged.') + '</p>' : '') +
+      '<div class="foot" style="margin-top:8px"><button class="btn green" data-act="fight" style="min-width:260px;font-size:24px">В бой! <span class="cost">' + (ctx.type === 'clan' ? '<img src="assets/ui/key_clan.webp" alt="" style="width:26px;height:26px;vertical-align:-6px"> 1 ключ · осталось ' + MB.clanKeys(save) : isTrainingStage(ctx) ? (trainingPending() ? T('Бесплатный повтор','Free retry') : T('Бесплатно','Free')) : ic('energy') + MB.ENERGY.cost) + '</span></button></div>' + (tutorialPrep ? '' : '</div>') + '</div>');
   }
 
   /* ---------- Бой: подготовка сцены ---------- */
