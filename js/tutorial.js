@@ -59,7 +59,7 @@
     { id: 'prep', kind: 'click', scene: ['prep'], rewind: true,
       target: () => byFirst(['#modal [data-act="fight"]']),
       title: () => T('Начало боя', 'Starting a fight'),
-      text: () => T('Здесь видно врагов и награды. Нажмите <b>«В бой!»</b>. Если первый бой прервался, повтор не требует энергии. В бою выберите навык и нажмите на цель. Число на навыке — перезарядка. ×2 ускоряет бой, АВТО откроется после победы.', 'See enemies and rewards. Tap <b>Fight!</b>. If the first battle was interrupted, retry at no extra energy cost. Pick a skill and tap its target. A number means cooldown. ×2 speeds up combat; AUTO unlocks after victory.') },
+      text: () => T('Здесь видно врагов и награды. Нажмите <b>«В бой!»</b>. Первый учебный бой бесплатный до первой победы. В бою выберите навык и нажмите на цель. Число на навыке — перезарядка. ×2 ускоряет бой, АВТО откроется после победы.', 'See enemies and rewards. Tap <b>Fight!</b>. The tutorial battle is free until the first victory. Pick a skill and tap its target. A number means cooldown. ×2 speeds up combat; AUTO unlocks after victory.') },
     { id: 'b_actions', kind: 'info', scene: ['battle'],
       target: () => { const a = $('#actions'); if (a && a.children.length && a.getBoundingClientRect().width > 0) return a; return canvasBand(0.18, 0.84, 0.82, 1.0); },
       title: () => T('Ваш ход', 'Your turn'),

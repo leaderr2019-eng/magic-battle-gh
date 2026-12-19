@@ -357,6 +357,14 @@
   function normalizeLoaded(s) {
     if (!s || s.v !== 1) return null;
     const d = MB.newSave(); for (const k in d) if (s[k] === undefined) s[k] = d[k];
+    // Защита старых сохранений: 0 — допустимо; отрицательные/нечисловые значения
+    // не должны блокировать восстановление, а дата из будущего — замораживать его.
+    const en = s.energy;
+    const num = en && (typeof en.val === 'number' || typeof en.val === 'string') ? Number(en.val) : NaN;
+    const enVal = Number.isFinite(num) ? Math.max(0, Math.floor(num)) : 0;
+    const oldTs = en && (typeof en.ts === 'number' || typeof en.ts === 'string') ? Number(en.ts) : NaN;
+    const ts = Number.isFinite(oldTs) && oldTs > 0 ? Math.min(oldTs, Date.now()) : Date.now();
+    s.energy = {val: enVal, ts: ts};
     MB.HERO_ORDER.forEach(k => { if (!s.heroes[k]) s.heroes[k] = d.heroes[k]; const h = s.heroes[k]; if (!h.tr) { h.tr = MB.newTree(); delete h.pts; } if (h.xp == null) h.xp = 0; });
     s.bag.forEach(i => { if (i.rank == null) i.rank = 0; i.up = Math.min(i.up || 0, MB.RARITY[i.r].maxUp); i.rank = Math.min(i.rank, MB.rankCap(i)); });
     if (MB.ensureClan) MB.ensureClan(s);
@@ -406,7 +414,7 @@
   function isTrainingStage(ctx) { return !!ctx && ctx.type === 'stage' && ctx.ch === 1 && ctx.st === 1 && !(save.progress[1] > 0); }
   function trainingPending() {
     const a = save && save._tutorialAttempt;
-    return !!(a && a.v === 1 && typeof a.id === 'string' && a.cost === MB.ENERGY.cost && !(save.progress[1] > 0) && a.id !== save._tutorialSettled);
+    return !!(a && a.v === 1 && typeof a.id === 'string' && (a.cost === 0 || a.cost === MB.ENERGY.cost) && !(save.progress[1] > 0) && a.id !== save._tutorialSettled);
   }
   let trainingStarting = false, trainingOwner = null;
   let gameAssetsReady = false;
@@ -425,21 +433,31 @@
     } else toast(T('Бой завершён. Прогресс сохранён.', 'Battle ended. Progress saved.'));
   }
   function launchTraining(ctx) {
-    if (trainingStarting || (BV && BV.training && !BV.trainingCommitted)) return;
+    if (!isTrainingStage(ctx) || trainingStarting || (BV && BV.training && !BV.trainingCommitted)) return;
     trainingStarting = true;
-    const before = save.energy && {...save.energy}, old = save._tutorialAttempt;
+    // Только первое прохождение 1-1 бесплатно. Первая победа возвращает обычную цену.
+    // Единовременная компенсация для застрявших новичков: не требуем ждать час
+    // или покупать энергию, если старое сохранение уже пустое.
+    const before = {...save.energy}, old = save._tutorialAttempt, oldRecovery = save._starterEnergyRecovered;
+    const stamp = Date.now();
+    if (MB.energy(save, stamp).val < MB.ENERGY.cost && !save._starterEnergyRecovered) {
+      save.energy.val = MB.ENERGY.max;
+      save.energy.ts = stamp;
+      save._starterEnergyRecovered = true;
+    }
     if (!trainingPending()) {
-      if (!MB.spendEnergy(save, Date.now())) { trainingStarting = false; showEnergy(true); return; }
-      save._tutorialAttempt = {v:1,id:Date.now().toString(36)+'-'+Math.random().toString(36).slice(2),cost:MB.ENERGY.cost};
+      save._tutorialAttempt = {v:1,id:stamp.toString(36)+'-'+Math.random().toString(36).slice(2),cost:0};
     }
     try { persistTraining(); }
     catch (e) {
       save.energy = before;
       if (old) save._tutorialAttempt = old; else delete save._tutorialAttempt;
+      if (oldRecovery === undefined) delete save._starterEnergyRecovered; else save._starterEnergyRecovered = oldRecovery;
       trainingStarting = false;
       toast(T('Не удалось сохранить попытку. Энергия не списана.', 'Could not save attempt. No energy charged.'));
       return;
     }
+    if (!oldRecovery && save._starterEnergyRecovered) toast(T('Стартовая энергия восстановлена. Первый бой бесплатный.', 'Starter energy restored. The first battle is free.'));
     ctx.training = true; ctx.trainingId = save._tutorialAttempt.id; trainingOwner = ctx;
     try { Promise.resolve(startBattle(ctx)).catch(e => recoverTraining(ctx,e, BV && BV.ctx === ctx ? BV : null)); }
     catch(e) { recoverTraining(ctx,e,null); }
@@ -1785,8 +1803,8 @@
   function showHelp() {
     openModal('<div class="panel win" style="position:relative"><h2 class="out">' + T('Как играть', 'How to play') + '</h2><div class="paper" style="font-size:17px;line-height:1.5;font-weight:600">' +
       T(
-        '• Проходите <b>Кампанию</b>: 5 глав по 10 уровней, в конце главы — босс.<br>• В бою выберите действие внизу и нажмите на врага. Кнопка <b>АВТО</b> включает автобой, <b>×2</b> ускоряет.<br>• За победы дают <b>Искры</b> — за них повышается уровень героев — и сундук со снаряжением.<br>• С боссов падает <b>Руда</b> для улучшения снаряжения. Боссов можно перепроходить в Логове.<br>• Каждый бой стоит ' + MB.ENERGY.cost + ' энергии из ' + MB.energyMax(save) + '. Энергия восстанавливается сама, а ещё есть банки энергии.',
-        '• Play the <b>Campaign</b>: 5 chapters × 10 stages, with a boss at the end.<br>• In battle pick an action below and tap an enemy. <b>AUTO</b> enables auto-battle, <b>×2</b> speeds it up.<br>• Wins grant <b>Sparks</b> to level heroes and a chest with gear.<br>• Bosses drop <b>Ore</b> for upgrades. Refight bosses in the Lair.<br>• Each battle costs ' + MB.ENERGY.cost + ' energy of ' + MB.energyMax(save) + '. Energy regenerates, and flasks help too.'
+        '• Проходите <b>Кампанию</b>: 5 глав по 10 уровней, в конце главы — босс.<br>• В бою выберите действие внизу и нажмите на врага. Кнопка <b>АВТО</b> включает автобой, <b>×2</b> ускоряет.<br>• За победы дают <b>Искры</b> — за них повышается уровень героев — и сундук со снаряжением.<br>• С боссов падает <b>Руда</b> для улучшения снаряжения. Боссов можно перепроходить в Логове.<br>• Первый учебный бой бесплатный до первой победы. Остальные бои кампании стоят ' + MB.ENERGY.cost + ' энергии из ' + MB.energyMax(save) + '. Энергия восстанавливается сама, а ещё есть банки энергии.',
+        '• Play the <b>Campaign</b>: 5 chapters × 10 stages, with a boss at the end.<br>• In battle pick an action below and tap an enemy. <b>AUTO</b> enables auto-battle, <b>×2</b> speeds it up.<br>• Wins grant <b>Sparks</b> to level heroes and a chest with gear.<br>• Bosses drop <b>Ore</b> for upgrades. Refight bosses in the Lair.<br>• The tutorial battle is free until the first victory. Other campaign battles cost ' + MB.ENERGY.cost + ' energy of ' + MB.energyMax(save) + '. Energy regenerates, and flasks help too.'
       ) +
       '</div><div class="foot"><button class="btn green" data-act="close">' + T('Понятно', 'Got it') + '</button></div></div>');
   }
@@ -1879,7 +1897,7 @@
         .concat(minR ? ['<span class="r">' + ART.icon('chest', MB.CHESTS[minR].col) + ' ' + (I18N.lang==='en' && CHEST_EN[minR] ? CHEST_EN[minR] : MB.CHESTS[minR].name) + '</span>'] : []);
       rewHtml = '<div class="paper" style="margin-top:10px"><b>Награды за победу</b>' + (first ? ' <span class="note">— первое прохождение, награды повышены</span>' : '') +
         '<div class="prew">' + rows.join('') + '</div>' +
-        '<p class="note" style="margin-top:6px">' + note2 + (ctx.type === 'lair' ? 'Попытка (1 из 5 в неделю) тратится даже при поражении. Награда в Логове — только XP и Руда.' : ctx.type === 'col' ? 'Каждую арену можно пройти только один раз. ' : (first ? 'Повторное прохождение: ✦ +' + MB.XP.win + ' XP, Искры без ×2, сундук тот же. ' : 'Первое прохождение уже получено — награды обычные. ')) + 'За поражение: ✦ +' + MB.XP.loss + ' XP.</p></div>';
+        '<p class="note" style="margin-top:6px">' + note2 + (ctx.type === 'lair' ? 'Попытка (1 из 5 в неделю) тратится даже при поражении. Награда в Логове — только XP и Руда.' : ctx.type === 'col' ? 'Каждую арену можно пройти только один раз. ' : (first ? 'Повторное прохождение: ✦ +' + MB.XP.win + ' XP, Искры без ×2, сундук тот же. ' : 'Первое прохождение уже получено — награды обычные. ')) + (isTrainingStage(ctx) && (!trainingPending() || save._tutorialAttempt.cost === 0) ? T('Учебный бой бесплатный; опыт начисляется за победу.', 'Tutorial battle is free; XP is awarded for victory.') : 'За поражение: ✦ +' + MB.XP.loss + ' XP.') + '</p></div>';
     }
     let team = '';
     const colDuel = ctx.type === 'col';
@@ -1897,7 +1915,7 @@
       '<div class="paper"><b>' + (colDuel ? 'Противник' : 'Противники') + '</b><div class="enemyrow" style="margin-top:6px">' + en + '</div>' + boss + '</div>' + rewHtml +
       '<div class="paper" style="margin-top:10px"><b>' + (colDuel ? 'Ваш боец' : 'Ваш отряд') + '</b> <span class="note">' + (colDuel ? '— один герой на дуэль' : '— до 3 героев, номер = место в строю (1 — впереди)') + '</span><div class="teampick">' + team + '</div></div>' +
       '<p style="text-align:center;font-weight:800;font-size:18px;margin-top:10px">' + (function () { const tp = MB.teamPower(save, fightKeys), rp = MB.recPower(ctx.enemies); if(ctx.type==='clan')return T('Сила отряда: ','Squad power: ')+tp; return (colDuel ? 'Сила бойца: ' : 'Сила отряда: ') + '<span style="color:' + (tp >= rp ? '#8dff8a' : tp >= rp * 0.85 ? '#ffd45e' : '#ff8a7a') + '">' + tp + '</span>' })() + '</p>' +
-      '<div class="foot" style="margin-top:8px"><button class="btn green" data-act="fight" style="min-width:260px;font-size:24px">В бой! <span class="cost">' + (ctx.type === 'clan' ? '<img src="assets/ui/key_clan.webp" alt="" style="width:26px;height:26px;vertical-align:-6px"> 1 ключ · осталось ' + MB.clanKeys(save) : isTrainingStage(ctx) && trainingPending() ? T('0 энергии · повтор','0 energy · retry') : ic('energy') + MB.ENERGY.cost) + '</span></button></div></div></div>');
+      '<div class="foot" style="margin-top:8px"><button class="btn green" data-act="fight" style="min-width:260px;font-size:24px">В бой! <span class="cost">' + (ctx.type === 'clan' ? '<img src="assets/ui/key_clan.webp" alt="" style="width:26px;height:26px;vertical-align:-6px"> 1 ключ · осталось ' + MB.clanKeys(save) : isTrainingStage(ctx) ? (trainingPending() ? T('Бесплатный повтор','Free retry') : T('Бесплатно','Free')) : ic('energy') + MB.ENERGY.cost) + '</span></button></div></div></div>');
   }
 
   /* ---------- Бой: подготовка сцены ---------- */
@@ -2319,7 +2337,7 @@
     try {
     // опыт героям отряда: победа 5, поражение 2 (+бонусы за первое прохождение кампании)
     const partKeys = bv.b.units.filter(u => u.side === 'hero').map(u => u.key);
-    let xp = win ? MB.XP.win : MB.XP.loss;
+    let xp = win ? MB.XP.win : (bv.training && save._tutorialAttempt?.cost === 0 ? 0 : MB.XP.loss);
     if (win) {
       const bonus = (c.type === 'col' ? [c.hero] : save.team.slice(0, 3)).reduce((a, k) => a + (k ? MB.heroStats(save, k).sparksBonus : 0), 0) + MB.clanSparksBonus(save);
       let L, first = false, minR = 'wood';
