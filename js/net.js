@@ -9,7 +9,8 @@
     wsUrl: '',             // например 'wss://your-clan-api.example.com/ws'
     pollMs: 4000,          // резервный опрос состояния клана (мс)
     sharedClanId: 'global_astoria_clan', // общий клан всех игроков на площадке (или конкретный clanId)
-    allowGuests: false     // true = можно кланы/рейтинг без SDK площадки (для тестов)
+    allowGuests: false,    // true = можно кланы/рейтинг без SDK площадки (для тестов)
+    economyDonationV2: false // staging only; synthetic econ_test_* accounts
   }, root.MB_NET_CONFIG || {});
 
   const bc = (typeof BroadcastChannel !== 'undefined') ? new BroadcastChannel('mb_clan_sync_v1') : null;
@@ -473,12 +474,77 @@
       return { found: true, rev: d.rev, score: d.score, data: d.data, updatedAt: d.updatedAt };
     } catch (e) { if (e.status === 404) return { found: false }; throw e; }
   }
+  // Durable outbox for an explicitly enabled synthetic staging account.
+  // Never send a pending transaction to another origin or another account.
+  function donationV2Enabled(save) {
+    return cfg.economyDonationV2 === true && !!apiBase() && isRemoteEnabled() && /^econ_test_[a-zA-Z0-9_-]+$/.test(String(save && save.playerId || ''));
+  }
+  const donationKey = save => 'mb_donate_v2_' + encodeURIComponent(apiBase()) + '_' + save.playerId;
+  function donationJournal(save) {
+    if (!donationV2Enabled(save)) return null;
+    const raw = localStorage.getItem(donationKey(save));
+    if (!raw) return null;
+    const j = JSON.parse(raw);
+    if (!j || j.playerId !== save.playerId || j.origin !== apiBase() || !/^[a-zA-Z0-9_-]{16,80}$/.test(j.txId) ||
+        typeof j.clanId !== 'string' || !Number.isSafeInteger(j.count) || j.count < 1 || j.count > 50 || !Number.isSafeInteger(j.baseRev) || j.baseRev < 1)
+      throw Error('donation_journal_invalid');
+    return j;
+  }
+  function donationPending(save) {
+    if (!donationV2Enabled(save)) return false;
+    try { return !!donationJournal(save); } catch (e) { return true; } // fail closed on damaged storage
+  }
+  let donationBusy = false;
+  async function donateV2(save, count, apply) {
+    if (!donationV2Enabled(save) || !save.playerId || typeof apply !== 'function') throw Error('economy_pilot_disabled');
+    if (donationBusy) throw Error('economy_busy');
+    donationBusy = true; let locked = false;
+    const pid = save.playerId;
+    try {
+      let j = donationJournal(save);
+      if (!j && (!Number.isSafeInteger(count) || count < 1 || count > 50 || !save.clan || !save.clan.id)) throw Error('bad_count');
+      if (!await cloudApi.lockBoss(!j)) throw Error('cloud_sync_required');
+      locked = true;
+      if (currentSaveRef !== save || (CLOUD.getSave && CLOUD.getSave() !== save)) throw Error('account_changed');
+      if (!j) {
+        j = { origin: apiBase(), playerId: pid, clanId: save.clan.id, count,
+          txId: 'don_' + randomKey() + '_' + Date.now().toString(36), baseRev: CLOUD.rev };
+        if (!Number.isSafeInteger(j.baseRev) || j.baseRev < 1) throw Error('cloud_sync_required');
+        localStorage.setItem(donationKey(save), JSON.stringify(j)); // abort before sending if disk write fails
+      }
+      const payload = { playerId: pid, count: j.count, txId: j.txId, baseRev: j.baseRev };
+      const path = '/clans/' + encodeURIComponent(j.clanId) + '/donate-v2';
+      let r;
+      try { r = await api('POST', path, payload, { key: effKey(save), timeoutMs: 40000, retries: 0 }); }
+      catch (e) {
+        // A confirmed stale response follows the server's receipt lookup. Never
+        // guess a new revision or silently send a second donation.
+        if (e.status === 409 && e.code === 'stale') {
+          const latest = await cloudGet(pid, effKey(save));
+          if (!latest.found || currentSaveRef !== save || (CLOUD.getSave && CLOUD.getSave() !== save)) throw e;
+          await apply({ save: latest, clan: null, notApplied: true });
+          localStorage.removeItem(donationKey(save));
+          return { notApplied: true };
+        }
+        if ([400,403,404].includes(e.status) && ['bad_count','not_enough_ore','not_member','clan_not_found'].includes(e.code))
+          localStorage.removeItem(donationKey(save));
+        throw e; // unknown/network errors retain the exact journal; no local debit
+      }
+      if (currentSaveRef !== save || (CLOUD.getSave && CLOUD.getSave() !== save)) throw Error('account_changed');
+      if (!r || r.ok !== true || !r.receiptId || !r.save || !r.save.data || !Number.isSafeInteger(r.save.rev) ||
+          r.save.rev <= j.baseRev || (r.save.data.playerId && r.save.data.playerId !== pid)) throw Error('economy_bad_response');
+      await apply(r); // caller durably saves authoritative state before acknowledging
+      localStorage.removeItem(donationKey(save));
+      return r;
+    } finally { if (locked) cloudApi.unlockBoss(); donationBusy = false; }
+  }
+
   function cloudPut(save, force) {
     return api('PUT', '/saves/' + encodeURIComponent(save.playerId), { data: cloudBlob(save), score: progressScore(save), force: !!force, baseRev: CLOUD.rev }, { timeoutMs: 40000 });
   }
   async function cloudPush(force) {
     const save = CLOUD.getSave && CLOUD.getSave();
-    if (!save || !save.playerId || !effKey(save) || CLOUD.pushing || CLOUD.bossLocked || !isRemoteEnabled()) return false;
+    if (!save || !save.playerId || !effKey(save) || CLOUD.pushing || CLOUD.bossLocked || donationPending(save) || !isRemoteEnabled()) return false;
     CLOUD.pushing = true; CLOUD.state = 'syncing';
     try {
       const r = await cloudPut(save, force);
@@ -512,7 +578,8 @@
         const remote = await cloudGet(save.playerId, effKey(save));
         CLOUD.started = true;
         if (remote.found) CLOUD.rev = remote.rev;
-        if (remote.found && ((Number(remote.data._yooCreditRev)||0) > (Number(save._yooCreditRev)||0) || (Number(remote.data._bossRev)||0) > (Number(save._bossRev)||0) || (eventCompare(remote.data, save) > 0 || (eventCompare(remote.data, save) === 0 && (remote.score > progressScore(save) || (remote.data.ev && remote.updatedAt >= (save._ts || 0))))))) {
+        if (donationPending(save)) { CLOUD.state = 'ok'; return; } // resume outbox before cloud upload/restore
+        if (remote.found && ((Number(remote.data._payCreditRev)||0) > (Number(save._payCreditRev)||0) || (Number(remote.data._yooCreditRev)||0) > (Number(save._yooCreditRev)||0) || (Number(remote.data._bossRev)||0) > (Number(save._bossRev)||0) || (eventCompare(remote.data, save) > 0 || (eventCompare(remote.data, save) === 0 && (remote.score > progressScore(save) || (remote.data.ev && remote.updatedAt >= (save._ts || 0))))))) {
           CLOUD.state = 'ok'; CLOUD.score = remote.score; CLOUD.rev = remote.rev;
           if (CLOUD.hooks.onRestore) CLOUD.hooks.onRestore(remote, { reason: 'startup' });
           return;
@@ -530,7 +597,7 @@
   const cloudApi = {
     async refresh() {
       const save = CLOUD.getSave && CLOUD.getSave();
-      if (!save || !CLOUD.started || CLOUD.pushing || CLOUD.bossLocked) return false;
+      if (!save || !CLOUD.started || CLOUD.pushing || CLOUD.bossLocked || donationPending(save)) return false;
       try {
         const remote = await cloudGet(save.playerId, effKey(save));
         if (remote.found && remote.rev !== CLOUD.rev) {
@@ -707,6 +774,8 @@
     wake: wake,
     state: NET,
     cloud: cloudApi,
+    donationV2Enabled, donationPending, donateV2,
+    donationBusy: () => donationBusy,
     applySnapshot: applyServerClanSnapshot,
     sanitizeName: sanitizeName,
     subscribe(fn) {
@@ -827,6 +896,7 @@
     },
     // Синхронизация пожертвования руды в казну
     async submitClanDonate(save, n, persistFn) {
+      if (donationV2Enabled(save)) throw Error('use_donate_v2'); // no legacy/local fallback for the pilot
       const clan = MB.ensureClan(save);
       if (!clan) return null;
       const count = Math.max(1, +n || 1);
@@ -934,3 +1004,4 @@
     }
   };
 })(typeof window !== 'undefined' ? window : globalThis);
+
