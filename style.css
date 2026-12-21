@@ -1197,9 +1197,8 @@ html, body {
 .training-battle .training-note { font-size:14px; color:#ffe9a8; }
 
 /* Elemental companions — native 1280×720 stage, same gold/wood visual language. */
-.hubmenu{gap:7px;top:69px}
-.hubmenu .btn{width:72px;height:72px;min-height:72px}
-.hubmenu .btn.pet-menu-btn{position:absolute;left:-80px;top:0;width:48px;height:48px;min-height:48px;background:none!important;padding:0!important}
+/* The companion button is outside the column; keep the original 78px menu layout. */
+.hubmenu .btn.pet-menu-btn{position:absolute;left:-74px;top:-5px;width:48px;height:48px;min-height:48px;background:none!important;padding:0!important}
 .hubmenu .pet-menu-btn img{width:100%;height:100%;object-fit:contain;filter:none}
 .pet-page{position:absolute;left:36px;right:36px;top:80px;bottom:15px;display:flex;flex-direction:column;gap:12px;pointer-events:auto;color:#fff4d8}
 .pet-toolbar{height:74px;display:flex;align-items:center;gap:14px;padding:8px 18px;background:linear-gradient(180deg,#493522f2,#251a10ef);border:2px solid #b78a45;border-radius:14px;box-shadow:inset 0 0 8px #0008,0 5px 10px #0006;flex:none}
