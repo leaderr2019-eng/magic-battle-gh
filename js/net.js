@@ -512,7 +512,7 @@
         const remote = await cloudGet(save.playerId, effKey(save));
         CLOUD.started = true;
         if (remote.found) CLOUD.rev = remote.rev;
-        if (remote.found && ((Number(remote.data._yooCreditRev)||0) > (Number(save._yooCreditRev)||0) || (Number(remote.data._bossRev)||0) > (Number(save._bossRev)||0) || (eventCompare(remote.data, save) > 0 || (eventCompare(remote.data, save) === 0 && (remote.score > progressScore(save) || (remote.data.ev && remote.updatedAt >= (save._ts || 0))))))) {
+        if (remote.found && ((Number(remote.data._yooCreditRev)||0) > (Number(save._yooCreditRev)||0) || (Number(remote.data._bossRev)||0) > (Number(save._bossRev)||0) || (Number(remote.data._petRev)||0) > (Number(save._petRev)||0) || (eventCompare(remote.data, save) > 0 || (eventCompare(remote.data, save) === 0 && (remote.score > progressScore(save) || (remote.data.ev && remote.updatedAt >= (save._ts || 0))))))) {
           CLOUD.state = 'ok'; CLOUD.score = remote.score; CLOUD.rev = remote.rev;
           if (CLOUD.hooks.onRestore) CLOUD.hooks.onRestore(remote, { reason: 'startup' });
           return;

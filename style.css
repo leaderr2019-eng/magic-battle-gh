@@ -1195,3 +1195,92 @@ html, body {
 .training-battle .hint { display:flex; align-items:center; gap:10px; white-space:normal; text-align:center; max-width:860px; pointer-events:none; }
 .training-battle .training-move { pointer-events:auto; white-space:nowrap; }
 .training-battle .training-note { font-size:14px; color:#ffe9a8; }
+
+/* Elemental companions — native 1280×720 stage, same gold/wood visual language. */
+.hubmenu{gap:7px;top:69px}
+.hubmenu .btn{width:72px;height:72px;min-height:72px}
+.hubmenu .btn.pet-menu-btn{position:absolute;left:-80px;top:0;width:48px;height:48px;min-height:48px;background:none!important;padding:0!important}
+.hubmenu .pet-menu-btn img{width:100%;height:100%;object-fit:contain;filter:none}
+.pet-page{position:absolute;left:36px;right:36px;top:80px;bottom:15px;display:flex;flex-direction:column;gap:12px;pointer-events:auto;color:#fff4d8}
+.pet-toolbar{height:74px;display:flex;align-items:center;gap:14px;padding:8px 18px;background:linear-gradient(180deg,#493522f2,#251a10ef);border:2px solid #b78a45;border-radius:14px;box-shadow:inset 0 0 8px #0008,0 5px 10px #0006;flex:none}
+.pet-balance{display:flex;align-items:center;gap:7px;flex:1}
+.pet-balance .pet-energy-icon{width:55px;height:55px;vertical-align:middle}
+.pet-balance span{display:block;color:#f4d296;font-size:16px}
+.pet-balance b{font-size:27px;color:#edc8ff;font-weight:900}
+.pet-energy-icon{display:inline-block;width:25px;height:25px;object-fit:contain;vertical-align:-6px}
+.pet-grid{flex:1;min-height:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.pet-card{display:flex;flex-direction:column;min-height:0;padding:13px 15px 12px;border:2px solid #ab783e;border-radius:16px;background:radial-gradient(ellipse at 50% 32%,color-mix(in srgb,var(--pet-color) 20%,#2b1f17) 0%,#281c13 53%,#392618 100%);box-shadow:0 6px 12px #0006,inset 0 0 18px #0006;overflow:hidden}
+.pet-card.active{border-color:var(--pet-color);box-shadow:0 0 14px color-mix(in srgb,var(--pet-color) 60%,transparent),inset 0 0 10px #0005}
+.pet-name{text-align:center;flex:none;line-height:1.12}
+.pet-name h2{color:var(--pet-color);font-size:28px;margin:0 0 3px;text-shadow:0 2px 2px #000}
+.pet-name span{font-size:16px;color:#e5cc98}
+.pet-portrait{height:174px;flex:1;min-height:120px;max-height:200px;position:relative;display:grid;place-items:center;isolation:isolate}
+.pet-portrait img{width:80%;height:100%;max-height:180px;object-fit:contain;position:relative;z-index:2;animation:pet-hover 2.8s ease-in-out infinite;filter:drop-shadow(0 5px 7px #0009)}
+.pet-portrait.tier-1 img,.pet-portrait.tier-2 img,.pet-portrait.tier-3 img,.pet-portrait.tier-4 img,.pet-portrait.tier-5 img,.pet-portrait.tier-6 img{filter:drop-shadow(0 0 10px var(--pet-color))}
+.pet-portrait.tier-6 img{filter:drop-shadow(0 0 18px var(--pet-color)) drop-shadow(0 0 6px #ffe192)}
+.pet-pedestal{position:absolute;bottom:6%;left:18%;right:18%;height:19%;border-radius:50%;border:2px solid color-mix(in srgb,var(--pet-color) 55%,#7d5839);background:radial-gradient(ellipse,color-mix(in srgb,var(--pet-color) 48%,#402719),#322016 70%);box-shadow:0 7px 0 #160d08,0 10px 12px #0007;z-index:0}
+@keyframes pet-hover{0%,100%{transform:translateY(-2px)}50%{transform:translateY(-9px)}}
+.pet-level{display:flex;justify-content:space-between;align-items:center;font-size:16px;font-weight:800;min-height:24px;color:#fff0d3;flex:none}
+.pet-active{color:#b4ed89;font-size:13px;border:1px solid #7bb34d;border-radius:10px;padding:2px 8px}
+.pet-progress{height:9px;border-radius:9px;background:#1a110b;border:1px solid #b58b49;overflow:hidden;margin:5px 0 9px;flex:none}
+.pet-progress i{height:100%;display:block;background:linear-gradient(90deg,#9a6827,var(--pet-color));border-radius:8px}
+.pet-skills{display:flex;flex-direction:column;gap:6px;flex:none}
+.pet-skill{display:flex;align-items:center;gap:9px;padding:4px 7px;border-radius:8px;background:#18100dba;border:1px solid #88643c;color:#fff0d3}
+.pet-skill img{width:42px;height:42px;object-fit:contain;flex:none}
+.pet-skill div{flex:1;min-width:0}
+.pet-skill b{display:block;font-size:15px;line-height:1.13}
+.pet-skill span{display:block;font-size:12px;color:#d4be9e;margin-top:3px;white-space:normal}
+.pet-skill strong{color:var(--pet-color);font-size:21px}
+.pet-buttons{display:flex;gap:8px;margin-top:10px;justify-content:center;flex:none}
+.pet-buttons .btn{flex:1;white-space:nowrap;min-width:0;padding:7px 8px;font-size:15px}
+.pet-rules{flex:none;text-align:center;color:#fff1d2;text-shadow:0 2px 2px #000;font-weight:700;font-size:15px;margin:0}
+.pet-ad-note{font-size:14px;color:#eac898;max-width:235px;text-align:center}
+.pet-prep{display:flex;align-items:center;justify-content:center;gap:8px;font-size:15px;margin:8px 0 0;background:#312211c9;color:#fff0c8;border:1px solid #b88d4c;border-radius:8px;padding:2px 8px}
+.pet-prep img{width:35px;height:35px;object-fit:contain}
+.pet-prep span{font-size:13px;opacity:.85}
+.pet-queue{display:flex;gap:8px;align-items:center;color:#fff7d1;font-weight:800}
+.pet-queue img{width:42px;height:42px;object-fit:contain}
+.pet-shop-banner .pet-energy-icon{width:68px;height:62px;object-fit:contain}
+.pet-pack .pet-energy-icon{width:115px;height:115px;object-fit:contain;margin:5px auto}
+.shop-fit .tabs{flex-wrap:wrap}
+@media (prefers-reduced-motion:reduce){.pet-portrait img{animation:none}}
+
+/* VK moderation: scene-coherent letterbox and progressive introduction. */
+html,body{background:#452e20}
+body::before{content:"";position:fixed;inset:-22px;z-index:0;pointer-events:none;background:linear-gradient(180deg,rgba(49,33,23,.4),rgba(47,32,24,.64)),var(--mb-ambient-bg,url('assets/bg/fon_menu.jpg')) center/cover no-repeat;filter:blur(16px);transform:scale(1.025)}
+#stage{z-index:1}
+#stage[data-guide="0"] .hubmenu [data-act]:not([data-act="campaign"]),
+#stage[data-guide="0"] .pava,
+#stage[data-guide="0"] .campteam,
+#stage[data-guide="0"] .chlist .chbtn:not([data-ch="1"]),
+#stage[data-guide="0"] .lvln:not([data-st="1"]),
+#stage[data-guide="0"] .bossb,
+#stage[data-guide="0"] .bright [data-act="auto"],
+#stage[data-guide="0"] .bright [data-act="speed"],
+#stage[data-guide="0"] .bright [data-act="skipresult"],
+#stage[data-guide="0"] .actions [data-act="skill"]:not([data-i="0"]),
+#stage[data-guide="0"] .result [data-act="heroesfrom"]{display:none!important}
+#stage[data-guide="0"] .training-prep .teampick [data-act="pick"]{pointer-events:none;cursor:default}
+#stage[data-guide="0"] .top .res:not(.energy),
+#stage[data-guide="1"] .top .res:not(.energy):not(.sparks),
+#stage[data-guide="2"] .top .res:not(.energy):not(.sparks),
+#stage:is([data-guide="0"],[data-guide="1"],[data-guide="2"]) .top .dailychest,
+#stage:is([data-guide="0"],[data-guide="1"],[data-guide="2"]) .top .res .pls,
+#stage:is([data-guide="3"],[data-guide="4"],[data-guide="5"],[data-guide="6"]) .top .ccoin,
+#stage:is([data-guide="0"],[data-guide="1"],[data-guide="2"]) .hubmenu [data-act="shop"],
+#stage:is([data-guide="0"],[data-guide="1"],[data-guide="2"],[data-guide="3"]) .hubmenu [data-act="pets"],
+#stage:is([data-guide="0"],[data-guide="1"],[data-guide="2"],[data-guide="3"],[data-guide="4"]) .hubmenu [data-act="rating"],
+#stage:is([data-guide="0"],[data-guide="1"],[data-guide="2"],[data-guide="3"],[data-guide="4"],[data-guide="5"]) .evbtn,
+#stage:not([data-guide="7"]) .hubmenu :is([data-act="lair"],[data-act="coliseum"],[data-act="clans"]),
+#stage[data-guide="1"] :is([data-act="stats"],[data-act="bio"],[data-act="team"],[data-act="lockedhero"],[data-act="campteam"],[data-act="scrap"],[data-act="upgrade"]),
+#stage[data-guide="2"] :is([data-act="scrap"],[data-act="scrapshop"]),
+#stage[data-guide="3"] [data-act="shoptab"][data-t="elemental"],
+#stage:not([data-guide="7"]) [data-act="shoptab"][data-t="clan"]{display:none!important}
+#stage:is([data-guide="0"],[data-guide="1"],[data-guide="2"]) .top .res{cursor:default}
+.guide-hint{display:flex;flex-direction:column;gap:4px;padding:12px 16px;border:2px solid #c5954c;border-radius:12px;background:linear-gradient(180deg,#624526f5,#392518f5);box-shadow:0 4px 12px #0008;color:#fff4d8;font-weight:700;font-size:17px;line-height:1.26;pointer-events:none!important}
+.guide-hint b{font-size:17px;color:#ffd98d}
+.guide-hub{position:absolute;left:650px;bottom:40px;width:455px;z-index:5}
+.guide-campaign{position:absolute;left:350px;bottom:36px;width:690px;z-index:4}
+.guide-result{margin:12px 0 0;background:#f2dfb6;color:#4b331e;box-shadow:none;border-color:#ad7c42;font-size:15px}
+.guide-result b{font-size:15px;color:#70491d}
+@supports not selector(:is(a,b)){ /* ordinary browser fallback preserves the full game */ }

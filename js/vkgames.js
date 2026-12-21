@@ -19,6 +19,7 @@
     uid: '', nick: '', avatar: '', key: '', playerId: '',
     ready: null,
     onPaid: null,      // вызывается после успешной оплаты (ui.js забирает заказ и начисляет товар)
+    viewHidden: false,
     onHide: null,      // игру свернули / закрыли — остановить звук (требование площадки)
     onShow: null       // игра снова на экране
   };
@@ -54,8 +55,8 @@
   try {
     bridge.subscribe(function (e) {
       const t = e && e.detail && e.detail.type;
-      if (t === 'VKWebAppViewHide' && typeof VKG.onHide === 'function') VKG.onHide();
-      if (t === 'VKWebAppViewRestore' && typeof VKG.onShow === 'function') VKG.onShow();
+      if (t === 'VKWebAppViewHide') { VKG.viewHidden=true; if(typeof VKG.onHide==='function')VKG.onHide(); }
+      if (t === 'VKWebAppViewRestore') { VKG.viewHidden=false; if(typeof VKG.onShow==='function')VKG.onShow(); }
     });
   } catch (e) { /* */ }
 

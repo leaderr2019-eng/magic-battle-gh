@@ -46,7 +46,7 @@
   const STEPS = [
     { id: 'welcome', kind: 'card', scene: ['hub'],
       title: () => T('Добро пожаловать!', 'Welcome!'),
-      text: () => T('Это короткое обучение: покажем, как начать бой, как сражаться и как усиливать героев.<br>Займёт около минуты.', 'A quick tutorial: how to start a fight, how to battle and how to power up your heroes.<br>It takes about a minute.'),
+      text: () => T('Сначала освойте бой и экипировку. Новые возможности будут открываться постепенно после побед в кампании.', 'First learn combat and equipment. New features unlock gradually after campaign victories.'),
       buttons: () => [{ label: T('Начать обучение', 'Start tutorial'), act: 'next', primary: true }, { label: T('Пропустить', 'Skip'), act: 'skip' }] },
     { id: 'campaign', kind: 'click', scene: ['hub'], rewind: true,
       target: () => byFirst(['[data-act="campaign"]']),
@@ -59,7 +59,7 @@
     { id: 'prep', kind: 'click', scene: ['prep'], rewind: true,
       target: () => byFirst(['#modal [data-act="fight"]']),
       title: () => T('Начало боя', 'Starting a fight'),
-      text: () => T('Здесь видно врагов и награды. Нажмите <b>«В бой!»</b>. Первый учебный бой бесплатный до первой победы. В бою выберите навык и нажмите на цель. Число на навыке — перезарядка. ×2 ускоряет бой, АВТО откроется после победы.', 'See enemies and rewards. Tap <b>Fight!</b>. The tutorial battle is free until the first victory. Pick a skill and tap its target. A number means cooldown. ×2 speeds up combat; AUTO unlocks after victory.') },
+      text: () => T('Здесь видно врагов и награды. Нажмите <b>«В бой!»</b>. Первый учебный бой бесплатный до первой победы. В первом бою просто нажимайте на врага. После победы откроются следующие возможности.', 'See enemies and rewards. Tap <b>Fight!</b>. The tutorial battle is free until the first victory. In your first fight, simply tap an enemy. More options unlock after victory.') },
     { id: 'b_actions', kind: 'info', scene: ['battle'],
       target: () => { const a = $('#actions'); if (a && a.children.length && a.getBoundingClientRect().width > 0) return a; return canvasBand(0.18, 0.84, 0.82, 1.0); },
       title: () => T('Ваш ход', 'Your turn'),
@@ -72,6 +72,10 @@
       target: () => byFirst(['.bhud .bright']),
       title: () => T('АВТО и ускорение', 'AUTO and speed'),
       text: () => T('<b>АВТО</b> сражается за вас (откроется после первого прохождения уровня), <b>×2</b> ускоряет бой. Сейчас сыграйте бой сами.', '<b>AUTO</b> fights for you (unlocks after you clear the level once), <b>×2</b> speeds up the fight. For now, play this fight yourself.') },
+    { id: 'chest', kind: 'click', scene: ['result'],
+      target: () => byFirst(['#modal [data-act="openchest"]']),
+      title: () => T('Первая добыча', 'First loot'),
+      text: () => T('Откройте сундук, чтобы увидеть полученное снаряжение.', 'Open the chest to see your new equipment.') },
     { id: 'result', kind: 'click', scene: ['result'],
       target: () => byFirst(['#modal [data-act="heroesfrom"]', '#modal [data-act="leave"]']),
       title: () => T('Бой окончен', 'Fight over'),
@@ -83,18 +87,18 @@
     { id: 'equip', kind: 'info', scene: ['heroes'],
       target: () => byFirst(['.invL .doll', '.doll']),
       title: () => T('Снаряжение', 'Equipment'),
-      text: () => T('Это слоты героя. Нажмите на слот, чтобы надеть предмет, и на предмет — чтобы улучшить его за <b>Искры</b>.', 'These are the hero\'s slots. Tap a slot to equip an item, and tap an item to upgrade it with <b>Sparks</b>.') },
-    { id: 'bag', kind: 'info', scene: ['heroes'],
-      target: () => byFirst(['.bag']),
+      text: () => T('Это слоты героя. Сейчас наденем первую найденную вещь. Улучшения откроются позже.', 'These are your hero’s slots. Equip your first piece of loot. Upgrades unlock later.') },
+    { id: 'bag', kind: 'click', scene: ['heroes'],
+      target: () => byFirst(['.bag [data-act="item"]']),
       title: () => T('Сумка', 'Bag'),
-      text: () => T('Здесь лежат найденные предметы. Редкость видна по цвету рамки: чем выше редкость, тем сильнее предмет.', 'Found items are kept here. The frame colour shows rarity: the rarer, the stronger.') },
-    { id: 'skills', kind: 'info', scene: ['heroes'], scroll: true,
-      target: () => byFirst(['.tree', '.lvlrow']),
-      title: () => T('Навыки', 'Skills'),
-      text: () => T('За каждый уровень героя даётся очко навыка. Тратьте очки на узлы дерева, чтобы усилить героя. Листайте панель, если дерева не видно.', 'Every hero level gives a skill point. Spend points on the tree to power up the hero. Scroll the panel if the tree is out of view.') },
+      text: () => T('Нажмите на найденный предмет и наденьте его на героя. Затем вернитесь к кампании и испытайте усиленный отряд.', 'Tap a piece of loot and equip it on your hero. Then return to the campaign and try your stronger squad.') },
+    { id: 'wear', kind: 'click', scene: ['modal'],
+      target: () => byFirst(['#modal [data-act="equip"]']),
+      title: () => T('Усильте героя', 'Equip your hero'),
+      text: () => T('Нажмите «Надеть». Теперь снаряжение усилит отряд в следующем бою.', 'Tap Equip. Your equipment will strengthen the squad in the next fight.') },
     { id: 'done', kind: 'card', scene: ['hub', 'campaign', 'heroes'],
       title: () => T('Обучение завершено!', 'Tutorial complete!'),
-      text: () => T('Теперь вы знаете основы. Проходите кампанию, качайте героев и собирайте сильное снаряжение. Удачи!', 'You now know the basics. Play the campaign, level up your heroes and collect strong gear. Good luck!'),
+      text: () => T('Теперь вы знаете основы боя и снаряжения. Продолжайте кампанию: прокачка, магазин и питомцы будут открываться поэтапно.', 'You know combat and equipment basics. Continue the campaign to unlock talents, the shop and companions step by step.'),
       buttons: () => [{ label: T('В игру!', 'Let\'s play!'), act: 'finish', primary: true }] }
   ];
 
@@ -221,9 +225,13 @@
     if (sc === 'prep' && $('#modal .training-prep')) { hideAll(); return; }
     // В первой миссии инструкции встроены в HUD; оверлей не заслоняет бой.
     if (sc === 'battle' && $('.training-battle')) {
-      if (idx < STEPS.findIndex(x=>x.id==='result')) go(STEPS.findIndex(x=>x.id==='result'));
+      if (idx < STEPS.findIndex(x=>x.id==='chest')) go(STEPS.findIndex(x=>x.id==='chest'));
       hideAll(); return;
     }
+    if(sc==='result'&&$('#modal .result.lose')){hideAll();return;}
+    if(sc==='result'&&STEPS[idx].id==='chest'&&!$('#modal [data-act="openchest"]')){next();return;}
+    if(sc==='heroes'&&STEPS[idx].id==='bag'&&!$('.bag [data-act="item"]')){go(STEPS.findIndex(x=>x.id==='done'));return;}
+    if(sc==='modal'&&STEPS[idx].id==='wear'&&!$('#modal [data-act="equip"]')){go(STEPS.findIndex(x=>x.id==='done'));hideAll();return;}
     const s = STEPS[idx];
     if (s.scene.indexOf(sc) < 0) {                                   // игрок на другом экране
       const j = findStepFor(sc);
@@ -287,6 +295,7 @@
     active = false; clearInterval(timer); timer = 0;
     if (root) root.classList.remove('on');
     try { localStorage.setItem(FLAG, '1'); localStorage.removeItem(STEP_KEY); } catch (e) { /* */ }
+    if(typeof window.__finishTutorial==='function')window.__finishTutorial();
     try { const raw = localStorage.getItem('magicbattle_save_v1'); if (raw) { const sv = JSON.parse(raw); sv.seenIntro = true; localStorage.setItem('magicbattle_save_v1', JSON.stringify(sv)); } } catch (e) { /* */ }
   }
   function start() {

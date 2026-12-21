@@ -357,6 +357,8 @@
   function normalizeLoaded(s) {
     if (!s || s.v !== 1) return null;
     const d = MB.newSave(); for (const k in d) if (s[k] === undefined) s[k] = d[k];
+    // Existing accounts with real progress or purchases retain full access. Only unfinished novices join the new guide.
+    if(s._guideV2===undefined&&!s.seenIntro&&!Object.values(s.progress||{}).some(v=>Number(v)>0)&&!Object.values(s.bosses||{}).some(Boolean)&&!s.clan&&!Object.keys(s._pets?.levels||{}).length&&!(s.paidOrders||[]).length&&Object.values(s.heroes||{}).every(h=>(h?.lvl||1)<=2))s._guideV2=true;
     // Защита старых сохранений: 0 — допустимо; отрицательные/нечисловые значения
     // не должны блокировать восстановление, а дата из будущего — замораживать его.
     const en = s.energy;
@@ -375,7 +377,7 @@
       const n = normalizeLoaded(JSON.parse(localStorage.getItem(SAVE_KEY)));
       if (n) return n;
     } catch (e) { /* нет сохранения */ }
-    return MB.newSave();
+    return MBExperience.newGuidedSave(MB);
   }
   // Хранилище SDK площадки (если есть). Работает и с синхронным, и с Promise-API (раньше результат get() читался синхронно,
   // а у SDK это почти всегда Promise — облако молча не срабатывало).
@@ -510,11 +512,11 @@
   }
   function handleCloudRestore(remote) {
     const go = () => {
-      if (Number(remote.data?._bossRev||0)<Number(save._bossRev||0)) return;
-      if (!gameAssetsReady || BV || trainingStarting) { setTimeout(go, 5000); return; }          // бой не прерываем
+      if (Number(remote.data?._bossRev||0)<Number(save._bossRev||0) || Number(remote.data?._petRev||0)<Number(save._petRev||0)) return;
+      if (!gameAssetsReady || BV || trainingStarting || petBusy) { setTimeout(go, 5000); return; }          // бой не прерываем
       if (save._tutorialSettled && remote.data?._tutorialAttempt?.id === save._tutorialSettled &&
           Number(remote.data._yooCreditRev||0)<=Number(save._yooCreditRev||0) &&
-          Number(remote.data._bossRev||0)<=Number(save._bossRev||0) &&
+          Number(remote.data._bossRev||0)<=Number(save._bossRev||0) && Number(remote.data._petRev||0)<=Number(save._petRev||0) &&
           MB.net.cloud.progressScore(remote.data)<=MB.net.cloud.progressScore(save)) { persist(); return; }
       if (applyRemoteSave(remote.data, 'cloud')) {
         persist(); closeModal(); showHub(); resumeTrainingPrep(); pushRating(true);
@@ -635,7 +637,7 @@
     const timers = { menu: null, battle: null };
     let wantTrack = null;
     let activeTrack = null;
-    let muted = false;
+    let muted = false, suspended = false;
 
     function clearFade(key) {
       if (timers[key]) {
@@ -675,7 +677,7 @@
     }
 
     function playTrack(key) {
-      if (muted || !key || targetVol <= 0) return;
+      if (suspended || muted || !key || targetVol <= 0) return;
       const next = tracks[key];
       if (!next) return;
 
@@ -692,7 +694,7 @@
       clearFade(key);
       const p = next.play();
       if (p && typeof p.catch === 'function') {
-        p.catch(() => { /* автозапуск заблокирован до первого взаимодействия пользователя */ });
+        p.then(()=>{if(suspended||muted||wantTrack!==key)next.pause();}).catch(() => { /* autoplay blocked */ });
       }
       fadeTo(key, targetVol, false);
     }
@@ -700,8 +702,8 @@
     function sync(mode) {
       const targetKey = (mode === 'battle') ? 'battle' : 'menu';
       wantTrack = targetKey;
-      if (muted || targetVol <= 0) {
-        stopAll(true);
+      if (suspended || muted || targetVol <= 0) {
+        stopAll(!suspended);
         return;
       }
       if (activeTrack === tracks[targetKey] && !tracks[targetKey].paused) {
@@ -725,21 +727,21 @@
 
     function setMuted(m) {
       muted = !!m;
-      if (muted) {
-        stopAll(true);
+      if (suspended || muted) {
+        stopAll(!suspended);
       } else if (wantTrack) {
         playTrack(wantTrack);
       }
     }
 
     function isMuted() {
-      return muted || targetVol <= 0;
+      return suspended || muted || targetVol <= 0;
     }
 
     function setVolume(v) {
       targetVol = Math.max(0, Math.min(1, +v || 0));
-      if (muted || targetVol <= 0) {
-        stopAll(true);
+      if (suspended || muted || targetVol <= 0) {
+        stopAll(!suspended);
       } else if (wantTrack) {
         if (activeTrack && !activeTrack.paused) {
           fadeTo(wantTrack === 'battle' ? 'battle' : 'menu', targetVol, false);
@@ -754,12 +756,18 @@
     }
 
     function resumeOnGesture() {
-      if (!muted && targetVol > 0 && wantTrack) {
+      if (!suspended && !muted && targetVol > 0 && wantTrack) {
         playTrack(wantTrack);
       }
     }
 
-    return { sync: sync, setMuted: setMuted, isMuted: isMuted, setVolume: setVolume, getVolume: getVolume, resumeOnGesture: resumeOnGesture };
+    function setSuspended(value){
+      if(suspended===!!value)return;
+      suspended=!!value;
+      if(suspended)stopAll(false);
+      else if(!muted&&targetVol>0&&wantTrack)playTrack(wantTrack);
+    }
+    return { setSuspended, sync: sync, setMuted: setMuted, isMuted: isMuted, setVolume: setVolume, getVolume: getVolume, resumeOnGesture: resumeOnGesture };
   })();
 
   const SFX = (function () {
@@ -819,7 +827,9 @@
     });
 
     let sfxVol = 0.2;
-    let sfxMuted = false;
+    let sfxMuted = false, suspended = false;
+    const playing = new Set();
+    function stopEffects(){for(const node of Array.from(playing)){try{node.pause();}catch(e){} playing.delete(node);}}
     const lastPlayed = {};
     // Плавное затухание в конце клипа: не длиннее FADE_OUT_MS и не больше 40% длительности
     const FADE_OUT_MS = 140;
@@ -867,7 +877,7 @@
 
     function play(key, vol) {
       if (!key || !MAP[key]) return;
-      if (sfxMuted || sfxVol <= 0) return;
+      if (suspended || sfxMuted || sfxVol <= 0) return;
       const nowMs = Date.now();
       const minGap = key === 'ui_click' || key === 'ui_tab' ? 45 : 35;
       if (lastPlayed[key] && nowMs - lastPlayed[key] < minGap) return;
@@ -879,8 +889,11 @@
         const baseVol = vol != null ? vol : 0.72;
         const peakVol = Math.max(0, Math.min(1, baseVol * sfxVol));
         node.volume = peakVol;
+        playing.add(node);
+        const forget=()=>playing.delete(node);
+        ['ended','pause','error'].forEach(ev=>node.addEventListener(ev,forget,{once:true}));
         const p = node.play();
-        if (p && typeof p.catch === 'function') p.catch(() => {});
+        if (p && typeof p.catch === 'function') p.then(()=>{if(suspended||sfxMuted)node.pause();}).catch(forget);
         attachFadeOut(node, peakVol);
       } catch (e) { /* */ }
     }
@@ -894,11 +907,11 @@
     }
 
     function setMuted(m) {
-      sfxMuted = !!m;
+      sfxMuted = !!m;if(sfxMuted)stopEffects();
     }
 
     function isMuted() {
-      return sfxMuted || sfxVol <= 0;
+      return suspended || sfxMuted || sfxVol <= 0;
     }
 
     function heroAttack(attacker, sk, r) {
@@ -937,7 +950,8 @@
       return play('hit_axe', 0.72);
     }
 
-    return { play: play, heroAttack: heroAttack, setVolume: setVolume, getVolume: getVolume, setMuted: setMuted, isMuted: isMuted };
+    function setSuspended(value){suspended=!!value;if(suspended)stopEffects();}
+    return { setSuspended, play: play, heroAttack: heroAttack, setVolume: setVolume, getVolume: getVolume, setMuted: setMuted, isMuted: isMuted };
   })();
 
 
@@ -1486,9 +1500,28 @@
     }
     return s;
   }
+  window.__finishTutorial=()=>{if(save){save.seenIntro=true;persist();}};
+  function guideStage(){return MBExperience.stage(save);}
+  function syncGuideStage(){
+    const st=$('#stage');if(st)st.dataset.guide=String(guideStage());
+  }
+  function guideHint(area="result"){
+    const p=guideStage();
+    const hints=[
+      T('Начните с кампании. Выберите первый уровень и проведите бой.','Start with the campaign. Choose the first stage and fight.'),
+      T('Открыты герои. Наденьте снаряжение и попробуйте специальный навык во втором бою.','Heroes unlocked. Equip your loot and try a special skill in stage 2.'),
+      T('Открыта прокачка: улучшите способности героя в разделе «Герои».','Talents unlocked: improve a hero in the Heroes screen.'),
+      T('Открыты магазин и ежедневные награды. Продолжайте кампанию.','Shop and daily rewards unlocked. Continue the campaign.'),
+      T('Открыты питомцы! Выберите спутника, чтобы он помогал в бою.','Companions unlocked! Equip one to help in combat.'),
+      T('Открыт рейтинг. Сравните силу отряда с другими игроками.','Ranking unlocked. Compare your squad with other players.'),
+      T('Открыты события. Остальные режимы появятся по мере прохождения глав.','Events unlocked. More modes unlock as you clear chapters.')
+    ];
+    return p<7?'<div class="guide-hint guide-'+area+'"><b>'+T('Путь героя','Hero journey')+' · '+(p+1)+'/7</b><span>'+hints[p]+'</span></div>':'';
+  }
   function applyUILang() {
-    if (I18N.lang !== 'en' || !ui) return;
-    try { ui.innerHTML = HT(ui.innerHTML); } catch (e) { /* */ }
+    if(!ui)return;
+    if(I18N.lang==='en'){try { ui.innerHTML = HT(ui.innerHTML); } catch (e) { /* */ }}
+    syncGuideStage();
   }
 
   function localizeToast(text) {
@@ -1563,6 +1596,107 @@
       (it.up ? '<u>+' + it.up + '</u>' : '') + (it.rank ? '<b class="rk">' + '★'.repeat(it.rank) + '</b>' : '') + (own && !opts.noOwner ? '<q style="' + ART.ptStyle(own, 20) + '" title="' + T('Надето: ', 'Equipped: ') + heroLoc(own, 'name') + '"></q>' : '') + '</div>';
   }
 
+  /* ---------- Elemental companions ---------- */
+  let petBusy=false, petPage='pets', petTimeOffset=0;
+  const petJournalKey=()=> 'mb_pet_operation_v1_'+save.playerId;
+  function petJournal(){try{return JSON.parse(localStorage.getItem(petJournalKey()))||null;}catch(e){return null;}}
+  function setPetJournal(v){if(v)localStorage.setItem(petJournalKey(),JSON.stringify(v));else localStorage.removeItem(petJournalKey());}
+  const petTitle=k=>I18N.lang==='en'?MB.PETS[k].en:MB.PETS[k].name;
+  const petEnergyIcon=()=>'<img class="pet-energy-icon" src="assets/pets/energy.webp" alt="">';
+  const petDay=()=>MB.adsDayKey(Date.now()+petTimeOffset);
+  const petAdCount=p=>p.day===petDay()?p.ads:0;
+  // One platform provider for all reward buttons. No paid reward without SDK confirmation.
+  function rewardProvider(){
+    if(adsOff())return null;
+    if(vkgOn())return async()=>await VKG.rewarded()==='ok';
+    if(window.__IS_VK)return null; // never fall through to another SDK inside VK Games
+    const a=window.AndroidSDK?.ads?.rewarded||window.PikabuSDK?.ads?.rewarded;
+    if(typeof a?.canShow!=='function'||typeof a?.show!=='function')return null;
+    return async()=>{if(!await a.canShow())throw Error('no_ads');return !!(await a.show())?.reward;};
+  }
+  function petAdAvailable(){return !!rewardProvider();}
+  function petError(e){const code=e?.code||e?.message;const m={
+    pet_owned:T('Питомец уже куплен','Companion already owned'),pet_max:T('Достигнут 60-й уровень','Maximum level reached'),
+    pet_level_changed:T('Уровень уже изменился на другом устройстве','Level changed on another device'),
+    not_enough_elemental_energy:T('Не хватает элементальной энергии','Not enough elemental energy'),
+    pet_ad_platform:T('Реклама недоступна на этой площадке','Ads unavailable on this platform'),
+    pet_ad_limit:T('Лимит рекламы на сегодня исчерпан','Daily ad limit reached'),
+    pet_ad_ticket:T('Срок записи рекламы истёк. Попробуйте снова.','Ad ticket expired. Try again.'),
+    pet_storage_unavailable:T('Система питомцев временно недоступна','Companions temporarily unavailable'),
+    cloud_sync_required:T('Сначала дождитесь облачной синхронизации','Wait for cloud sync first'),
+    account_changed:T('Аккаунт изменился','Account changed'),
+    pet_pending:T('Завершите предыдущую операцию','Complete the previous operation'),
+    no_ads:T('Реклама сейчас недоступна','No ads available right now')
+  };return m[code]||errText(e);}
+  function petPrep(){const p=MB.petSnapshot(save);return p?'<div class="pet-prep"><img src="assets/pets/'+p.key+'.webp" alt=""><b>'+petTitle(p.key)+' · '+T('ур. ','Lv. ')+p.level+'</b><span>'+T('Спутник в бою','Battle companion')+'</span></div>':'';}
+  function showPets() {
+    petPage='pets'; closeModal(); scene={mode:'menu',bg:'fon_menu'};BV=null;MUSIC.sync('menu');clock.speed=1;
+    const p=MB.petState(save),used=petAdCount(p),pending=petJournal(),dis=petBusy||!!pending,disabled=d=>d?' disabled':'';
+    const cards=Object.keys(MB.PETS).map(key=>{
+      const d=MB.PETS[key],l=p.levels[key]||0,showLevel=l||1,active=p.active===key,max=l===60,cost=MB.petCost(l+1);
+      const role=d.role==='heal'?T('Целитель','Healer'):d.role==='hit'?T('Урон','Attacker'):T('Защитник','Guardian');
+      const skills=(I18N.lang==='en'?d.skillsEn:d.skills).map((nm,i)=>'<div class="pet-skill"><img src="assets/pets/'+key+'-'+(i+1)+'.webp" alt=""><div><b>'+nm+'</b><span>'+T(i?'Все цели · каждые 3 раунда':'1 цель · каждый раунд',i?'All targets · every 3 rounds':'1 target · every round')+'</span></div><strong>'+MB.petValue(key,showLevel,!!i)+'</strong></div>').join('');
+      return '<article class="pet-card '+(active?'active':'')+'" style="--pet-color:'+d.color+'"><div class="pet-name"><h2>'+petTitle(key)+'</h2><span>'+role+'</span></div><div class="pet-portrait tier-'+Math.floor(showLevel/10)+'"><img src="assets/pets/'+key+'.webp" alt="'+petTitle(key)+'"><i class="pet-pedestal"></i></div><div class="pet-level"><b>'+(l?T('Уровень ','Level ')+l+'/60':T('Не куплен','Not owned'))+'</b>'+(active?'<span class="pet-active">'+T('В отряде','Equipped')+'</span>':'')+'</div><div class="pet-progress"><i style="width:'+Math.round(l/60*100)+'%"></i></div><div class="pet-skills">'+skills+'</div><div class="pet-buttons">'+(l?'<button class="btn small green" data-act="petupgrade" data-k="'+key+'"'+disabled(dis||max||p.energy<cost)+'>'+(max?T('Максимум','Max level'):T('Улучшить','Upgrade')+' '+petEnergyIcon()+cost)+'</button><button class="btn small '+(active?'':'blue')+'" data-act="petselect" data-k="'+key+'"'+disabled(dis)+'>'+(active?T('Снять','Unequip'):T('Взять в бой','Equip'))+'</button>':'<button class="btn gold" data-act="petbuy" data-k="'+key+'"'+disabled(dis||save.gems<d.price)+'>'+T('Купить','Buy')+' '+ic('gem')+d.price+'</button>')+'</div></article>';
+    }).join('');
+    const adBtn=petAdAvailable()?'<button class="btn small green" data-act="petad"'+disabled(dis||used>=MB.PET_AD_LIMIT)+'>▶ '+T('Реклама','Watch ad')+' +10 ('+used+'/5)</button>':'<span class="pet-ad-note">'+T('На этой площадке реклама недоступна','Ads are unavailable on this platform')+'</span>';
+    ui.innerHTML=topbar(T('Питомцы','Companions'),'hub')+'<section class="pet-page"><div class="pet-toolbar"><div class="pet-balance">'+petEnergyIcon()+'<div><span>'+T('Элементальная энергия','Elemental energy')+'</span><b>'+fmtN(p.energy)+'</b></div></div><button class="btn small gold" data-act="petshop"'+disabled(petBusy)+'>'+T('Купить энергию','Buy energy')+'</button>'+adBtn+(pending?'<button class="btn small blue" data-act="petretry"'+disabled(petBusy)+'>'+T('Восстановить операцию','Recover operation')+'</button>':'')+'</div><div class="pet-grid">'+cards+'</div><p class="pet-rules">'+T('Один питомец в отряде. Автоход после всех бойцов; массовая способность каждый 3-й полный раунд.','One companion per squad. Acts after all units; area skill every third full round.')+'</p></section>';
+    applyUILang();
+  }
+  function petRender(){if(petPage==='shop')showShop('elemental','pets');else showPets();}
+  async function petRequest(payload){
+    const pid=save.playerId,r=await MB.net.api('POST','/pets/action',{...payload,playerId:pid},{timeoutMs:40000,retries:0});
+    if(save.playerId!==pid)throw Error('account_changed');
+    if(!r?.save?.data||r.receipt?.id!==payload.id)throw Error('pet_storage_unavailable');
+    petTimeOffset=Number.isFinite(r.serverTime)?r.serverTime-Date.now():0;
+    acceptBossResponse(r);setPetJournal(null);return r;
+  }
+  function isPetDefinitive(e){return e?.status===400||e?.status===403||e?.code==='pet_level_changed';}
+  async function petAction(payload,recovery=false){
+    if(petBusy||BV||trainingStarting)return;
+    if(!netOn()){toast(petError(Error('cloud_sync_required')));return;}
+    const pid=save.playerId,existing=petJournal();
+    if(existing&&!recovery){toast(petError(Error('pet_pending')));return;}
+    if(recovery&&!existing)return;
+    const body=recovery?existing:{...payload,id:bossUuid()};
+    petBusy=true;let locked=false;petRender();
+    try{
+      locked=await MB.net.cloud.lockBoss(!recovery);if(!locked)throw Error('cloud_sync_required');
+      if(save.playerId!==pid)throw Error('account_changed');
+      // Record before network request; retrying the same UUID cannot spend twice.
+      setPetJournal(body);
+      await petRequest(body);
+      toast(body.action==='ad_claim'?T('+10 элементальной энергии','+10 elemental energy'):T('Готово','Done'));
+    }catch(e){if(save.playerId===pid&&isPetDefinitive(e))setPetJournal(null);toast(petError(e));}
+    finally{if(locked)MB.net.cloud.unlockBoss();petBusy=false;if(save.playerId===pid&&!BV){petRender();}}
+  }
+  async function watchPetAd(){
+    if(petBusy||normalAdBusy||BV||!petAdAvailable()||petJournal()||petAdCount(MB.petState(save))>=5)return;
+    const pid=save.playerId;petBusy=true;let locked=false;petRender();
+    try{
+      locked=await MB.net.cloud.lockBoss(true);if(!locked)throw Error('cloud_sync_required');
+      if(save.playerId!==pid)throw Error('account_changed');
+      const start={action:'ad_start',id:bossUuid()};setPetJournal(start);await petRequest(start);
+      const provider=rewardProvider();if(!provider)throw Error('no_ads');
+      audioLifecycle.set('rewarded',true);
+      const awarded=await provider();
+      if(save.playerId!==pid)throw Error('account_changed');
+      if(!awarded){toast(T('Реклама не просмотрена','Ad was not completed'));return;}
+      const claim={action:'ad_claim',ticket:start.id,id:bossUuid()};
+      setPetJournal(claim);await petRequest(claim);
+      toast(T('+10 элементальной энергии','+10 elemental energy'));
+    }catch(e){if(save.playerId===pid&&isPetDefinitive(e))setPetJournal(null);toast(petError(e));}
+    finally{audioLifecycle.set('rewarded',false);if(locked)MB.net.cloud.unlockBoss();petBusy=false;if(save.playerId===pid&&!BV)petRender();}
+  }
+  // Recover a completed uncertain transaction before issuing another. An uncertain ad_start
+  // is only recovered as a ticket; the user must press watch again, no fake reward is granted.
+  function petConfirm(action,key,pack){
+    const p=MB.petState(save);let message='';
+    if(action==='buy')message=T('Купить питомца ','Buy companion ')+petTitle(key)+' · '+MB.PETS[key].price+' 💎';
+    else if(action==='pack')message=T('Купить элементальную энергию: ','Buy elemental energy: ')+MB.PET_PACKS[pack].energy+' · '+MB.PET_PACKS[pack].gems+' 💎';
+    else return;
+    openModal('<div class="panel win" style="width:480px"><h2 class="out">'+T('Подтвердите покупку','Confirm purchase')+'</h2><div class="paper">'+message+'</div><div class="foot"><button class="btn green" data-act="petconfirm" data-o="'+action+'" data-k="'+(key||'')+'" data-i="'+(pack??'')+'">'+T('Купить','Buy')+'</button><button class="btn" data-act="close">'+T('Отмена','Cancel')+'</button></div></div>');
+  }
+
   /* ---------- Главное меню ---------- */
   function showHub() {
     scene = { mode: 'hub', bg: 'fon_menu' };
@@ -1576,15 +1710,16 @@
       (Date.now() >= MB.EVENT.start ? evHubBtn() : '') +
       '<div class="hubmenu">' +
       '<button class="btn green hb" data-act="campaign" title="' + t('campaign') + '">' + mImg('mnu_swords.png') + '</button>' +
+      '<button class="btn hb pet-menu-btn" data-act="pets" aria-label="'+T('Питомцы','Companions')+'" title="'+T('Питомцы','Companions')+'"><img src="assets/pets/menu.webp" alt=""></button>' +
       '<button class="btn blue hb" data-act="heroes" title="' + t('heroes') + '">' + mImg('mnu_helm.png') + (freeTotal() ? '<span class="dot">' + freeTotal() + '</span>' : '') + '</button>' +
       '<button class="btn red hb" data-act="lair" title="' + t('lair') + '">' + mImg('mnu_skull.png') + (save.bosses[1] ? '' : '<span class="lk">' + ic('lock') + '</span>') + '</button>' +
       '<button class="btn purple hb" data-act="coliseum" title="' + t('coliseum') + '">' + mImg('mnu_shield_round.png') + (MB.coliseumOpen(save) ? '' : '<span class="lk">' + ic('lock') + '</span>') + '</button>' +
       '<button class="btn gold pale hb" data-act="shop" title="' + t('shop') + '">' + mImg('mnu_bag.png') + (shopFreeLeft() ? '<span class="dot">' + shopFreeLeft() + '</span>' : '') + '</button>' +
       '<button class="btn copper hb" data-act="rating" title="' + t('rating') + '">' + mImg('mnu_trophy.png') + '</button>' +
       '<button class="btn blue hb" data-act="clans" title="' + t('clans') + '">' + mImg('mnu_shield_herald.png') + (save.bosses[4] ? (save.clan && (MB.clanKeys(save) > 0 || MB.clanHasRewards(save)) ? '<span class="dot">!</span>' : '') : '<span class="lk">' + ic('lock') + '</span>') + '</button>' +
-      '</div>';
+      '</div>'+guideHint("hub");
     applyUILang();
-    if (!save.name) showNamePrompt(); else if (!localStorage.getItem('magicbattle_tutorial_done_v1') && !save.seenIntro) { if (window.__startTutorialIfNeeded) window.__startTutorialIfNeeded(); } else if (d.canClaim && !showHub.shown) { showHub.shown = true; showDaily(); }
+    if (!save.name) showNamePrompt(); else if (!localStorage.getItem('magicbattle_tutorial_done_v1') && !save.seenIntro) { if (window.__startTutorialIfNeeded) window.__startTutorialIfNeeded(); } else if (guideStage()>=3 && d.canClaim && !showHub.shown) { showHub.shown = true; showDaily(); }
   }
   function refreshHubAvatar() {
     const btn = ui && ui.querySelector('.pava');
@@ -1776,7 +1911,12 @@
     }, { passive: false });
   }
   // Реклама запрещена на VK Play — там вместо неё ежедневный подарок. На остальных площадках (Пикабу) реклама работает как раньше.
-  function adsOff() { return !!(window.VKP && window.VKP.active); }
+  function adsOff() {
+    if(window.VKP?.active)return true;
+    if(window.__IS_VK||window.AndroidSDK)return false;
+    const origins=[location.hostname,document.referrer,...Array.from(location.ancestorOrigins||[])];
+    return origins.some(value=>{try{const host=new URL(value.includes('://')?value:'https://'+value).hostname;return host==='vkplay.ru'||host.endsWith('.vkplay.ru')||host==='vkplay.com'||host.endsWith('.vkplay.com');}catch{return false;}});
+  }
   function shopFreeLeft() { return adsOff() ? giftLeft() : totalAdsLeft(); }
   function ensureAdsDay() {
     // Сутки рекламы: с 03:00 UTC до 03:00 UTC следующего дня
@@ -1836,7 +1976,7 @@
       '<div class="campteam"><button class="campheroes" data-act="campheroes" title="Герои и снаряжение"><img src="assets/ui/mnu_helm.png" alt="Герои">' + (freeTotal() ? '<span class="dot">' + freeTotal() + '</span>' : '') + '</button>' + save.team.slice(0, 3).map(tk => '<span data-act="campteam" title="Отряд">' + pt(tk, '', '<b>' + save.heroes[tk].lvl + '</b>', 54) + '</span>').join('') + '</div>' +
       '<div class="camphead"><h2 class="out">Глава ' + campCh + '. ' + C.name + '</h2><p class="out">Пройдите 10 уровней, чтобы открыть бой с боссом.</p></div>' + nodes +
       '<button class="bossb ' + bst + '" data-act="boss"><span class="bport">' + pt(C.boss, '', '', 90) + '</span><span class="bframe"></span>' +
-      '<span class="btxt"><b class="out">Босс: ' + B.name + ' · ур. ' + MB.bossLevel(campCh) + '</b><i>' + (bst === 'locked' ? 'Откроется после 10-го уровня' : B.mechText) + '</i></span></button>';
+      '<span class="btxt"><b class="out">Босс: ' + B.name + ' · ур. ' + MB.bossLevel(campCh) + '</b><i>' + (bst === 'locked' ? 'Откроется после 10-го уровня' : B.mechText) + '</i></span></button>'+guideHint("campaign");
     applyUILang();
   }
 
@@ -1915,8 +2055,9 @@
     openModal('<div class="panel win' + (tutorialPrep ? ' training-prep' : '') + '" style="position:relative"><button class="x" data-act="close">✕</button><div class="winscroll"' + (tutorialPrep ? ' style="max-height:510px"' : '') + '><h2 class="out">' + title + '</h2>' +
       '<div class="paper"><b>' + (colDuel ? 'Противник' : 'Противники') + '</b><div class="enemyrow" style="margin-top:6px">' + en + '</div>' + boss + '</div>' + rewHtml +
       '<div class="paper" style="margin-top:10px"><b>' + (colDuel ? 'Ваш боец' : 'Ваш отряд') + '</b> <span class="note">' + (colDuel ? '— один герой на дуэль' : '— до 3 героев, номер = место в строю (1 — впереди)') + '</span><div class="teampick">' + team + '</div></div>' +
+      (!tutorialPrep ? petPrep() : '') +
       '<p style="text-align:center;font-weight:800;font-size:18px;margin-top:10px">' + (function () { const tp = MB.teamPower(save, fightKeys), rp = MB.recPower(ctx.enemies); if(ctx.type==='clan')return T('Сила отряда: ','Squad power: ')+tp; return (colDuel ? 'Сила бойца: ' : 'Сила отряда: ') + '<span style="color:' + (tp >= rp ? '#8dff8a' : tp >= rp * 0.85 ? '#ffd45e' : '#ff8a7a') + '">' + tp + '</span>' })() + '</p>' +
-      (tutorialPrep ? '</div><p class="note" style="margin-top:8px;text-align:center">' + T('Нажмите «В бой!» — энергия не списывается.','Tap Fight! No energy is charged.') + '</p>' : '') +
+      (tutorialPrep ? '</div><p class="note" style="margin-top:8px;text-align:center">' + T('Нажмите «В бой!». Затем нажмите на врага для обычной атаки. Первый бой бесплатный.','Tap Fight! Then tap an enemy for a basic attack. The first fight is free.') + '</p>' : '') +
       '<div class="foot" style="margin-top:8px"><button class="btn green" data-act="fight" style="min-width:260px;font-size:24px">В бой! <span class="cost">' + (ctx.type === 'clan' ? '<img src="assets/ui/key_clan.webp" alt="" style="width:26px;height:26px;vertical-align:-6px"> 1 ключ · осталось ' + MB.clanKeys(save) : isTrainingStage(ctx) ? (trainingPending() ? T('Бесплатный повтор','Free retry') : T('Бесплатно','Free')) : ic('energy') + MB.ENERGY.cost) + '</span></button></div>' + (tutorialPrep ? '' : '</div>') + '</div>');
   }
 
@@ -2019,6 +2160,7 @@
     persist();
     const fighters = ctx.type === 'col' ? [ctx.hero || save.unlocked[0]] : save.team.slice(0, 3);
     const C = MB.CHAPTERS[ctx.ch - 1], b = ctx.type === 'ev' ? MB.createEventBattle(save, ctx.run) : ctx.session ? MB.clanSessionBattle(ctx.session) : MB.createBattle(save, fighters, ctx.enemies);
+    if(ctx.training)b.pet=null; // keep first tutorial flow unchanged
     ui.innerHTML = '<div class="loading"><img class="loading-bg" src="assets/ui/loading_screen.webp" alt=""><div class="bar"><i style="width:30%"></i><div class="load-label">' + T('Подготовка боя...', 'Preparing battle...') + '</div></div></div>';
     return preloadSkillIcons(b.units).then(() => {
       if (ctx.training && (!trainingStarting || trainingOwner !== ctx || save._tutorialAttempt?.id !== ctx.trainingId)) { if (trainingOwner === ctx) { trainingStarting = false; trainingOwner = null; } return; }
@@ -2124,6 +2266,21 @@
     for (let i = 0; i < n; i++) { const a = Math.random() * 6.28, v = (big ? 0.34 : 0.2) * (0.4 + Math.random()); BV.fx.push({ x: x, y: y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 0.12, r: 4 + Math.random() * (big ? 9 : 5), color: color, t0: clock.t, ms: 420 + Math.random() * 300 }); }
     BV.fx.push({ ring: true, x: x, y: y, color: color, t0: clock.t, ms: 380, R: big ? 120 : 70 });
   }
+  async function playPetEvent(bv,e){
+    const def=MB.PETS[e.key];if(!def)return;
+    const q=$('#queue');if(q)q.innerHTML='<span class="pet-queue"><img src="assets/pets/'+e.key+'-'+(e.mass?2:1)+'.webp" alt="">'+petTitle(e.key)+' · '+(I18N.lang==='en'?def.skillsEn:def.skills)[+e.mass]+'</span>';
+    bv.petCast=clock.t;burst(97,270,def.color,e.mass?16:9,e.mass);SFX.play(def.role==='heal'?'heal':def.role==='shield'?'block':'hit_crit',0.55);
+    await sleep(220);if(BV!==bv||bv.skipping)return;
+    for(const r of e.results){
+      const d=bv.units[r.id];if(!d)continue;applySnap(d,r.snap);
+      if(r.kind==='expire')continue;
+      const col=def.color,text=r.kind==='hit'?'-'+r.amt+(r.absorbed?' · '+T('щит ','shield ')+r.absorbed:''):(r.kind==='shield'?'🛡 +':'+')+r.amt;
+      floatText(d,text,col,e.mass?26:30);
+      if(r.kind==='hit')d.shakeT=clock.t;
+      sfx(r.kind==='heal'?'heal':r.kind==='shield'?'shield':'firehammer',d.x,d.y-d.h*.5,120,600,{glow:col});burst(d.x,d.y-d.h*.55,col,e.mass?12:7,e.mass);
+    }
+    await sleep(e.mass?620:400);
+  }
   async function playTurnEvents(bv, evs) {
     for (const e of evs) {
       const d = bv.units[e.id];
@@ -2218,7 +2375,7 @@
         return done(MB.autoChoose(bv.b,u));
       }
       bv.waiting = {
-        skill: i => { if (!u.skills[i] || u.cds[i] > 0) return; seconds = 20; const s = u.skills[i]; if (bv.sel === i && s.target !== 'enemy' && s.target !== 'ally') return done({ si: i }); bv.sel = i;
+        skill: i => { if ((bv.training&&save._guideV2===true&&!(save.progress[1]>0)&&i!==0)||!u.skills[i] || u.cds[i] > 0) return; seconds = 20; const s = u.skills[i]; if (bv.sel === i && s.target !== 'enemy' && s.target !== 'ally') return done({ si: i }); bv.sel = i;
           if (s.target === 'enemy' && MB.alive(bv.b, 'enemy').length === 1 && i > 0) return done({ si: i, target: MB.alive(bv.b, 'enemy')[0].id }); setPick(); },
         unit: id => { const t = MB.unit(bv.b, id); if (!t || !t.alive) return; if (bv.pick === 'enemy' && t.side === 'enemy' || bv.pick === 'hero' && t.side === 'hero') done({ si: bv.sel, target: id }); },
         auto: () => done(MB.autoChoose(bv.b, u)),
@@ -2245,6 +2402,7 @@
     while (!b.result && BV === bv && !bv.skipping) {
       const t = MB.nextTurn(b); if (!t) break;
       bv.trainingIdle = 0;
+      if(t.pet){bv.current=null;renderActions(null);await playPetEvent(bv,t.events[0]);if(BV!==bv||bv.skipping)return;continue;}
       bv.current = t.unit.id; renderQueue(t.unit);
       await playTurnEvents(bv, t.events); if (BV !== bv || bv.skipping) return;
       if (t.skip) continue;
@@ -2420,6 +2578,8 @@
       '<p style="text-align:center;font-size:18px;font-weight:700;margin:14px 0">Отряд пал. Герои получают опыт даже в поражении — наденьте снаряжение получше или смените состав.</p>';
     const next = win && (c.type === 'stage' && c.st < 10 || c.type === 'col' && c.f < MB.COLISEUM.floors);
     showResult.items = out.items;
+    syncGuideStage();
+    if(win&&c.type==='stage'&&c.ch===1&&c.st===guideStage()&&guideStage()>1&&guideStage()<7)body+=guideHint();
     openModal('<div class="panel win result ' + (win ? '' : 'lose') + '"><h2 class="out">' + (c.type === 'clan' ? (win ? T('Босс повержен!', 'Boss defeated!') : T('Босс уцелел', 'Boss survived')) : win ? t('victory') + '!' : t('defeat')) + '</h2><div class="paper">' + body + '</div><div class="foot">' +
       (next ? '<button class="btn green" data-act="nextstage">' + (c.type === 'col' ? 'Следующая арена' : 'Следующий уровень') + '</button>' : '') +
       (c.type !== 'clan' ? '<button class="btn" data-act="retry">' + (win ? 'Повторить' : 'Ещё раз') + '</button>' : '') + '<button class="btn blue" data-act="heroesfrom">Герои</button><button class="btn" data-act="leave">' + (c.type === 'clan' ? 'В клан' : c.type === 'lair' ? 'В логово' : c.type === 'col' ? 'В Колизей' : 'К карте') + '</button></div></div>');
@@ -2703,7 +2863,7 @@
     if (tab) shopTab = tab; closeModal();
     scene = { mode: 'menu', bg: scene.bg };
     MUSIC.sync('menu'); BV = null;
-    const tabs = [['chests', T('Сундуки','Chests')], ['energy', T('Энергия','Energy')], ['ore', T('Руда','Ore')], ['free', adsOff() ? T('Подарки','Gifts') : T('Реклама','Ads')], ['heroes', T('Герои','Heroes')], ['gems', T('Изумруды','Emeralds')], ['clan', T('Лавка Клана','Clan Shop')]].map(x => '<button class="btn small ' + (shopTab === x[0] ? 'gold' : '') + '" data-act="shoptab" data-t="' + x[0] + '">' + x[1] + (x[0] === 'free' && shopFreeLeft() ? ' (' + shopFreeLeft() + ')' : '') + '</button>').join('');
+    const tabs = [['chests', T('Сундуки','Chests')], ['energy', T('Энергия','Energy')], ['elemental', T('Эл. энергия','Elemental')], ['ore', T('Руда','Ore')], ['free', adsOff() ? T('Подарки','Gifts') : T('Реклама','Ads')], ['heroes', T('Герои','Heroes')], ['gems', T('Изумруды','Emeralds')], ['clan', T('Лавка Клана','Clan Shop')]].map(x => '<button class="btn small ' + (shopTab === x[0] ? 'gold' : '') + '" data-act="shoptab" data-t="' + x[0] + '">' + x[1] + (x[0] === 'free' && shopFreeLeft() ? ' (' + shopFreeLeft() + ')' : '') + '</button>').join('');
     let banner = '', cards = '', gridCls = 'shopgrid', foot = '';
     const price = (gems, i) => '<button class="btn small blue" data-act="buygems" data-i="' + i + '" ' + (save.gems < gems ? 'disabled' : '') + '>' + ic('gem') + gems + '</button>';
     showShop.items = [];
@@ -2713,6 +2873,12 @@
         const C = MB.CHESTS[x.chest], i = add({ gems: x.gems, chest: x.chest });
         cards += '<div class="shopcard">' + ART.icon('chest', C.col) + '<b>' + chestName(x.chest) + '</b><span>' + T('1 вещь (', '1 item (') + rarityLoc(C.chance.indexOf(100)).toLowerCase() + ')</span><div class="shopcard-btns">' + price(x.gems, i) + '</div></div>';
       });
+    }
+    if(shopTab==='elemental'){
+      petPage='shop';const p=MB.petState(save), pending=petJournal();
+      banner='<div class="paper shopbanner pet-shop-banner">'+petEnergyIcon()+'<div><b>'+T('Элементальная энергия: ','Elemental energy: ')+fmtN(p.energy)+'</b><span class="note">'+T('Для улучшения питомцев до 60 уровня','Upgrade companions up to level 60')+'</span></div><button class="btn small blue" data-act="pets">'+T('Питомцы','Companions')+'</button>'+(pending?'<button class="btn small green" data-act="petretry">'+T('Восстановить','Recover')+'</button>':'')+'</div>';
+      MB.PET_PACKS.forEach((pack,i)=>{cards+='<div class="shopcard pet-pack">'+petEnergyIcon()+'<b>'+fmtN(pack.energy)+' '+T('энергии','energy')+'</b><div class="shopcard-btns"><button class="btn small gold" data-act="petpack" data-i="'+i+'"'+(petBusy||pending||save.gems<pack.gems?' disabled':'')+'>'+ic('gem')+pack.gems+'</button></div></div>';});
+      foot='<p class="note out shopfoot">'+T('Бесплатную энергию можно получить в разделе «Питомцы» за просмотр рекламы (до 5 в сутки).','Free energy is available in Companions for watching ads (up to 5 daily).')+'</p>';
     }
     if (shopTab === 'energy') {
       Object.keys(MB.POTIONS).forEach(k => {
@@ -2993,11 +3159,14 @@
       '<p class="note" style="margin-top:8px">Слот вещи (оружие, шлем, нагрудник, перчатки, сапоги, амулет) выпадает с равным шансом.</p></div></div>');
   }
   function adReward() { return MB.SHOP.ads.reward || 100; }
-  function watchAd(kind) {
-    const isPot = kind === 'pot';
-    if (isPot ? !potAdsLeft() : !adsLeft()) return;
-    const sdk = window.PikabuSDK;
-    console.log('watchAd SDK:', !!sdk, sdk && sdk.ads ? Object.keys(sdk.ads) : 'no ads');
+  let normalAdBusy=false;
+  async function watchAd(kind) {
+    if(normalAdBusy||petBusy||adsOff())return;
+    const isPot=kind==='pot';
+    if(isPot ? !potAdsLeft() : !adsLeft())return;
+    const provider=rewardProvider();
+    if(!provider){toast(T('Реклама сейчас недоступна','Ads unavailable right now'));return;}
+    const pid=save.playerId;
     const grantReward = () => {
       const adState = ensureAdsDay();
       if (isPot) {
@@ -3017,38 +3186,14 @@
         toast('+' + a + ' Искр');
       }
     };
-    if (vkgOn()) {                                               // VK Games: ролик с наградой через VK Bridge, только по нажатию кнопки
-      MUSIC.setMuted(true);
-      VKG.rewarded().then(r => {
-        MUSIC.setMuted(!!save.musicMuted || save.musicVol <= 0);
-        if (r === 'ok') grantReward();
-        else if (r === 'no_ads') toast(T('Реклама сейчас недоступна, попробуйте позже. Если не помогает — отключите расширение блокировки рекламы.', 'No ads available right now, try again later. If it does not help, turn off your ad blocker.'));
-        else if (r === 'failed') toast(T('Не удалось показать рекламу', 'Could not show the ad'));
-      });
-      return;
-    }
-    const rewarded = sdk && sdk.ads && sdk.ads.rewarded;
-    if (rewarded && typeof rewarded.show === 'function') {
-      rewarded.canShow().then(can => {
-        console.log('canShow rewarded:', can);
-        if (!can) { toast('Реклама сейчас недоступна'); return; }
-        rewarded.show().then(result => {
-          console.log('rewarded result:', result);
-          if (result && result.reward) grantReward();
-          else toast('Реклама не просмотрена');
-        }).catch(e => { console.error('rewarded show error:', e); toast('Ошибка показа рекламы'); });
-      }).catch(e => { console.error('canShow error:', e); toast('Реклама недоступна'); });
-      return;
-    }
-    console.log('SDK rewarded not available, using fallback');
-    let t = 5;
-    openModal('<div class="panel win" style="width:560px"><h2 class="out">Реклама</h2><div class="paper adbox"><b id="adt">' + t + '</b><p>Здесь будет рекламный ролик площадки</p></div></div>');
-    const iv = setInterval(() => {
-      t--;
-      const el = $('#adt');
-      if (el) el.textContent = t;
-      if (t <= 0) { clearInterval(iv); closeModal(); grantReward(); }
-    }, 1000);
+    normalAdBusy=true;audioLifecycle.set('rewarded',true);
+    try{
+      const rewarded=await provider();
+      if(save.playerId!==pid)return;
+      if(rewarded&&(isPot?potAdsLeft():adsLeft()))grantReward();
+      else toast(T('Реклама не просмотрена или недоступна','Ad unavailable or not completed'));
+    }catch(e){toast(T('Реклама сейчас недоступна','Ads unavailable right now'));}
+    finally{normalAdBusy=false;audioLifecycle.set('rewarded',false);}
   }
 
   function claimGift() {
@@ -3964,6 +4109,14 @@
     return MB.net.cloud.pushNow(false);
   }
   const ACT = {
+    pets:()=>showPets(),
+    petshop:()=>{petPage='shop';showShop('elemental','pets');},
+    petbuy:d=>{if(Object.hasOwn(MB.PETS,d.k))petConfirm('buy',d.k);},
+    petpack:d=>{if(MB.PET_PACKS[+d.i])petConfirm('pack',null,+d.i);},
+    petconfirm:d=>{closeModal();if(d.o==='buy'&&Object.hasOwn(MB.PETS,d.k))petAction({action:'buy',pet:d.k});else if(d.o==='pack'&&MB.PET_PACKS[+d.i])petAction({action:'pack',pack:+d.i});},
+    petupgrade:d=>{const p=MB.petState(save);if(p.levels[d.k])petAction({action:'upgrade',pet:d.k,level:p.levels[d.k]});},
+    petselect:d=>{const p=MB.petState(save);if(p.levels[d.k])petAction({action:'select',pet:p.active===d.k?null:d.k});},
+    petad:()=>watchPetAd(), petretry:()=>petAction(null,true),
     event: async () => { if (netOn()) await MB.net.cloud.refresh(); closeModal(); showEvent(); },
     tutorialagain: () => { closeModal(); showHub(); if (window.MBTutorial) MBTutorial.restart(); },
     evscrollL: () => evScroll(-1), evscrollR: () => evScroll(1), evnow: () => evCenter(true),
@@ -4638,7 +4791,7 @@
       if (!b.result) b.result = 'lose';
       b.units.forEach(u => {
         const d = bv.units[u.id];
-        if (d) { d.hp = u.hp; d.shield = u.shield; d.alive = u.alive; d.st = []; if (!u.alive) d.pose = 'defeat'; }
+        if (d) { d.hp = u.hp; d.shield = Math.max(u.shield||0,u.petShield||0); d.alive = u.alive; d.st = []; if (!u.alive) d.pose = 'defeat'; }
       });
       finishBattle(bv);
     },
@@ -4736,7 +4889,7 @@
       persist(); closeModal(); if (scene.mode === 'hub') showHub(); toast('Награда: ' + msg.join(', '));
     },
     askreset: () => openModal('<div class="panel win" style="width:560px"><h2 class="out">Сбросить прогресс?</h2><div class="paper" style="text-align:center;font-weight:700">Все герои, вещи и пройденные уровни будут удалены.</div><div class="foot"><button class="btn red" data-act="doreset">Сбросить</button><button class="btn" data-act="close">Отмена</button></div></div>'),
-    doreset: () => { save = MB.newSave(); save.seenIntro = true; persist(); closeModal(); showHub(); },
+    doreset: () => { save = MBExperience.newGuidedSave(MB); save.seenIntro = true; persist(); closeModal(); showHub(); },
     fgeditor: () => showFgEditor(),
     fgloc: d => { FG.sel = fgParts(d.b)[0]; showFgEditor(d.b); },
     fgsel: d => { FG.sel = d.k; showFgEditor(scene.bg); },
@@ -4753,8 +4906,9 @@
   function renderHudToggles() { const t = document.querySelectorAll('.bright .tog'); if (t.length) { t[0].classList.toggle('on', !!(BV && BV.auto)); t[1].classList.toggle('on', clock.speed > 1); } }
   function onClick(e) {
     const el = e.target.closest('[data-act]');
-    if (!el || el.disabled || !ACT[el.dataset.act]) return;
+    if (!el || el.disabled || petBusy || !ACT[el.dataset.act]) return;
     const a = el.dataset.act;
+    if(!MBExperience.allowed(save,a,el.dataset)){toast(T('Откроется после следующих побед в кампании','Unlocks after more campaign victories'));return;}
     const isTab = /^(herotab|filter|clantab|ratetab|treetab|shoptab|fgloc|fgsel|ptpick)$/.test(a);
     const isBack = /^(close|closestats|elixircancel|clanleaveno)$/.test(a);
     if (isTab) SFX.play('ui_tab', 0.62);
@@ -4868,7 +5022,24 @@
     d.st.forEach((s, i) => { const S = MB.STATUS[s]; if (!S) return; const sx = x + 9 + i * 22, sy = y + 26; g.fillStyle = S.color; g.beginPath(); g.arc(sx, sy, 9, 0, 7); g.fill(); g.lineWidth = 2; g.strokeStyle = '#1b120b'; g.stroke(); g.fillStyle = '#1b120b'; g.font = '800 12px ' + UIFONT; g.fillText(S.ch, sx, sy + 4); });
   }
   const tintCache = {};
+  const petImgs={};for(const key of Object.keys(MB.PETS)){const im=new Image();im.src='assets/pets/'+key+'.webp';petImgs[key]=im;}
+  function drawPet(p,x,y,size,cast,bob=5){
+    if(!MB.validPetSnapshot(p))return;const im=petImgs[p.key];if(!im?.complete||!im.naturalWidth)return;
+    const color=MB.PETS[p.key].color,t=clock.t,level=p.level,phase=t/400,cy=y+Math.sin(phase)*bob;
+    const flash=Number.isFinite(cast)?Math.max(0,1-(t-cast)/850):0;
+    g.save();
+    if(level>=10||flash>0){const r=size*(.35+level/150+flash*.2),gr=g.createRadialGradient(x,cy,0,x,cy,r);gr.addColorStop(0,color+'70');gr.addColorStop(1,color+'00');g.fillStyle=gr;g.fillRect(x-r,cy-r,r*2,r*2);}
+    if(level>=30){g.strokeStyle=color;g.globalAlpha=.35+flash*.45;g.lineWidth=level===60?3:1.5;g.beginPath();g.ellipse(x,cy+size*.28,size*.40,size*.14,0,0,Math.PI*2);g.stroke();g.globalAlpha=1;}
+    if(level>=20){const n=Math.min(10,Math.floor(level/6));g.fillStyle=color;for(let i=0;i<n;i++){const a=i*6.283/n+t/1300;g.globalAlpha=.35+.35*Math.sin(a*2)**2;g.beginPath();g.arc(x+Math.cos(a)*size*.48,cy+Math.sin(a)*size*.4,level>=50?3:2,0,6.283);g.fill();}g.globalAlpha=1;}
+    const scale=1+flash*.12,w=size*scale;g.drawImage(im,x-w/2,cy-w/2,w,w);
+    if(level===60){g.shadowColor=color;g.shadowBlur=15;g.fillStyle='#ffdf8a';g.font='800 16px '+UIFONT;g.textAlign='center';g.fillText('✦ 60 ✦',x,cy+size*.55);}
+    g.restore();
+  }
+  let ambientBg='';
   function draw() {
+    if(scene.bg!==ambientBg&&/^fon_[a-zA-Z0-9_]+$/.test(scene.bg||'')){
+      ambientBg=scene.bg;document.body.style.setProperty('--mb-ambient-bg','url("assets/bg/'+ambientBg+'.jpg")');
+    }
     g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, W, H);
     const bg = ART.bg(scene.bg);
     let shx = 0, shy = 0;
@@ -4879,6 +5050,7 @@
     if (scene.mode === 'fg') { g.fillStyle = 'rgba(0,0,0,.12)'; g.fillRect(-10, -10, W + 20, H + 20); drawFgParts(g, true); }
     if (scene.mode === 'hub') {
       g.fillStyle = 'rgba(15,9,5,.2)'; g.fillRect(-10, -10, W + 20, H + 20);
+      drawPet(MB.petSnapshot(save),120,370,104,undefined,2.5);
       let list = save.team.filter(k => save.unlocked.indexOf(k) >= 0).slice(0, 3);
       if (!list.length) list = save.unlocked.slice(0, 3);
       const xs = [330, 190, 480], ys = [560, 600, 610];
@@ -4889,6 +5061,7 @@
       });
     }
     if (scene.mode === 'battle' && BV) {
+      drawPet(BV.b.pet,97,270,118,BV.petCast);
       const list = Object.values(BV.units).sort((a, b) => a.y - b.y), pulse = 0.5 + 0.5 * Math.sin(clock.t / 160);
       list.forEach(d => {
         if (d.summonAt != null) {
@@ -5113,9 +5286,17 @@
     }, { passive: false });
   }
   // VK Games: при сворачивании/закрытии игры звук должен замолкать (правило площадки)
-  if (window.VKG && VKG.active) {
-    VKG.onHide = () => { try { MUSIC.setMuted(true); } catch (e) { /* */ } };
-    VKG.onShow = () => { try { MUSIC.setMuted(!!save.musicMuted || save.musicVol <= 0); } catch (e) { /* */ } };
+  const audioLifecycle=MBExperience.lifecycle(hidden=>{MUSIC.setSuspended(hidden);SFX.setSuspended(hidden);},{document:document.hidden,vk:!!window.VKG?.viewHidden});
+  const syncAudioVisibility=()=>audioLifecycle.set('document',!!document.hidden||document.visibilityState==='hidden');
+  if(audioLifecycle.isHidden()){MUSIC.setSuspended(true);SFX.setSuspended(true);}
+  document.addEventListener('visibilitychange',syncAudioVisibility);
+  window.addEventListener('pagehide',()=>audioLifecycle.set('page',true));
+  window.addEventListener('pageshow',()=>{syncAudioVisibility();audioLifecycle.set('page',false);});
+  document.addEventListener('freeze',()=>audioLifecycle.set('freeze',true));
+  document.addEventListener('resume',()=>{syncAudioVisibility();audioLifecycle.set('freeze',false);});
+  if(window.VKG?.active){
+    VKG.onHide=()=>audioLifecycle.set('vk',true);
+    VKG.onShow=()=>{syncAudioVisibility();audioLifecycle.set('vk',false);};
   }
   window.addEventListener('load', async function () {
     cv = $('#cv'); g = cv.getContext('2d'); ui = $('#ui'); modal = $('#modal');
@@ -5150,7 +5331,7 @@ cv.addEventListener('click', onCanvas); cv.addEventListener('pointerdown', onDow
     save = loadSave();
     if (pkb && pkb.key && save.playerId && save.playerId !== pkb.id) {
       try { localStorage.setItem(SAVE_KEY + '_backup_' + save.playerId, JSON.stringify(save)); } catch(e) { ui.textContent='Не удалось создать резервную копию. Перезагрузите игру.'; return; }
-      save = MB.newSave();
+      save = MBExperience.newGuidedSave(MB);
     }
     if (pkb && pkb.key) {
       save.playerId=pkb.id; save.cloudKey=pkb.key; save.authSource='platform'; save.authVerified=true;
