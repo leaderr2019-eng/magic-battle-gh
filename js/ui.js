@@ -511,9 +511,11 @@
   function handleCloudRestore(remote) {
     const go = () => {
       if (Number(remote.data?._bossRev||0)<Number(save._bossRev||0)) return;
+      if (Number(remote.data?._payCreditRev||0)<Number(save._payCreditRev||0)) return;
       if (!gameAssetsReady || BV || trainingStarting) { setTimeout(go, 5000); return; }          // бой не прерываем
       if (save._tutorialSettled && remote.data?._tutorialAttempt?.id === save._tutorialSettled &&
           Number(remote.data._yooCreditRev||0)<=Number(save._yooCreditRev||0) &&
+          Number(remote.data._payCreditRev||0)<=Number(save._payCreditRev||0) &&
           Number(remote.data._bossRev||0)<=Number(save._bossRev||0) &&
           MB.net.cloud.progressScore(remote.data)<=MB.net.cloud.progressScore(save)) { persist(); return; }
       if (applyRemoteSave(remote.data, 'cloud')) {
@@ -530,6 +532,11 @@
     MB.net.state.onAuthProblem = code => { if (authToastShown) return; authToastShown = true; toast(errText({ code: code })); };
     MB.net.wake().then(() => { pushRating(true); healClan(); });
     MB.net.cloud.start(() => save, { onRestore: handleCloudRestore }).then(async()=>{
+      if(MB.net.donationPending(save)) {
+        // Do not upload a pre-transaction local save while a receipt is unresolved.
+        const resume=()=>{if(!gameAssetsReady||BV||trainingStarting){setTimeout(resume,1000);return;} if(MB.net.donationPending(save)) performDonationV2(null);};
+        resume(); return;
+      }
       if(!save.playerId||!MB.net.cloud.status().rev)return;
       try{
         const j=bossJournal();
@@ -1970,6 +1977,24 @@
   let bossBusy=false;
   async function bossRequest(path,payload){const pid=save.playerId;const r=await MB.net.api('POST',path,{...payload,protocol:MB.CLAN_PROTOCOL,playerId:pid},{timeoutMs:40000,retries:0});if(save.playerId!==pid)throw Error('account_changed');return r;}
   function acceptBossResponse(r){const prefs=Object.fromEntries(['auto','speed','musicMuted','musicVol','sfxVol','sfxMuted','lang'].map(k=>[k,save[k]]));if(!r?.save?.data||(r.save.data.playerId&&r.save.data.playerId!==save.playerId)||!applyRemoteSave(r.save.data,'boss'))throw Error('boss_save_missing');Object.assign(save,prefs);MB.net.cloud.acceptBoss(r.save);if(r.clan)MB.net.applySnapshot(save,r.clan);persist();}
+  async function performDonationV2(n) {
+    if (MB.net.donationBusy()) return;
+    try {
+      const r=await MB.net.donateV2(save,n, response=>{
+        for(const k of ['_bossRev','_yooCreditRev','_payCreditRev']) {
+          if(Number(response.save?.data?.[k]||0)<Number(save[k]||0))throw Error('newer_local_credit');
+        }
+        acceptBossResponse(response);
+        // Persist before the outbox entry is removed; storage errors retain the receipt.
+        localStorage.setItem(SAVE_KEY,JSON.stringify(save));
+      });
+      if(save.clan)showClanHall();else showHub();
+      if(r.notApplied)toast(T('Данные изменились. Взнос не списан; повторите при необходимости.','Data changed. Donation not debited; retry if needed.'));
+      else toast(T('Взнос подтверждён сервером','Donation confirmed by server'));
+    } catch(e) {
+      toast(MB.net.donationPending(save)?T('Взнос ожидает подтверждения. Нажмите любую кнопку для повторной проверки.','Donation is awaiting confirmation. Click any button to retry.'):errText(e));
+    }
+  }
   async function recoverBossPending(){
     const j=bossJournal();if(!j||!['finish','buy'].includes(j.phase))return true;
     const r=await bossRequest(j.phase==='buy'?'/boss/key':'/clans/'+enc(j.clanId)+'/battle',j.payload);
@@ -3344,7 +3369,7 @@
     }
     persist();
     const info = MB.clanBossInfo(clan), keys = MB.clanKeys(save); persist();
-    const expNeed = MB.CLAN.expFor(clan.lvl), hpPct = Math.max(0, Math.round(100 * clan.bossHp / info.maxHp));
+    const expNeed = MB.CLAN.expFor(Math.min(20,clan.lvl)), expShown=Math.max(0,Math.min(expNeed,Number(clan.exp)||0)), hpPct = Math.max(0, Math.round(100 * clan.bossHp / info.maxHp));
     const totalSparksBon = MB.clanSparksBonus(save);
     const resetTargetMs = (weekTick && weekTick.nextMs) || MB.nextMondayMs(now());
     const resetLeftMs = Math.max(0, resetTargetMs - Date.now());
@@ -3513,7 +3538,7 @@
           '<div class="clan-emb-box">' + ART.clanEmblem(clan.emblem, 78) + '</div>' +
           '<div style="flex:1">' +
             '<h2 class="out" style="text-align:left;margin:0;font-size:24px">Уровень ' + clan.lvl + ' · <span style="font-size:16px;color:#ffd45e">Ваша роль: ' + (MB.CLAN_ROLE_NAME[myRole] || 'Участник') + '</span></h2>' +
-            '<div class="expbar" style="margin:6px 0"><i style="width:' + Math.min(100, Math.round(100 * clan.exp / expNeed)) + '%"></i><span>Опыт: ' + clan.exp + ' / ' + expNeed + '</span></div>' +
+            '<div class="expbar" style="margin:6px 0"><i style="width:' + Math.min(100, Math.round(100 * expShown / expNeed)) + '%"></i><span>Опыт: ' + expShown + ' / ' + expNeed + '</span></div>' +
             '<div class="note">Бонус к Искрам: <b style="color:#ffd45e">+' + totalSparksBon + '%</b> · Ваш вклад: <b>' + (clan.myContrib || 0) + '</b></div>' +
             (clan.desc ? '<div class="clan-desc-box" title="' + clan.desc.replace(/"/g, '&quot;') + '">' + clan.desc.replace(/</g, '&lt;') + '</div>' : '') + (isLeader ? '<div style="margin-top:5px;display:flex;gap:6px"><button type="button" class="btn small" data-act="claneditdesc" style="min-height:28px;padding:1px 9px;font-size:12px">✎ ' + (clan.desc ? 'Изменить описание' : 'Добавить описание') + '</button><button type="button" class="btn small gold" data-act="clantop" style="min-height:28px;padding:1px 9px;font-size:12px">🏆 Топ кланов</button></div>' : '<div style="margin-top:5px"><button type="button" class="btn small gold" data-act="clantop" style="min-height:28px;padding:1px 9px;font-size:12px">🏆 Топ кланов</button></div>') +
           '</div>' +
@@ -4337,7 +4362,9 @@
         '</div></div>');
     },
     clandonate: d => {
-      const n = +d.n, cost = MB.CLAN.donateOre * n; if (!save.clan || save.ore < cost) return;
+      const n = +d.n, cost = MB.CLAN.donateOre * n;
+      if(netOn() && MB.net.donationV2Enabled(save)) { performDonationV2(n); return; }
+      if (!save.clan || save.ore < cost) return;
       save.ore -= cost;
       const ups = MB.clanAddExp(save, MB.CLAN.donateExp * n);
       MB.clanAddActivity(save, 10 * n, 10 * n);
@@ -4755,6 +4782,8 @@
     const el = e.target.closest('[data-act]');
     if (!el || el.disabled || !ACT[el.dataset.act]) return;
     const a = el.dataset.act;
+    if(MB.net && MB.net.donationBusy && MB.net.donationBusy())return;
+    if(MB.net && MB.net.donationPending && MB.net.donationPending(save)){e.stopPropagation();performDonationV2(null);return;}
     const isTab = /^(herotab|filter|clantab|ratetab|treetab|shoptab|fgloc|fgsel|ptpick)$/.test(a);
     const isBack = /^(close|closestats|elixircancel|clanleaveno)$/.test(a);
     if (isTab) SFX.play('ui_tab', 0.62);

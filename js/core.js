@@ -1215,13 +1215,14 @@
   };
   MB.clanAddExp = function (save, n) {
     const c = save.clan; if (!c) return 0;
-    c.exp += n; let ups = 0;
-    while (c.exp >= MB.CLAN.expFor(c.lvl)) {
+    c.exp = Math.max(0, Math.floor(Number(c.exp) || 0)) + Math.max(0, Math.floor(Number(n) || 0)); let ups = 0;
+    while (c.lvl < 20 && c.exp >= MB.CLAN.expFor(c.lvl)) {
       c.exp -= MB.CLAN.expFor(c.lvl);
       c.lvl++;
       c.pts = (c.pts || 0) + 1;
       ups++;
     }
+    if (c.lvl >= 20) c.exp = Math.min(1600, c.exp);
     return ups;
   };
   MB.clanBuildLvl = function (save, key) {
