@@ -512,11 +512,11 @@
   }
   function handleCloudRestore(remote) {
     const go = () => {
-      if (Number(remote.data?._bossRev||0)<Number(save._bossRev||0) || Number(remote.data?._petRev||0)<Number(save._petRev||0)) return;
-      if (!gameAssetsReady || BV || trainingStarting || petBusy) { setTimeout(go, 5000); return; }          // бой не прерываем
+      if (Number(remote.data?._bossRev||0)<Number(save._bossRev||0) || Number(remote.data?._petRev||0)<Number(save._petRev||0) || Number(remote.data?._forgeRev||0)<Number(save._forgeRev||0)) return;
+      if (!gameAssetsReady || BV || trainingStarting || petBusy || forgeBusy) { setTimeout(go, 5000); return; }          // бой не прерываем
       if (save._tutorialSettled && remote.data?._tutorialAttempt?.id === save._tutorialSettled &&
           Number(remote.data._yooCreditRev||0)<=Number(save._yooCreditRev||0) &&
-          Number(remote.data._bossRev||0)<=Number(save._bossRev||0) && Number(remote.data._petRev||0)<=Number(save._petRev||0) &&
+          Number(remote.data._bossRev||0)<=Number(save._bossRev||0) && Number(remote.data._petRev||0)<=Number(save._petRev||0) && Number(remote.data._forgeRev||0)<=Number(save._forgeRev||0) &&
           MB.net.cloud.progressScore(remote.data)<=MB.net.cloud.progressScore(save)) { persist(); return; }
       if (applyRemoteSave(remote.data, 'cloud')) {
         persist(); closeModal(); showHub(); resumeTrainingPrep(); pushRating(true);
@@ -1596,6 +1596,101 @@
       (it.up ? '<u>+' + it.up + '</u>' : '') + (it.rank ? '<b class="rk">' + '★'.repeat(it.rank) + '</b>' : '') + (own && !opts.noOwner ? '<q style="' + ART.ptStyle(own, 20) + '" title="' + T('Надето: ', 'Equipped: ') + heroLoc(own, 'name') + '"></q>' : '') + '</div>';
   }
 
+  let forgeFilter='all',forgeFilterOpen=false,forgeSel=[],forgePending=null,forgeLast=null,forgeBusy=false;
+  const forgeEnabled=()=>window.MB_FORGE_ENABLED===true&&!window.Capacitor&&!/^ya_/i.test(save.playerId||'');
+  const forgeJournalKey=()=> 'mb_forge_operation_v1_'+save.playerId;
+  function forgeJournal(){try{return JSON.parse(localStorage.getItem(forgeJournalKey()))||null;}catch(e){return null;}}
+  function setForgeJournal(v){if(v)localStorage.setItem(forgeJournalKey(),JSON.stringify(v));else localStorage.removeItem(forgeJournalKey());}
+  const forgeNames=['Common','Uncommon','Rare','Epic','Legendary'];
+  const forgeName=r=>I18N.lang==='en'?forgeNames[r]:MB.RARITY[r].name;
+  const forgeSlot=it=>I18N.lang==='en'?({weapon:'Weapon',helmet:'Helmet',chest:'Chestplate',gloves:'Gloves',boots:'Boots',amulet:'Amulet'}[it.slot]):MB.itemName(it);
+  const forgeCoin=n=>'<img class="forge-gem" src="assets/ui/gem.webp" alt="">'+fmtN(n);
+  const forgeError=e=>({five:T('Выберите ровно 5 разных предметов','Select exactly 5 different items'),rarity:T('Нужны предметы одной редкости','Items must have the same rarity'),unavailable:T('Один из предметов уже недоступен','An item is no longer available'),gems:T('Не хватает изумрудов','Not enough gems')})[(e.code||e.message||'').replace(/^forge_/,'')]||T('Не удалось подтвердить ковку. Повторите проверку результата.','Could not confirm forging. Retry to check the result.');
+  function forgeAvailable(r=forgeFilter){
+    return save.bag.filter(it=>MBForge.available(save,it)&&(r==='all'||it.r===r)).sort((a,b)=>a.r-b.r||a.id-b.id);
+  }
+  function forgeItemArt(it){return ART.itemIcon(it,heroTab);}
+  function forgeItemTitle(it){
+    return forgeSlot(it)+' · '+forgeName(it.r)+' · '+T('глава ','chapter ')+it.ch+' · '+MB.itemLines(it).join(', ');
+  }
+  function showForge(keep=false){
+    if(!forgeEnabled()){showHub();return;}
+    const pending=forgeJournal();
+    const sc=keep?ui.querySelector('.forge-inv-scroll')?.scrollTop||0:0;
+    closeModal();forgePending=null;scene={mode:'menu',bg:'fon_menu'};BV=null;MUSIC.sync('menu');clock.speed=1;
+    forgeSel=forgeSel.filter(id=>MBForge.eligible(save,MB.findItem(save,id))).slice(0,5);
+    const r=forgeSel.length?MB.findItem(save,forgeSel[0]).r:null;
+    forgeSel=forgeSel.filter(id=>MBForge.eligible(save,MB.findItem(save,id),r));
+    const items=forgeSel.map(id=>MB.findItem(save,id)),cost=r===null?null:MBForge.COSTS[r];
+    const available=forgeAvailable();
+    const recipes=MBForge.COSTS.map((c,i)=>'<div class="forge-recipe'+(i===r?' active':'')+'" title="'+forgeName(i)+' → '+forgeName(i+1)+'" style="--from:'+MB.RARITY[i].color+';--to:'+MB.RARITY[i+1].color+'"><span class="forge-recipe-colors"><i></i><b>→</b><i></i></span><span class="forge-recipe-price">'+forgeCoin(c)+'</span></div>').join('');
+    const cards=available.map(it=>{
+      const selected=forgeSel.includes(it.id),legend=it.r===4;
+      const title=forgeItemTitle(it)+(legend?' · '+T('Высшая редкость','Highest rarity'):'');
+      return '<button class="forge-inv-card'+(selected?' selected':'')+(legend?' max-rarity':'')+'" data-act="forgepick" data-id="'+it.id+'" aria-pressed="'+selected+'" title="'+esc(title)+'" style="--rar:'+MB.RARITY[it.r].color+';'+slotBg(it)+'"'+(legend||forgeBusy||pending?' disabled':'')+'><span class="forge-item-img">'+forgeItemArt(it)+'</span><span class="forge-item-name">'+forgeSlot(it)+'</span><small>'+T('Гл. ','Ch. ')+it.ch+' · +'+(it.up||0)+(it.rank?' · '+'★'.repeat(it.rank):'')+'</small>'+(selected?'<span class="forge-check">✓</span>':'')+'</button>';
+    }).join('');
+    const sockets=Array.from({length:5},(_,i)=>{const a=items[i];return a?'<button class="forge-socket filled" data-act="forgepick" data-id="'+a.id+'" title="'+T('Убрать ','Remove ')+esc(forgeSlot(a))+'" style="'+slotBg(a)+'"'+(forgeBusy||pending?' disabled':'')+'>'+forgeItemArt(a)+'<small>×</small></button>':'<div class="forge-socket"><span>+</span></div>';}).join('');
+    const filterLabel=forgeFilter==='all'?T('Все редкости','All rarities'):forgeName(forgeFilter);
+    const filterOptions=['all',0,1,2,3,4].map(f=>'<button class="forge-filter-option'+(f===forgeFilter?' current':'')+'" data-act="forgefilter" data-r="'+f+'">'+(f==='all'?T('Все редкости','All rarities'):'<i style="background:'+MB.RARITY[f].color+'"></i>'+forgeName(f))+'</button>').join('');
+    const last=forgeLast;
+    const result='<div class="forge-result-frame'+(last?' revealed':'')+'"'+(last?' style="'+slotBg(last)+'" title="'+esc(forgeItemTitle(last))+'"':'')+'>'+(last?forgeItemArt(last):'')+'</div>';
+    const reason=pending&&!forgeBusy?T('Проверьте результат предыдущей ковки','Check your previous forging result'):forgeBusy?T('Ковка…','Forging…'):items.length<5?T('Выберите 5 предметов одной редкости','Select 5 items of the same rarity'):save.gems<cost?T('Не хватает изумрудов','Not enough gems'):T('Тип нового предмета определяется случайно','Item type is determined randomly');
+    ui.innerHTML=topbar('', 'hub')+'<section class="forge-page'+(forgeBusy?' forging':'')+'"><section class="forge-panel forge-station"><div class="forge-heading"><h2>'+T('Кузня','Forge')+'</h2></div><div class="forge-scene"><div class="forge-born"><img src="assets/sprites/gnome_idle.webp" class="forge-born-idle" alt="'+T('Борн','Born')+'"><img src="assets/sprites/gnome_special.webp" class="forge-born-hit" alt=""></div><div class="forge-result"><h3>'+T('Результат ковки','Forge result')+'</h3>'+result+(last?'<span class="forge-result-name" style="color:'+MB.RARITY[last.r].color+'">'+esc(forgeSlot(last))+'</span>':'')+'</div><img class="forge-anvil-img" src="assets/forge/anvil.webp" alt="'+T('Наковальня','Anvil')+'"><div class="forge-sparks">'+Array.from({length:9},(_,i)=>'<i style="--a:'+(i*40)+'deg;--d:'+(35+i%3*13)+'px"></i>').join('')+'</div></div><h3 class="forge-section-title">'+T('Стоимость ковки','Forging cost')+'</h3><div class="forge-recipes">'+recipes+'</div><h3 class="forge-section-title">'+T('Материалы для ковки','Forging materials')+' <span>'+items.length+'/5</span></h3><div class="forge-sockets">'+sockets+'</div><div class="forge-footer"><button class="btn gold" data-act="'+(pending?'forgeretry':'forgeconfirm')+'"'+(forgeBusy||(!pending&&(items.length!==5||save.gems<cost))?' disabled':'')+'>'+(pending?T('Проверить результат','Check result'):T('Сковать','Forge')+(cost===null?'':' '+forgeCoin(cost)))+'</button><span class="forge-state">'+reason+'</span></div></section><section class="forge-panel forge-inventory"><div class="forge-heading"><h2>'+T('Снаряжение','Equipment')+'</h2><div class="forge-filter"><button class="btn small" data-act="forgefiltertoggle" aria-expanded="'+forgeFilterOpen+'"'+(forgeBusy||pending?' disabled':'')+'>'+filterLabel+' <span>▾</span></button>'+(forgeFilterOpen?'<div class="forge-filter-menu">'+filterOptions+'</div>':'')+'</div></div><h3 class="forge-inv-sub">'+T('Доступные материалы','Available materials')+'</h3><div class="forge-inv-scroll">'+(cards||'<div class="forge-empty">'+T('Нет свободных предметов этой редкости.','No available items of this rarity.')+'</div>')+'</div></section></section>';
+    applyUILang();
+    const list=ui.querySelector('.forge-inv-scroll');if(list)list.scrollTop=sc;
+  }
+  function forgePick(id){
+    if(forgeBusy||forgeJournal()||!forgeEnabled())return;
+    const it=MB.findItem(save,id);
+    if(forgeSel.includes(id))forgeSel=forgeSel.filter(x=>x!==id);
+    else{
+      if(!MBForge.eligible(save,it)){toast(T('Этот предмет нельзя перековать','This item cannot be forged'));return;}
+      if(forgeSel.length&&MB.findItem(save,forgeSel[0]).r!==it.r){toast(T('Нужны предметы одной редкости','Items must have the same rarity'));return;}
+      if(forgeSel.length>=5){toast(T('Уже выбрано 5 предметов','5 items are already selected'));return;}
+      forgeSel.push(id);forgeLast=null;
+    }
+    forgeFilterOpen=false;showForge(true);
+  }
+  function forgeConfirm(){
+    if(forgeBusy||forgeJournal()||!forgeEnabled())return;
+    try{
+      const p=MBForge.preview(save,forgeSel);
+      if(save.gems<p.cost)throw Error('gems');
+      forgePending=forgeSel.slice();
+      openModal('<div class="panel win forge-confirm"><h2 class="out">'+T('Подтвердите ковку','Confirm forging')+'</h2><div class="paper"><div class="forge-confirm-list">'+p.items.map(it=>'<span class="forge-confirm-item" style="'+slotBg(it)+'">'+forgeItemArt(it)+'</span>').join('')+'</div><p>'+T('Пять выбранных предметов будут уничтожены. Новый предмет будет следующей редкости, без заточки и звёзд.','The five selected items will be consumed. The result will be one rarity higher, with no upgrades or stars.')+'</p><p class="forge-confirm-cost">'+T('Стоимость: ','Cost: ')+forgeCoin(p.cost)+'</p></div><div class="foot"><button class="btn" data-act="close">'+T('Отмена','Cancel')+'</button><button class="btn gold" data-act="forgecommit">'+T('Сковать','Forge')+' '+forgeCoin(p.cost)+'</button></div></div>');
+    }catch(e){toast(forgeError(e));}
+  }
+  async function forgeCommit(retry=false){
+    if(forgeBusy||!forgeEnabled()||BV||trainingStarting||petBusy||normalAdBusy)return;
+    const existing=forgeJournal();
+    if(retry?!existing:(!forgePending||!modal.classList.contains('on')||existing))return;
+    if(!netOn()){toast(forgeError(Error('cloud_sync_required')));return;}
+    const pid=save.playerId,body=retry?existing:{id:bossUuid(),items:forgePending.slice()};
+    forgePending=null;forgeBusy=true;forgeLast=null;forgeFilterOpen=false;showForge(true);
+    let locked=false;
+    try{
+      locked=await MB.net.cloud.lockBoss(!retry);
+      if(!locked||save.playerId!==pid)throw Error('cloud_sync_required');
+      setForgeJournal(body);
+      const r=await MB.net.api('POST','/forge/craft',{...body,playerId:pid},{timeoutMs:40000,retries:0});
+      if(save.playerId!==pid||r?.receipt?.id!==body.id||!r.receipt.item)throw Error('forge_storage_unavailable');
+      acceptBossResponse(r);
+      setForgeJournal(null);forgeSel=[];forgeLast=r.receipt.item;
+      SFX.play('hit_hammer',0.78);
+      await new Promise(resolve=>setTimeout(resolve,800));
+      SFX.play('gem_gain',0.65);
+    }catch(e){
+      if(save.playerId===pid){
+        if([400,403,422].includes(e.status))setForgeJournal(null);
+        toast(forgeError(e));
+      }
+    }finally{
+      if(locked)MB.net.cloud.unlockBoss();
+      forgeBusy=false;
+      if(save.playerId===pid&&ui.querySelector('.forge-page'))showForge(true);
+    }
+  }
+
   /* ---------- Elemental companions ---------- */
   let petBusy=false, petPage='pets', petTimeOffset=0;
   const petJournalKey=()=> 'mb_pet_operation_v1_'+save.playerId;
@@ -1708,12 +1803,13 @@
       '<div class="hubtitle imgtitle"><span class="title-shimmer-wrap" style="--logo-url:url(\x27assets/ui/title_logo.png\x27)">' +'<img src="assets/ui/title_logo.png" alt="Heroes of Astoria: Magic Battle">' +'<span class="title-shimmer-beam" aria-hidden="true"></span>' +'</span></div>' +
       '<button class="pava" data-act="profile" title="' + t('profile') + '">' + pt(av, '', '<b>' + MB.accountLevel(save) + '</b>', 62) + '<span class="pnick">' + (save.name || '') + '</span></button>' +
       (Date.now() >= MB.EVENT.start ? evHubBtn() : '') +
-      '<div class="hubmenu">' +
+      '<div class="hubmenu'+(forgeEnabled()?' with-forge':'')+'">' +
       '<button class="btn green hb" data-act="campaign" title="' + t('campaign') + '">' + mImg('mnu_swords.png') + '</button>' +
       '<button class="btn hb pet-menu-btn" data-act="pets" aria-label="'+T('Питомцы','Companions')+'" title="'+T('Питомцы','Companions')+'"><img src="assets/pets/menu.webp" alt=""></button>' +
       '<button class="btn blue hb" data-act="heroes" title="' + t('heroes') + '">' + mImg('mnu_helm.png') + (freeTotal() ? '<span class="dot">' + freeTotal() + '</span>' : '') + '</button>' +
       '<button class="btn red hb" data-act="lair" title="' + t('lair') + '">' + mImg('mnu_skull.png') + (save.bosses[1] ? '' : '<span class="lk">' + ic('lock') + '</span>') + '</button>' +
       '<button class="btn purple hb" data-act="coliseum" title="' + t('coliseum') + '">' + mImg('mnu_shield_round.png') + (MB.coliseumOpen(save) ? '' : '<span class="lk">' + ic('lock') + '</span>') + '</button>' +
+      (forgeEnabled()?'<button class="btn copper hb forge-menu-btn" data-act="forge" aria-label="'+T('Кузня','Forge')+'" title="'+T('Кузня','Forge')+'"><img class="mb-ic" src="assets/forge/anvil.webp" alt=""></button>':'') +
       '<button class="btn gold pale hb" data-act="shop" title="' + t('shop') + '">' + mImg('mnu_bag.png') + (shopFreeLeft() ? '<span class="dot">' + shopFreeLeft() + '</span>' : '') + '</button>' +
       '<button class="btn copper hb" data-act="rating" title="' + t('rating') + '">' + mImg('mnu_trophy.png') + '</button>' +
       '<button class="btn blue hb" data-act="clans" title="' + t('clans') + '">' + mImg('mnu_shield_herald.png') + (save.bosses[4] ? (save.clan && (MB.clanKeys(save) > 0 || MB.clanHasRewards(save)) ? '<span class="dot">!</span>' : '') : '<span class="lk">' + ic('lock') + '</span>') + '</button>' +
@@ -4113,6 +4209,13 @@
     petshop:()=>{petPage='shop';showShop('elemental','pets');},
     petbuy:d=>{if(Object.hasOwn(MB.PETS,d.k))petConfirm('buy',d.k);},
     petpack:d=>{if(MB.PET_PACKS[+d.i])petConfirm('pack',null,+d.i);},
+    forge:()=>{if(!forgeBusy&&forgeEnabled()){forgeSel=[];forgeLast=null;forgeFilter='all';forgeFilterOpen=false;showForge();}},
+    forgefiltertoggle:()=>{if(!forgeBusy){forgeFilterOpen=!forgeFilterOpen;showForge(true);}},
+    forgefilter:d=>{if(forgeBusy)return;const r=d.r==='all'?'all':Number(d.r);if(r==='all'||(Number.isInteger(r)&&r>=0&&r<=4)){forgeFilter=r;forgeFilterOpen=false;showForge();}},
+    forgepick:d=>forgePick(Number(d.id)),
+    forgeconfirm:()=>forgeConfirm(),
+    forgecommit:()=>forgeCommit(),
+    forgeretry:()=>forgeCommit(true),
     petconfirm:d=>{closeModal();if(d.o==='buy'&&Object.hasOwn(MB.PETS,d.k))petAction({action:'buy',pet:d.k});else if(d.o==='pack'&&MB.PET_PACKS[+d.i])petAction({action:'pack',pack:+d.i});},
     petupgrade:d=>{const p=MB.petState(save);if(p.levels[d.k])petAction({action:'upgrade',pet:d.k,level:p.levels[d.k]});},
     petselect:d=>{const p=MB.petState(save);if(p.levels[d.k])petAction({action:'select',pet:p.active===d.k?null:d.k});},
@@ -4906,7 +5009,7 @@
   function renderHudToggles() { const t = document.querySelectorAll('.bright .tog'); if (t.length) { t[0].classList.toggle('on', !!(BV && BV.auto)); t[1].classList.toggle('on', clock.speed > 1); } }
   function onClick(e) {
     const el = e.target.closest('[data-act]');
-    if (!el || el.disabled || petBusy || !ACT[el.dataset.act]) return;
+    if (!el || el.disabled || petBusy || forgeBusy || !ACT[el.dataset.act]) return;
     const a = el.dataset.act;
     if(!MBExperience.allowed(save,a,el.dataset)){toast(T('Откроется после следующих побед в кампании','Unlocks after more campaign victories'));return;}
     const isTab = /^(herotab|filter|clantab|ratetab|treetab|shoptab|fgloc|fgsel|ptpick)$/.test(a);
