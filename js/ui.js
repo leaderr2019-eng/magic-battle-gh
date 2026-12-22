@@ -177,9 +177,9 @@
           'She seeks her grandmother’s ancient bow, said to be hidden somewhere on Crystal Peak.'
         ],
         skills: [
-          { name: 'Fire Arrow', desc: 'Basic attack on one target.' },
+          { name: 'Fire Arrow', desc: '100% Attack. On a burning target, adds a burn stack (max 3) and refreshes it for 3 turns.' },
           { name: 'Arrow Rain', desc: '70% Attack to all enemies.' },
-          { name: 'Ignite', desc: '110% Attack and burn for 3 turns.' }
+          { name: 'Ignite', desc: '110% Attack and burn for 3 turns. Damage: 130%, 80%, 40% of a poison tick. Up to 3 stacks: 130/170/200% initial damage, then decay. Fire Arrow reinforces and refreshes burn.' }
         ]
       }
     },
@@ -254,7 +254,7 @@
   const RARITY_EN = ['Common', 'Uncommon', 'Rare', 'Epic', 'Legendary'];
   const LAIR_EN = ['Normal', 'Hard', 'Nightmare'];
   const SLOT_EN = { weapon: 'Weapon', helmet: 'Helmet', chest: 'Armor', gloves: 'Gloves', boots: 'Boots', amulet: 'Amulet' };
-  const STATUS_EN = { poisonImmune: 'Poison immunity', poison: 'Poison', freeze: 'Freeze', curse: 'Curse', warcry: 'War Cry', stance: 'Stance', stun: 'Stun', enrage: 'Enrage', noheal: 'No healing', rage: 'Rage' };
+  const STATUS_EN = { poisonImmune: 'Poison immunity', poison: 'Poison', burn: 'Burn', freeze: 'Freeze', curse: 'Curse', warcry: 'War Cry', stance: 'Stance', stun: 'Stun', enrage: 'Enrage', noheal: 'No healing', rage: 'Rage' };
   const CHEST_EN = { wood: 'Wooden Chest', green: 'Green Chest', blue: 'Blue Chest', purple: 'Purple Chest', gold: 'Golden Chest' };
   const POTION_EN = { s: 'Small Energy Flask', m: 'Medium Energy Flask', l: 'Large Energy Flask' };
 
@@ -2348,12 +2348,13 @@
   }
 
   /* ---------- Бой: цикл ---------- */
-  function applySnap(d, s) { d.hp = s.hp; d.shield = s.shield; d.st = s.st; if (!s.alive && d.alive) { d.alive = false; d.pose = 'defeat'; if (d.u.boss) SFX.play('boss_defeat', 0.86); else if (d.u.side === 'enemy') SFX.play('enemy_defeat', 0.74); else SFX.play('unit_defeat', 0.76); if (d.u.side === 'enemy') { sleep(700).then(() => tween(d, 'alpha', 0, 600)); } } }
+  function applySnap(d, s) { d.hp = s.hp; d.shield = s.shield; d.st = s.st; d.burn = s.burn || null; if (!s.alive && d.alive) { d.alive = false; d.pose = 'defeat'; if (d.u.boss) SFX.play('boss_defeat', 0.86); else if (d.u.side === 'enemy') SFX.play('enemy_defeat', 0.74); else SFX.play('unit_defeat', 0.76); if (d.u.side === 'enemy') { sleep(700).then(() => tween(d, 'alpha', 0, 600)); } } }
   function floatText(d, text, color, size, dy) { if (!BV) return; BV.floats.push({ x: d.x + (Math.random() * 30 - 15), y: d.y - d.h - 10 + (dy || 0), text: text, color: color, size: size || 30, t0: clock.t }); }
   // картинка-эффект: o.bottom — привязка к ногам, o.glow — цвет ореола, o.rise — всплывает вверх
   function sfx(name, x, y, w, ms, o) { if (!BV || !ART.fx(name)) return false; BV.sfx.push(Object.assign({ name: name, x: x, y: y, w: w, ms: ms, t0: clock.t }, o || {})); return true; }
   function statusFx(d, st) {
     if (st === 'poison') sfx('poison', d.x, d.y - d.h * 0.55, Math.min(200, Math.max(140, d.w * 0.8)), 900, { glow: '#7dff5a', rise: 24 });
+    else if (st === 'burn') { burst(d.x, d.y-d.h*.48, '#ff7628', 12, true); burst(d.x, d.y-d.h*.6, '#ffd36e', 7); }
     else if (st === 'freeze') sfx('freeze', d.x, d.y + 10, d.w * 1.15, 750, { bottom: true, glow: '#9fe4ff' });
     else if (st === 'curse') sfx('curse', d.x, d.y - d.h * 0.55, 120, 1000, { glow: '#7dff7a', rise: 30 });
   }
@@ -2380,7 +2381,18 @@
   async function playTurnEvents(bv, evs) {
     for (const e of evs) {
       const d = bv.units[e.id];
-      if (e.t === 'tick') { applySnap(d, e.snap); floatText(d, '-' + e.dmg, '#7dff7a', 28); if (!sfx('poison', d.x, d.y - d.h * 0.45, 140, 650, { glow: '#7dff5a' })) burst(d.x, d.y - d.h / 2, '#5fd35f', 8); await sleep(420); }
+      if (e.t === 'tick') {
+        applySnap(d, e.snap);
+        if(e.effect==='burn'){
+          floatText(d,'-'+e.dmg,'#ff9b43',30);
+          if(e.absorbed)floatText(d,T('щит ','shield ')+e.absorbed,'#7fd6ff',18,26);
+          statusFx(d,'burn');
+        }else{
+          floatText(d, '-' + e.dmg, '#7dff7a', 28);
+          if (!sfx('poison', d.x, d.y - d.h * 0.45, 140, 650, { glow: '#7dff5a' })) burst(d.x, d.y - d.h / 2, '#5fd35f', 8);
+        }
+        await sleep(420);
+      }
       else if (e.t === 'heal') { applySnap(d, e.snap); floatText(d, '+' + e.amt, '#8dff8a', 24); SFX.play('heal', 0.72); await sleep(200); }
       else if (e.t === 'skip') { applySnap(d, e.snap); const fz = e.why !== 'stun'; floatText(d, fz ? T('Заморожен!', 'Frozen!') : T('Оглушён!', 'Stunned!'), fz ? '#9fe4ff' : '#ffe066', 24); if (fz || !sfx('stun', d.x, d.y - d.h * 0.92, Math.max(90, d.w * 0.55), 900, { glow: '#ffe066' })) burst(d.x, d.y - d.h / 2, fz ? '#9fe4ff' : '#ffe066', 10); await sleep(520); }
     }
@@ -2432,7 +2444,7 @@
             burst(d.x, d.y - d.h / 2, r.crit ? '#ffcf3a' : (PROJ_COLOR[sk.proj] || FX_COLOR[sk.fx] || '#ffffff'), r.crit ? 16 : 9, big);
           else burst(d.x, d.y - d.h / 2, r.crit ? '#ffcf3a' : (PROJ_COLOR[sk.proj] || FX_COLOR[sk.fx] || '#ffffff'), r.crit ? 8 : 4, false);
           d.shakeT = clock.t; if (r.crit || sk.big) bv.shake = clock.t;
-          if (r.status) { floatText(d, statusName(r.status), MB.STATUS[r.status].color, 20, 30); statusFx(d, r.status); }
+          if (r.status) { floatText(d, statusName(r.status)+(r.status==='burn'&&r.snap.burn?' ×'+r.snap.burn.stacks:''), MB.STATUS[r.status].color, 20, 30); statusFx(d, r.status); }
           if (r.steal) { const s = bv.units[r.steal.id]; applySnap(s, r.steal.snap); floatText(s, '+' + r.steal.amt, '#8dff8a', 22); }
         }
         const wasAlive = d.alive; applySnap(d, r.snap);
@@ -2446,7 +2458,7 @@
         let shown = false;
         if (r.kind === 'heal') { shown = sfx('heal', d.x, d.y + 6, Math.min(d.w * 0.5, 110), 900, { bottom: true, glow: '#8dff8a', rise: 30, a: 0.7 }); SFX.play('heal', 0.74); }
         else if (r.kind === 'shield') shown = sfx('shield', d.x, d.y - d.h * 0.48, d.h * 1.05, 800, { glow: '#ffd45e' });
-        else if (r.status === 'poison' || r.status === 'curse' || r.status === 'freeze') { statusFx(d, r.status); shown = true; }
+        else if (r.status === 'poison' || r.status === 'burn' || r.status === 'curse' || r.status === 'freeze') { statusFx(d, r.status); shown = true; }
         else if (r.status === 'warcry') shown = sfx('warcry', d.x, d.y + 14, Math.max(160, d.w * 1.2), 900, { bottom: true, sy: 0.45, glow: '#ff9d3c' });
         burst(d.x, d.y - d.h / 2, col, shown ? 4 : 10);
         if (r.kind === 'heal') floatText(d, '+' + r.amt, '#8dff8a', 28);
@@ -5122,7 +5134,12 @@
     g.font = '800 13px ' + UIFONT; g.textAlign = 'center'; g.lineWidth = 3; g.strokeStyle = '#1b120b'; g.fillStyle = '#fff';
     const label = (u.boss ? u.name + ' · ' : '') + 'ур.' + (u.displayLvl || u.lvl) + '  ' + Math.ceil(d.hp) + '/' + d.maxHp + (u.elite ? ' ★' : '');
     g.strokeText(label, d.x, y - 7); g.fillText(label, d.x, y - 7);
-    d.st.forEach((s, i) => { const S = MB.STATUS[s]; if (!S) return; const sx = x + 9 + i * 22, sy = y + 26; g.fillStyle = S.color; g.beginPath(); g.arc(sx, sy, 9, 0, 7); g.fill(); g.lineWidth = 2; g.strokeStyle = '#1b120b'; g.stroke(); g.fillStyle = '#1b120b'; g.font = '800 12px ' + UIFONT; g.fillText(S.ch, sx, sy + 4); });
+    d.st.forEach((s, i) => { const S = MB.STATUS[s]; if (!S) return; const sx = x + 9 + i * 22, sy = y + 26; g.fillStyle = S.color; g.beginPath(); g.arc(sx, sy, 9, 0, 7); g.fill(); g.lineWidth = 2; g.strokeStyle = '#1b120b'; g.stroke(); g.fillStyle = '#1b120b'; g.font = '800 12px ' + UIFONT; if(s==='burn'){
+      const stacks=d.burn?.stacks||1, dur=d.burn?.dur||0;
+      g.font='800 10px '+UIFONT;g.fillText('О'+stacks,sx,sy+3);
+      // Три маленьких уголька показывают оставшиеся тики горения.
+      for(let j=0;j<3;j++){g.fillStyle=j<dur?'#ffbf57':'#513323';g.beginPath();g.arc(sx-5+j*5,sy+12,1.8,0,Math.PI*2);g.fill();}
+    }else g.fillText(S.ch, sx, sy + 4); });
   }
   const tintCache = {};
   const petImgs={};for(const key of Object.keys(MB.PETS)){const im=new Image();im.src='assets/pets/'+key+'.webp';petImgs[key]=im;}
@@ -5187,6 +5204,7 @@
         const br = d.pose === 'idle' && d.alive ? 1 + 0.007 * Math.sin(clock.t / 420 + d.ph) : 1;
         const hasPoison = d.alive && d.st && d.st.indexOf('poison') >= 0;
         const hasFreeze = d.alive && d.st && d.st.indexOf('freeze') >= 0;
+        const hasBurn = d.alive && d.st && d.st.indexOf('burn') >= 0;
         if (d.u.elite) { const cy = d.y - d.h * 0.5, r = Math.max(d.w, d.h) * 0.7; const gr = g.createRadialGradient(d.x, cy, r * 0.2, d.x, cy, r); gr.addColorStop(0, 'rgba(255,210,80,.38)'); gr.addColorStop(0.55, 'rgba(255,180,40,.14)'); gr.addColorStop(1, 'rgba(255,160,20,0)'); g.save(); g.fillStyle = gr; g.beginPath(); g.arc(d.x, cy, r, 0, 7); g.fill(); g.restore(); }
         if (hasPoison) {
           const cy = d.y - d.h * 0.5, r = Math.max(d.w, d.h) * 0.68;
@@ -5195,6 +5213,13 @@
           gr.addColorStop(0.58, 'rgba(65, 220, 75, .18)');
           gr.addColorStop(1, 'rgba(40, 180, 50, 0)');
           g.save(); g.fillStyle = gr; g.beginPath(); g.arc(d.x, cy, r, 0, 7); g.fill(); g.restore();
+        }
+        if(hasBurn){
+          const cy=d.y-d.h*.47,r=Math.max(d.w,d.h)*.68,strength=d.burn?.stacks||1;
+          const gr=g.createRadialGradient(d.x,cy,r*.12,d.x,cy,r);
+          gr.addColorStop(0,'rgba(255,135,32,'+(.34+strength*.06)+')');
+          gr.addColorStop(.58,'rgba(255,85,18,.20)');gr.addColorStop(1,'rgba(255,55,0,0)');
+          g.save();g.fillStyle=gr;g.beginPath();g.arc(d.x,cy,r,0,7);g.fill();g.restore();
         }
         if (hasFreeze) {
           const cy = d.y - d.h * 0.5, r = Math.max(d.w, d.h) * 0.68;
@@ -5205,13 +5230,13 @@
           g.save(); g.fillStyle = gr; g.beginPath(); g.arc(d.x, cy, r, 0, 7); g.fill(); g.restore();
         }
         drawSprite(d.u.key, d.pose, d.x + d.ox + sx, d.y + d.oy, d.k, false, d.alpha, d.turnN, br, d.u.elite);
-        if (hasPoison || hasFreeze) {
+        if (hasPoison || hasFreeze || hasBurn) {
           const s = ART.sprite(d.u.key, d.pose, d.turnN);
           if (s && s.img) {
             const sk = d.k * (s.s || 1), dw = s.w * sk, dh = s.h * sk * br, ay = s.ay == null ? s.h : s.ay, ax = s.ax == null ? s.w / 2 : s.ax;
             const ux = d.x + d.ox + sx, uy = d.y + d.oy;
-            const tintColor = (hasPoison && hasFreeze) ? 'rgba(90, 235, 190, 0.34)' : hasPoison ? 'rgba(80, 235, 75, 0.32)' : 'rgba(75, 180, 255, 0.34)';
-            const glowColor = (hasPoison && hasFreeze) ? '#70ffd6' : hasPoison ? '#6dff5a' : '#7fd6ff';
+            const tintColor = hasBurn ? 'rgba(255,104,28,0.32)' : (hasPoison && hasFreeze) ? 'rgba(90, 235, 190, 0.34)' : hasPoison ? 'rgba(80, 235, 75, 0.32)' : 'rgba(75, 180, 255, 0.34)';
+            const glowColor = hasBurn ? '#ff8b38' : (hasPoison && hasFreeze) ? '#70ffd6' : hasPoison ? '#6dff5a' : '#7fd6ff';
             const tw = Math.max(1, Math.ceil(dw)), th = Math.max(1, Math.ceil(dh));
             const tkey = (s.img.src || d.u.key) + '|' + tw + 'x' + th + '|' + tintColor;
             let oc = tintCache[tkey];
@@ -5241,6 +5266,18 @@
               } catch (e) { /* */ }
             }
           }
+        }
+        if(hasBurn){
+          // Живые искры вокруг силуэта: оранжево-жёлтые, интенсивность зависит от слоёв.
+          g.save();const n=4+3*(d.burn?.stacks||1),cx=d.x+d.ox+sx,cy=d.y+d.oy;
+          for(let i=0;i<n;i++){
+            const phase=(clock.t/1300+i/n)%1;
+            const ex=cx+Math.sin(i*2.399+phase*2)*d.w*.38,ey=cy-d.h*(.05+phase*.85);
+            const r=2+2*(1-phase);
+            g.globalAlpha=Math.sin(phase*Math.PI)*.9;g.fillStyle=i%3===0?'#ffe38b':'#ff7935';
+            g.shadowColor='#ff6a1a';g.shadowBlur=7;g.beginPath();g.ellipse(ex,ey,r*.65,r*1.35,0,0,Math.PI*2);g.fill();
+          }
+          g.restore();
         }
         if (d.alive && d.st.indexOf('rage') >= 0) { const pul = 0.55 + 0.3 * Math.sin(clock.t / 150), cx = d.x, cy = d.y - d.h * 0.5, r0 = d.h * 0.8; g.save(); g.globalCompositeOperation = 'lighter'; const gr = g.createRadialGradient(cx, cy, r0 * 0.12, cx, cy, r0); gr.addColorStop(0, 'rgba(255,50,30,' + (0.5 * pul) + ')'); gr.addColorStop(1, 'rgba(255,0,0,0)'); g.fillStyle = gr; g.beginPath(); g.arc(cx, cy, r0, 0, 7); g.fill(); g.restore(); }
         if (d.alive && d.st.indexOf('freeze') >= 0 && ART.fx('freeze')) { const im = ART.fx('freeze'), r0 = im.naturalHeight / im.naturalWidth, w = Math.min(d.w * 1.05, d.h * 0.42 / r0), h = w * r0; g.globalAlpha = 0.9; g.drawImage(im, d.x - w / 2, d.y + 10 - h, w, h); g.globalAlpha = 1; }
