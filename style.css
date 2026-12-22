@@ -1287,7 +1287,7 @@ body::before{content:"";position:fixed;inset:-22px;z-index:0;pointer-events:none
 /* Approved menu layout: eight evenly sized buttons, pets stay separate. */
 .hubmenu.with-forge{gap:8px;top:74px}
 .hubmenu.with-forge .btn:not(.pet-menu-btn){width:70px;height:70px;min-height:70px}
-.hubmenu.with-forge .forge-menu-btn img.mb-ic{width:38px;height:38px}
+.hubmenu.with-forge .forge-menu-btn img.mb-ic{width:58px;height:58px}
 #stage:is([data-guide="0"],[data-guide="1"],[data-guide="2"],[data-guide="3"]) .hubmenu [data-act="forge"]{display:none!important}
 /* Approved forge screen: two columns, left smith/materials/result, right bag. */
 .forge-page{position:absolute;inset:64px 14px 12px;display:grid;grid-template-columns:minmax(0,1.04fr) minmax(0,1fr);gap:12px;pointer-events:auto;color:#fff4dc}
