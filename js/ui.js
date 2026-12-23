@@ -1815,7 +1815,7 @@
   function expTime(ms){const n=Math.max(0,Math.ceil(ms/1000));return [Math.floor(n/3600),Math.floor(n/60)%60,n%60].map(v=>String(v).padStart(2,'0')).join(':');}
   const expIcon=(r,n=r.amount)=>'<span class="exp-reward"><img src="assets/'+r.icon+'" alt=""><b>'+((r.kind==='gear'||r.kind==='chest')?'×':'+')+n+'</b></span>';
   const expBusy=k=>EX.busy(save,k);
-  const expErrors={locked:'Завершите первую главу',slots:'Все открытые экспедиции заняты',route_busy:'Этот маршрут уже выполняется',heroes:'Выберите нужное число героев',unavailable:'Выбранный герой занят или не подходит по уровню',not_ready:'Экспедиция ещё не закончена',slot:'Эта экспедиция уже завершена или недоступна',currency_limit:'Достигнут лимит валюты',inventory_limit:'Освободите место в инвентаре'};
+  const expErrors={locked:'Завершите первую главу',slots:'Все открытые экспедиции заняты',route_busy:'Этот маршрут уже выполняется',heroes:'Выберите нужное число героев',unavailable:'Выбранный герой занят или не подходит по уровню',last_hero:'Оставьте хотя бы одного героя для сражений',not_ready:'Экспедиция ещё не закончена',slot:'Эта экспедиция уже завершена или недоступна',currency_limit:'Достигнут лимит валюты',inventory_limit:'Освободите место в инвентаре'};
   async function expCommit(payload,retry=false){
     if(expeditionPending||!expEnabled()||BV||petBusy||forgeBusy||normalAdBusy)return;
     const pid=save.playerId,body=retry?expJournal():{...payload,id:bossUuid()};
@@ -1829,6 +1829,7 @@
       if(save.playerId!==pid||r?.receipt?.id!==body.id)throw Error('expedition_storage');
       acceptBossResponse(r);expTimeOffset=r.serverTime-Date.now();expSetJournal(null);expSelected=[];
       if(body.action==='dispatch'){expViewSlot=r.receipt.result.slot;toast('Отряд отправлен в экспедицию');}
+      else if(body.action==='cancel'){expViewSlot=-1;toast(T('Экспедиция отменена. Герои вернулись!','Expedition cancelled. Heroes returned!'));}
       else {expViewSlot=-1;const a=EX.get(r.receipt.result.route);toast('Получено: '+expReward(a)+' ×'+r.receipt.result.amount+(r.receipt.result.extra?' · дополнительная награда!':''));}
     }catch(e){if(save.playerId===pid){if([400,403,422].includes(e.status))expSetJournal(null);toast(expErrors[e.code||e.message]||'Не удалось выполнить действие. Проверьте соединение и повторите.');}}
     finally{if(locked)MB.net.cloud.unlockBoss();expeditionPending=false;if(save.playerId===pid){if(ui.querySelector('.exp-page'))showExpedition();else if(scene.mode==='hub')showHub();}}
@@ -1859,7 +1860,7 @@
     const slotHtml=slots.map((x,i)=>expSlotHTML(x,i,count,now)).join('');
     const err=EX.validate(save,r.id,expSelected),chance=active?active.bonus:EX.chance(save,r,expSelected),ready=active&&active.end<=now;
     const info=active? (ready?'Отряд вернулся. Заберите награду.':'Отряд в пути. Вернётся через '+expTime(active.end-now)) : (err==='heroes'?'Выберите '+r.min+'–3 свободных героев':err?expErrors[err]:'Отряд готов к отправлению');
-    const action=expJournal()?'<button class="btn gold exp-go" data-act="expretry">Проверить операцию</button>':active?'<button class="btn green exp-go" data-act="expclaim" data-i="'+expViewSlot+'" '+(ready?'':'disabled')+'>Забрать награду</button>':'<button class="btn green exp-go" data-act="expstart" '+(err?'disabled':'')+'>Отправить отряд</button>';
+    const action=expJournal()?'<button class="btn gold exp-go" data-act="expretry">Проверить операцию</button>':active?'<button class="btn red exp-cancel" data-act="expcancel" data-i="'+expViewSlot+'" title="'+T('Отменить экспедицию и вернуть героев без награды','Cancel expedition and return heroes without rewards')+'">'+T('Отменить','Cancel')+'</button><button class="btn green exp-go" data-act="expclaim" data-i="'+expViewSlot+'" '+(ready?'':'disabled')+'>Забрать награду</button>':'<button class="btn green exp-go" data-act="expstart" '+(err?'disabled':'')+'>Отправить отряд</button>';
     ui.innerHTML='<div class="exp-backdrop"></div>'+topbar(T('Экспедиции','Expeditions'),'hub')+'<div class="exp-page exp-map-layout"><div class="exp-map" aria-label="Карта экспедиций">'+routes+'</div><main class="exp-panel exp-detail"><header class="exp-land" title="'+esc(r.desc)+'"><span class="exp-land-photo" style="background-image:url(assets/bg/'+r.art+')"></span><div class="exp-land-title"><h2 class="out">'+expName(r)+'</h2><p>'+r.hours+' ч. · ур. '+r.level+'+ · '+r.min+'–3 героя</p></div><div class="exp-land-reward">'+expIcon(r)+'<b>'+expReward(r)+'</b></div></header><div class="exp-slots" aria-label="Места экспедиций">'+slotHtml+'</div><div class="exp-pick-row"><div class="exp-party"><h3>Отряд '+selector.length+'/3</h3><div class="exp-positions">'+chosen+'</div></div><div class="exp-chance" title="Уровень и число героев повышают шанс"><b>Доп. награда</b><strong>'+chance+'%</strong></div><span class="exp-no-energy">Без расхода<br>энергии</span></div><div class="exp-footer"><span id="exp-info">'+info+'</span><div>'+action+'</div></div><div class="exp-roster" aria-label="Герои" title="Основной отряд и занятые герои недоступны">'+heroCards+'</div></main></div>';
     syncGuideStage();
   }
@@ -1867,7 +1868,16 @@
   function expPickHero(k){if(expViewSlot>=0||!EX.available(save,k)||save.heroes[k].lvl<EX.get(expRoute).level)return;const i=expSelected.indexOf(k);if(i>=0)expSelected.splice(i,1);else if(expSelected.length<3)expSelected.push(k);else{toast('Можно выбрать не более 3 героев');return;}showExpedition();}
   function expStart(){return expCommit({action:'dispatch',route:expRoute,heroes:expSelected.slice()});}
   function expClaim(i){const x=EX.slots(save)[i];if(x)return expCommit({action:'claim',slot:i,expeditionId:x.id});}
-  setInterval(()=>{if(!save||!ui)return;if(!ui.querySelector('.exp-page')){const b=ui.querySelector('.exp-menu-btn');if(b){const ready=EX.slots(save).filter(x=>x&&x.end<=expNow()).length,d=b.querySelector('.dot');if(ready){if(d)d.textContent=String(ready);else b.insertAdjacentHTML('beforeend','<span class="dot">'+ready+'</span>');}else if(d)d.remove();}return;}const a=EX.slots(save),now=expNow();let refresh=false;ui.querySelectorAll('[data-exptime]').forEach(el=>{const x=a[Number(el.dataset.exptime)];if(!x)return;const ready=x.end<=now;if(ready&&!el.closest('.exp-slot').classList.contains('ready'))refresh=true;el.textContent=ready?'Награда готова':expTime(x.end-now);const bar=el.closest('.exp-slot').querySelector('.exp-slot-progress i');if(bar)bar.style.width=Math.round(Math.max(0,Math.min(1,(now-x.start)/Math.max(1,x.end-x.start)))*100)+'%';});if(refresh)showExpedition();else if(expViewSlot>=0&&a[expViewSlot]&&now<a[expViewSlot].end){const el=$('#exp-info');if(el)el.textContent='Отряд в пути. Вернётся через '+expTime(a[expViewSlot].end-now);}},1000);
+  function expCancelAsk(i){
+    const x=EX.slots(save)[i];if(!x||expeditionPending||expJournal())return;
+    const r=EX.get(x.route);
+    openModal('<div class="panel win" style="width:440px"><h2 class="out">'+T('Отменить экспедицию?','Cancel expedition?')+'</h2><div class="paper" style="text-align:center"><p><b>'+esc(expName(r))+'</b></p><p>'+T('Герои сразу вернутся и смогут участвовать в боях. Награда за эту экспедицию не будет получена.','Heroes return immediately and can fight again. You will forfeit this expedition’s reward.')+'</p></div><div class="foot"><button class="btn red" data-act="expcancelconfirm" data-i="'+i+'" data-id="'+esc(x.id)+'">'+T('Вернуть героев','Return heroes')+'</button><button class="btn" data-act="close">'+T('Оставить экспедицию','Keep expedition')+'</button></div></div>');
+  }
+  function expCancelConfirm(i,id){
+    const x=EX.slots(save)[i];if(!modal.classList.contains('on')||!x||x.id!==id||expeditionPending||expJournal())return;
+    closeModal();return expCommit({action:'cancel',slot:i,expeditionId:id});
+  }
+  setInterval(()=>{if(!save||!ui)return;if(!ui.querySelector('.exp-page')){const b=ui.querySelector('.exp-menu-btn');if(b){const ready=EX.slots(save).filter(x=>x&&x.end<=expNow()).length,d=b.querySelector('.dot');if(ready){if(d)d.textContent=String(ready);else b.insertAdjacentHTML('beforeend','<span class="dot">'+ready+'</span>');}else if(d)d.remove();}return;}const a=EX.slots(save),now=expNow();let refresh=false;ui.querySelectorAll('[data-exptime]').forEach(el=>{const x=a[Number(el.dataset.exptime)];if(!x)return;const ready=x.end<=now;if(ready&&!el.closest('.exp-slot').classList.contains('ready'))refresh=true;el.textContent=ready?'Награда готова':expTime(x.end-now);const bar=el.closest('.exp-slot').querySelector('.exp-slot-progress i');if(bar)bar.style.width=Math.round(Math.max(0,Math.min(1,(now-x.start)/Math.max(1,x.end-x.start)))*100)+'%';});if(refresh&&!modal.classList.contains('on'))showExpedition();else if(expViewSlot>=0&&a[expViewSlot]&&now<a[expViewSlot].end){const el=$('#exp-info');if(el)el.textContent='Отряд в пути. Вернётся через '+expTime(a[expViewSlot].end-now);}},1000);
 
   function showHub() {
     scene = { mode: 'hub', bg: 'fon_menu' };
@@ -4308,7 +4318,7 @@
   }
   const ACT = {
     expedition:()=>{if(!expEnabled())return;expSelected=[];expViewSlot=EX.slots(save).findIndex(x=>x?.route===expRoute);showExpedition();},
-    exproute:d=>expSelectRoute(d.r), exphero:d=>expPickHero(d.k), expstart:()=>expStart(), expclaim:d=>expClaim(Number(d.i)), expretry:()=>expCommit(null,true),
+    exproute:d=>expSelectRoute(d.r), exphero:d=>expPickHero(d.k), expstart:()=>expStart(), expclaim:d=>expClaim(Number(d.i)), expcancel:d=>expCancelAsk(Number(d.i)), expcancelconfirm:d=>expCancelConfirm(Number(d.i),d.id), expretry:()=>expCommit(null,true),
     expslot:d=>{const i=Number(d.i),x=EX.slots(save)[i];if(x){expRoute=x.route;expViewSlot=i;expSelected=[];showExpedition();}},
 
     pets:()=>showPets(),
