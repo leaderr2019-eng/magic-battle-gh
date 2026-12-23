@@ -16,22 +16,16 @@
  const available=(s,k)=>s.unlocked.includes(k)&&s.heroes[k]&&!s.team.includes(k)&&!busy(s,k);
  const chance=(s,r,ks)=>ks.length?Math.min(45,10+Math.max(0,Math.floor(ks.reduce((n,k)=>n+s.heroes[k].lvl,0)/ks.length-r.level))+5*(ks.length-r.min)):0;
  function validate(s,route,ks){const r=get(route);if(!r||!count(s))return 'locked';if(slots(s).filter(Boolean).length>=count(s))return 'slots';if(slots(s).some(x=>x?.route===route))return 'route_busy';if(!Array.isArray(ks)||new Set(ks).size!==ks.length||ks.length<r.min||ks.length>3)return 'heroes';if(ks.some(k=>!available(s,k)||s.heroes[k].lvl<r.level))return 'unavailable';if(!s.unlocked.some(k=>!busy(s,k)&&!ks.includes(k)))return 'last_hero';return null;}
- // Read-only camp roster: combat membership remains unchanged.
+ // The camp always mirrors the last selected squad, in its original three slots.
+ // Expedition status decorates visible members; it never expands or changes the squad.
  function hubRoster(s,includeExpeditions=true){
-  const unlocked=s.unlocked||[],team=(s.team||[]).filter(k=>unlocked.includes(k)).slice(0,3),active=new Map();
-  if(includeExpeditions)for(const e of slots(s)){if(e)for(const k of e.heroes)if(unlocked.includes(k)&&s.heroes?.[k]&&!active.has(k))active.set(k,e);}
-  const base=team.length?team:unlocked.filter(k=>!active.has(k)).slice(0,3);
-  const keys=[...new Set([...base,...active.keys()])],n=keys.length;
-  return keys.map((k,i)=>{
-   let x,y,height,plaque;
-   if(n<=3){x=[330,190,480][i];y=[560,600,610][i];height=230;plaque=155;}
-   else if(n<=5){x=155+i*(810/(n-1));y=590+(i%2?14:-8);height=205;plaque=150;}
-   else{
-    const back=Math.ceil(n/2),front=n-back,b=i<back,j=b?i:i-back,count=b?back:front;
-    x=(b?150:205)+j*((b?820:710)/Math.max(1,count-1));y=b?496:650;height=162;plaque=140;
-   }
-   return {k,x,y,height,plaque,expedition:active.get(k)||null};
-  });
+  const unlocked=s.unlocked||[],selected=[...new Set((s.team||[]).filter(k=>unlocked.includes(k)))].slice(0,3);
+  const keys=selected.length?selected:[...new Set(unlocked)].slice(0,3);
+  const active=includeExpeditions?slots(s):[];
+  return keys.map((k,i)=>({
+   k,x:[330,190,480][i],y:[560,600,610][i],height:230,plaque:155,
+   expedition:active.find(e=>e?.heroes.includes(k))||null
+  }));
  }
  function hubStatus(e,now){if(!e)return null;const seconds=Math.max(0,Math.ceil((e.end-now)/1000));return {ready:e.end<=now,time:[Math.floor(seconds/3600),Math.floor(seconds/60)%60,seconds%60].map(v=>String(v).padStart(2,'0')).join(':')};}
  const api={ROUTES,get,count,slots,busy,available,chance,validate,hubRoster,hubStatus};if(typeof module==='object'&&module.exports)module.exports=api;else root.MBExp=api;
