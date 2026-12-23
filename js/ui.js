@@ -5259,6 +5259,41 @@
     if(level===60){g.shadowColor=color;g.shadowBlur=15;g.fillStyle='#ffdf8a';g.font='800 16px '+UIFONT;g.textAlign='center';g.fillText('✦ 60 ✦',x,cy+size*.55);}
     g.restore();
   }
+  // The parchment and compass are rendered once, then reused by every camp hero.
+  let expPlaqueArt=null;
+  function campExpPlaqueArt(){
+    if(expPlaqueArt)return expPlaqueArt;
+    const c=document.createElement('canvas');c.width=360;c.height=116;
+    const p=c.getContext('2d');p.scale(2,2);
+    // Folded parchment, warm paper shading, curled corners and engraved rim.
+    p.lineJoin='round';p.lineCap='round';
+    const curve=()=>{p.beginPath();p.moveTo(20,9);p.bezierCurveTo(58,14,126,5,170,7);p.quadraticCurveTo(164,19,166,28);p.quadraticCurveTo(169,39,174,46);p.bezierCurveTo(127,41,62,54,18,49);p.quadraticCurveTo(23,40,18,30);p.quadraticCurveTo(12,17,20,9);p.closePath();};
+    p.fillStyle='#77502f';p.strokeStyle='#4b2b1c';p.lineWidth=2;
+    p.beginPath();p.moveTo(18,9);p.quadraticCurveTo(5,7,9,23);p.lineTo(13,42);p.quadraticCurveTo(8,51,22,52);p.lineTo(37,44);p.closePath();p.fill();p.stroke();
+    p.beginPath();p.moveTo(165,7);p.quadraticCurveTo(180,7,176,16);p.lineTo(171,30);p.quadraticCurveTo(163,24,164,18);p.closePath();p.fill();p.stroke();
+    const paper=p.createLinearGradient(0,5,0,53);paper.addColorStop(0,'#e1b779');paper.addColorStop(.21,'#ffe9b7');paper.addColorStop(.60,'#f3d9a0');paper.addColorStop(1,'#c89452');
+    p.save();p.shadowColor='rgba(38,20,10,.56)';p.shadowBlur=3;p.shadowOffsetY=3;curve();p.fillStyle=paper;p.fill();p.restore();curve();p.strokeStyle='#79502d';p.lineWidth=1.6;p.stroke();
+    p.beginPath();p.moveTo(42,14);p.bezierCurveTo(83,17,131,8,159,12);p.strokeStyle='#fff0c8';p.lineWidth=1.5;p.stroke();
+    p.beginPath();p.moveTo(48,30);p.lineTo(153,27);p.strokeStyle='#a57542';p.lineWidth=.85;p.stroke();
+    // Gold compass medallion. The dark centre keeps the star readable at small sizes.
+    const cx=25,cy=30;
+    function ring(r,fill,stroke,lw){p.beginPath();p.arc(cx,cy,r,0,Math.PI*2);p.fillStyle=fill;p.fill();if(stroke){p.strokeStyle=stroke;p.lineWidth=lw;p.stroke();}}
+    const metal=p.createLinearGradient(0,11,45,51);metal.addColorStop(0,'#fff0ad');metal.addColorStop(.36,'#d7a050');metal.addColorStop(.72,'#865027');metal.addColorStop(1,'#f7cf79');
+    ring(22,metal,'#4e2d18',2);ring(17.5,'#613a23','#ffe6a0',1.8);ring(14,'#754a2b','#a97036',1);
+    for(let i=0;i<8;i++){const a=i*Math.PI/4;p.beginPath();p.moveTo(cx+Math.cos(a)*11.5,cy+Math.sin(a)*11.5);p.lineTo(cx+Math.cos(a)*14.4,cy+Math.sin(a)*14.4);p.strokeStyle='#e2b875';p.lineWidth=1;p.stroke();}
+    p.beginPath();for(let i=0;i<16;i++){const a=i*Math.PI/8-Math.PI/2,r=i%2?3.7:i%4===0?13:8;const x=cx+Math.cos(a)*r,y=cy+Math.sin(a)*r;i?p.lineTo(x,y):p.moveTo(x,y);}p.closePath();p.fillStyle='#ffdc83';p.strokeStyle='#412815';p.lineWidth=.9;p.fill();p.stroke();ring(2.6,'#ffeab1','#80502b',.8);
+    expPlaqueArt=c;return c;
+  }
+  function drawCampExpedition(o,now){
+    const status=EX.hubStatus(o.expedition,now);if(!status)return;
+    const w=o.plaque,scale=w/180;
+    g.save();g.translate(o.x,o.y-o.height*.46);g.rotate(-.07);g.scale(scale,scale);
+    g.drawImage(campExpPlaqueArt(),-90,-29,180,58);
+    g.textAlign='center';g.textBaseline='middle';g.fillStyle='#3d2414';
+    g.font='800 16px '+UIFONT;g.fillText(status.ready?T('Экспедиция','Expedition'):T('В экспедиции','On expedition'),14,-10,116);
+    g.font='800 15px '+UIFONT;g.fillText(status.ready?T('Награда готова','Reward ready'):status.time,14,11,116);
+    g.restore();
+  }
   let ambientBg='';
   function draw() {
     if(scene.bg!==ambientBg&&/^fon_[a-zA-Z0-9_]+$/.test(scene.bg||'')){
@@ -5275,14 +5310,16 @@
     if (scene.mode === 'hub') {
       g.fillStyle = 'rgba(15,9,5,.2)'; g.fillRect(-10, -10, W + 20, H + 20);
       drawPet(MB.petSnapshot(save),120,370,104,undefined,2.5);
-      let list = save.team.filter(k => save.unlocked.indexOf(k) >= 0).slice(0, 3);
-      if (!list.length) list = save.unlocked.slice(0, 3);
-      const xs = [330, 190, 480], ys = [560, 600, 610];
-      list.map((k, i) => ({ k: k, x: xs[i], y: ys[i] })).sort((a, b) => a.y - b.y).forEach((o, i) => {
-        const s = ART.sprite(o.k, 'idle'), k = 230 / s.h * ART.skinScale(o.k);
-        g.fillStyle = 'rgba(0,0,0,.3)'; g.beginPath(); g.ellipse(o.x, o.y, 80, 18, 0, 0, 7); g.fill();
-        drawSprite(o.k, 'idle', o.x, o.y, k, false, 1, 0, 1 + 0.0012 * Math.sin(clock.t / 420 + i * 1.7));
+      // Do not insert expedition heroes into save.team; they are visual-only here.
+      const list=EX.hubRoster(save,forgeEnabled()).sort((a,b)=>a.y-b.y);
+      list.forEach((o,i)=>{
+        const s=ART.sprite(o.k,'idle');if(!s||!s.h)return;
+        const k=o.height/s.h*ART.skinScale(o.k),sh=o.height/230;
+        g.fillStyle='rgba(0,0,0,.3)';g.beginPath();g.ellipse(o.x,o.y,80*sh,18*sh,0,0,7);g.fill();
+        drawSprite(o.k,'idle',o.x,o.y,k,false,1,0,1+0.0012*Math.sin(clock.t/420+i*1.7));
       });
+      // Overlay after all sprites so another character cannot cover the timer.
+      const hubNow=expNow();list.forEach(o=>{if(o.expedition)drawCampExpedition(o,hubNow);});
     }
     if (scene.mode === 'battle' && BV) {
       drawPet(BV.b.pet,97,270,118,BV.petCast);
