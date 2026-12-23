@@ -4038,8 +4038,18 @@
     const key = rateTab === 'power' ? 'power' : 'level';
     const cfg = window.MB_NET_CONFIG || {};
     const api = (cfg.apiUrl || '').replace(/\/$/, '');
-    let lastServerList = [];
+    let lastServerList = [], rateRoot = null, lastRowsHTML = null, lastInfoHTML = null;
+    let lastScrollAt = -Infinity, deferredDraw = 0;
+    let firstDone = false, slowTimer = 0, ownTimer = 0, inFlight = false;
+    const isCurrent = () => !!rateRoot && ui.contains(rateRoot);
+    const stopRefresh = () => {
+      clearTimeout(slowTimer); clearTimeout(deferredDraw); clearInterval(ownTimer);
+      if (rateRefreshTimer === ownTimer) rateRefreshTimer = 0;
+    };
     const drawList = (serverList, state) => {
+      // Ignore late network responses after leaving the rating or changing its tab.
+      if (rateRoot && !isCurrent()) return stopRefresh();
+      clearTimeout(deferredDraw); deferredDraw = 0;
       const others = (serverList || []).filter(p => p && p.id && p.id !== me.id).map(p => ({
         id: p.id, name: p.name || 'Игрок', power: p.power || 0, level: p.level || 0, me: false, verified: true,
         avatar: p.avatar || 'viking', unlocked: p.unlocked || ['viking']
@@ -4055,27 +4065,54 @@
         '<span class="rn">' + (i < 3 ? '<img src="assets/ui/medal_' + ['gold','silver','bronze'][i] + '.png" style="width:44px;height:44px;vertical-align:middle">' : i + 1) + '</span>' +
         pt(p.avatar || 'viking', '', '', 36, p.me ? undefined : null) +
         '<div class="rating-name"><b>' + esc(p.name) + '</b>' + ratingClanLabel(p.me ? save.clan : (ratingClanCache.get(p.id) || {}).clan) + '</div><span>' + ic('power') + p.power + '</span><span>Ур. ' + p.level + '</span></div>';
-      ui.innerHTML = topbar(t('rating'), null) + '<div class="rate"><div class="panel" style="position:relative"><button class="x" data-act="hub" title="' + t('close') + '">✕</button><div class="tabs" style="margin-bottom:10px"><button class="btn small ' + (rateTab === 'power' ? 'gold' : '') + '" data-act="ratetab" data-t="power">' + t('by_power') + '</button><button class="btn small ' + (rateTab === 'level' ? 'gold' : '') + '" data-act="ratetab" data-t="level">' + t('by_level') + '</button></div>' +
-        '<div class="paper ratelist">' + list.slice(0, 100).map((p, i) => row(p, i)).join('') + '</div>' +
-        '<p class="note out" style="margin-top:8px">Сила аккаунта — сумма силы всех ваших героев, уровень — сумма их уровней. ' + posText + '.</p>' + statusNote + '</div></div>';
-      applyUILang();
+      const rowsHTML = HT(list.slice(0, 100).map((p, i) => row(p, i)).join(''));
+      const infoHTML = HT('<p class="note out" style="margin-top:8px">Сила аккаунта — сумма силы всех ваших героев, уровень — сумма их уровней. ' + posText + '.</p>' + statusNote);
+      // Build the scrollable container only on entry or an intentional tab change.
+      if (!rateRoot) {
+        ui.innerHTML = topbar(t('rating'), null) + '<div class="rate"><div class="panel" style="position:relative"><button class="x" data-act="hub" title="' + t('close') + '">✕</button><div class="tabs" style="margin-bottom:10px"><button class="btn small ' + (rateTab === 'power' ? 'gold' : '') + '" data-act="ratetab" data-t="power">' + t('by_power') + '</button><button class="btn small ' + (rateTab === 'level' ? 'gold' : '') + '" data-act="ratetab" data-t="level">' + t('by_level') + '</button></div><div class="paper ratelist"></div><div class="rate-info"></div></div></div>';
+        applyUILang();
+        rateRoot = ui.querySelector('.rate');
+        rateRoot.querySelector('.ratelist').addEventListener('scroll', () => { lastScrollAt = Date.now(); }, { passive: true });
+      }
+      const sc = rateRoot.querySelector('.ratelist');
+      if (rowsHTML !== lastRowsHTML) {
+        // Avoid interrupting wheel / swipe momentum; keep only the latest pending update.
+        if (Date.now() - lastScrollAt < 250) {
+          deferredDraw = setTimeout(() => drawList(serverList, state), 260);
+          return;
+        }
+        const top = sc.scrollTop;
+        sc.innerHTML = rowsHTML;
+        sc.scrollTop = top;
+        lastRowsHTML = rowsHTML;
+      }
+      if (infoHTML !== lastInfoHTML) {
+        rateRoot.querySelector('.rate-info').innerHTML = infoHTML;
+        lastInfoHTML = infoHTML;
+      }
     };
-    let firstDone = false, slowTimer = 0;
     const fetchRating = () => {
+      if (!isCurrent()) return stopRefresh();
       if (!api) { drawList([], 'local'); return; }
-      if (!firstDone && !slowTimer) slowTimer = setTimeout(() => { if (!firstDone) drawList(lastServerList, 'slow'); }, 3500);
+      if (inFlight) return;
+      inFlight = true;
+      if (!firstDone && !slowTimer) slowTimer = setTimeout(() => { if (!firstDone && isCurrent()) drawList(lastServerList, 'slow'); }, 3500);
       MB.net.api('GET', '/rating?by=' + key + '&limit=100').then(data => {
-        firstDone = true; clearTimeout(slowTimer);
+        if (!isCurrent()) return stopRefresh();
+        firstDone = true; clearTimeout(slowTimer); slowTimer = 0;
         lastServerList = (data && data.list) || [];
         drawList(lastServerList, 'ok');
-        const timer = rateRefreshTimer;
-        loadRatingClans(lastServerList, () => { if (timer && rateRefreshTimer === timer) drawList(lastServerList, 'ok'); });
-      }).catch(() => { clearTimeout(slowTimer); slowTimer = 0; drawList(lastServerList, 'error'); });
+        loadRatingClans(lastServerList, () => { if (isCurrent()) drawList(lastServerList, 'ok'); });
+      }).catch(() => {
+        clearTimeout(slowTimer); slowTimer = 0;
+        if (isCurrent()) drawList(lastServerList, 'error');
+        else stopRefresh();
+      }).finally(() => { inFlight = false; });
     };
     drawList([], api ? 'loading' : 'local');
     pushRating(true);
     fetchRating();
-    rateRefreshTimer = setInterval(fetchRating, 10000);
+    ownTimer = rateRefreshTimer = setInterval(fetchRating, 10000);
   }
   setInterval(pushRating, 45000);
 
