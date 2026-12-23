@@ -513,7 +513,7 @@
   function handleCloudRestore(remote) {
     const go = () => {
       if (Number(remote.data?._bossRev||0)<Number(save._bossRev||0) || Number(remote.data?._petRev||0)<Number(save._petRev||0) || Number(remote.data?._forgeRev||0)<Number(save._forgeRev||0)) return;
-      if (!gameAssetsReady || BV || trainingStarting || petBusy || forgeBusy) { setTimeout(go, 5000); return; }          // бой не прерываем
+      if (!gameAssetsReady || BV || trainingStarting || petBusy || forgeBusy || expeditionPending) { setTimeout(go, 5000); return; }          // бой не прерываем
       if (save._tutorialSettled && remote.data?._tutorialAttempt?.id === save._tutorialSettled &&
           Number(remote.data._yooCreditRev||0)<=Number(save._yooCreditRev||0) &&
           Number(remote.data._bossRev||0)<=Number(save._bossRev||0) && Number(remote.data._petRev||0)<=Number(save._petRev||0) && Number(remote.data._forgeRev||0)<=Number(save._forgeRev||0) &&
@@ -987,7 +987,17 @@
     const a = $('#en'); if (!a || !save) return; const e = MB.energy(save, Date.now()); a.textContent = e.val + '/' + (e.max || MB.ENERGY.max);
   }, 250);
   function openModal(html) { modal.innerHTML = HT(html); modal.classList.add('on'); SFX.play('ui_open', 0.65); }
-  function closeModal() { const wasOpen = modal && modal.classList.contains('on'); modal.classList.remove('on'); modal.innerHTML = ''; if (wasOpen) SFX.play('ui_back', 0.65); }
+  function closeModal(startingBattle = false) {
+    const wasOpen = modal && modal.classList.contains('on');
+    modal.classList.remove('on'); modal.innerHTML = '';
+    // A next-level preparation is still part of the current musical battle sequence.
+    // Cancelling it returns to the ordinary map theme; entering the fight does not.
+    if (scene.nextBattlePrep) {
+      scene.nextBattlePrep = false;
+      if (startingBattle !== true) MUSIC.sync('menu');
+    }
+    if (wasOpen) SFX.play('ui_back', 0.65);
+  }
   let toastT = 0;
   function toast(text) {
     let el = $('.toast'); if (!el) { el = document.createElement('div'); el.className = 'toast'; $('#stage').appendChild(el); }
@@ -1793,6 +1803,72 @@
   }
 
   /* ---------- Главное меню ---------- */
+  /* Expeditions — server-owned timers and rewards */
+  const EX=window.MBExp;
+  let expRoute='forest', expSelected=[], expViewSlot=-1, expeditionPending=false, expTimeOffset=0;
+  const expNow=()=>Date.now()+expTimeOffset;
+  const expEnabled=()=>forgeEnabled()&&netOn();
+  const expJournalKey=()=> 'mb_exp_operation_v1_'+save.playerId;
+  function expJournal(){try{return JSON.parse(localStorage.getItem(expJournalKey()))||null;}catch(e){return null;}}
+  function expSetJournal(body){if(body)localStorage.setItem(expJournalKey(),JSON.stringify(body));else localStorage.removeItem(expJournalKey());}
+  const expName=r=>T(r.name,r.en), expReward=r=>T(r.reward,r.rewardEn);
+  function expTime(ms){const n=Math.max(0,Math.ceil(ms/1000));return [Math.floor(n/3600),Math.floor(n/60)%60,n%60].map(v=>String(v).padStart(2,'0')).join(':');}
+  const expIcon=(r,n=r.amount)=>'<span class="exp-reward"><img src="assets/'+r.icon+'" alt=""><b>'+((r.kind==='gear'||r.kind==='chest')?'×':'+')+n+'</b></span>';
+  const expBusy=k=>EX.busy(save,k);
+  const expErrors={locked:'Завершите первую главу',slots:'Все открытые экспедиции заняты',route_busy:'Этот маршрут уже выполняется',heroes:'Выберите нужное число героев',unavailable:'Выбранный герой занят или не подходит по уровню',not_ready:'Экспедиция ещё не закончена',slot:'Эта экспедиция уже завершена или недоступна',currency_limit:'Достигнут лимит валюты',inventory_limit:'Освободите место в инвентаре'};
+  async function expCommit(payload,retry=false){
+    if(expeditionPending||!expEnabled()||BV||petBusy||forgeBusy||normalAdBusy)return;
+    const pid=save.playerId,body=retry?expJournal():{...payload,id:bossUuid()};
+    if(!body||(!retry&&expJournal()))return;
+    expeditionPending=true;let locked=false;
+    try{
+      locked=await MB.net.cloud.lockBoss(!retry);
+      if(!locked||save.playerId!==pid)throw Error('cloud_sync_required');
+      expSetJournal(body);
+      const r=await MB.net.api('POST','/expeditions/action',{...body,playerId:pid},{timeoutMs:40000,retries:0});
+      if(save.playerId!==pid||r?.receipt?.id!==body.id)throw Error('expedition_storage');
+      acceptBossResponse(r);expTimeOffset=r.serverTime-Date.now();expSetJournal(null);expSelected=[];
+      if(body.action==='dispatch'){expViewSlot=r.receipt.result.slot;toast('Отряд отправлен в экспедицию');}
+      else {expViewSlot=-1;const a=EX.get(r.receipt.result.route);toast('Получено: '+expReward(a)+' ×'+r.receipt.result.amount+(r.receipt.result.extra?' · дополнительная награда!':''));}
+    }catch(e){if(save.playerId===pid){if([400,403,422].includes(e.status))expSetJournal(null);toast(expErrors[e.code||e.message]||'Не удалось выполнить действие. Проверьте соединение и повторите.');}}
+    finally{if(locked)MB.net.cloud.unlockBoss();expeditionPending=false;if(save.playerId===pid){if(ui.querySelector('.exp-page'))showExpedition();else if(scene.mode==='hub')showHub();}}
+  }
+  function expMenuButton(){const ready=EX.slots(save).filter(x=>x&&x.end<=expNow()).length;return '<button class="btn copper hb exp-menu-btn" data-act="expedition" aria-label="Экспедиции" title="Экспедиции"><img class="mb-ic" src="assets/expedition/compass.webp" alt="">'+(ready?'<span class="dot">'+ready+'</span>':'')+(!EX.count(save)?'<span class="lk">'+ic('lock')+'</span>':'')+'</button>';}
+  function expSlotHTML(x,i,count,now){
+    if(i>=count)return '<div class="exp-slot locked"><span class="exp-slot-symbol">'+ic('lock')+'</span><div><b>Экспедиция '+(i+1)+'</b><small>После главы '+(i===0?1:i===1?3:5)+'</small></div></div>';
+    if(!x)return '<div class="exp-slot empty"><span class="exp-slot-symbol">+</span><div><b>Свободное место</b><small>Выберите маршрут</small></div></div>';
+    const r=EX.get(x.route),ready=x.end<=now,progress=Math.max(0,Math.min(1,(now-x.start)/Math.max(1,x.end-x.start)));
+    return '<button class="exp-slot active '+(ready?'ready':'')+(expViewSlot===i?' current':'')+'" data-act="expslot" data-i="'+i+'"><span class="exp-slot-photo" style="background-image:url(assets/bg/'+r.art+')"></span><span class="exp-slot-info"><b>'+expName(r)+'</b><small class="exp-slot-time" data-exptime="'+i+'">'+(ready?'Награда готова':expTime(x.end-now))+'</small><span class="exp-slot-progress"><i style="width:'+Math.round(progress*100)+'%"></i></span></span></button>';
+  }
+  function showExpedition(){
+    if(!expEnabled())return;
+    if(!EX.count(save)){toast('Экспедиции откроются после первой главы');return;}
+    closeModal();scene={mode:'menu',bg:'fon_menu'};BV=null;MUSIC.sync('menu');clock.speed=1;
+    const slots=EX.slots(save), count=EX.count(save), now=expNow();
+    const r=EX.get(expRoute)||EX.ROUTES[0];expRoute=r.id;
+    const active=expViewSlot>=0?slots[expViewSlot]:null;if(!active)expViewSlot=-1;
+    expSelected=expSelected.filter(k=>EX.available(save,k)&&save.heroes[k].lvl>=r.level).slice(0,3);
+    const routes=EX.ROUTES.map(a=>{
+      const x=slots.find(y=>y?.route===a.id),state=x?(x.end<=now?' ready':' travelling'):'';
+      const label=expName(a)+' · '+a.hours+' ч. · ур. '+a.level+'+ · '+expReward(a)+' ×'+a.amount+(x?(x.end<=now?' · Награда готова':' · В пути'):'');
+      return '<button class="exp-route map-route route-'+a.id+(r.id===a.id?' current':'')+state+'" data-act="exproute" data-r="'+a.id+'" title="'+esc(label)+'" aria-label="'+esc(label)+'" aria-pressed="'+(r.id===a.id)+'"><span class="exp-route-thumb" style="background-image:url(assets/bg/'+a.art+')"></span>'+(x?'<span class="exp-route-badge">'+(x.end<=now?'✓':'◷')+'</span>':'')+'</button>';
+    }).join('');
+    const selector=active?active.heroes:expSelected;
+    const chosen=Array.from({length:3},(_,i)=>selector[i]?'<button class="exp-position chosen" data-act="exphero" data-k="'+selector[i]+'" '+(active?'disabled':'')+' title="'+esc(heroLoc(selector[i],'name'))+'">'+pt(selector[i],'','<b>'+save.heroes[selector[i]].lvl+'</b>',34)+'</button>':'<div class="exp-position" title="'+(i<r.min?'Нужен герой':'Дополнительно')+'"><b>+</b></div>').join('');
+    const heroCards=save.unlocked.map(k=>{const h=save.heroes[k],selected=selector.includes(k),reason=expBusy(k)?'В пути':save.team.includes(k)?'В отряде':h.lvl<r.level?'Ур. '+r.level+'+':'';return '<button class="exp-hero'+(selected?' selected':'')+(reason&&!selected?' unavailable':'')+'" data-act="exphero" data-k="'+k+'" '+(active||reason?'disabled':'')+' title="'+esc(heroLoc(k,'full')+(reason?' · '+reason:''))+'">'+pt(k,'','<b>'+h.lvl+'</b>',39)+'<b>'+heroLoc(k,'name')+'</b><small>'+(selected?(active?'В пути':'Выбран'):(reason||'Свободен'))+'</small>'+(selected?'<i>✓</i>':'')+'</button>';}).join('');
+    const slotHtml=slots.map((x,i)=>expSlotHTML(x,i,count,now)).join('');
+    const err=EX.validate(save,r.id,expSelected),chance=active?active.bonus:EX.chance(save,r,expSelected),ready=active&&active.end<=now;
+    const info=active? (ready?'Отряд вернулся. Заберите награду.':'Отряд в пути. Вернётся через '+expTime(active.end-now)) : (err==='heroes'?'Выберите '+r.min+'–3 свободных героев':err?expErrors[err]:'Отряд готов к отправлению');
+    const action=expJournal()?'<button class="btn gold exp-go" data-act="expretry">Проверить операцию</button>':active?'<button class="btn green exp-go" data-act="expclaim" data-i="'+expViewSlot+'" '+(ready?'':'disabled')+'>Забрать награду</button>':'<button class="btn green exp-go" data-act="expstart" '+(err?'disabled':'')+'>Отправить отряд</button>';
+    ui.innerHTML='<div class="exp-backdrop"></div>'+topbar(T('Экспедиции','Expeditions'),'hub')+'<div class="exp-page exp-map-layout"><div class="exp-map" aria-label="Карта экспедиций">'+routes+'</div><main class="exp-panel exp-detail"><header class="exp-land" title="'+esc(r.desc)+'"><span class="exp-land-photo" style="background-image:url(assets/bg/'+r.art+')"></span><div class="exp-land-title"><h2 class="out">'+expName(r)+'</h2><p>'+r.hours+' ч. · ур. '+r.level+'+ · '+r.min+'–3 героя</p></div><div class="exp-land-reward">'+expIcon(r)+'<b>'+expReward(r)+'</b></div></header><div class="exp-slots" aria-label="Места экспедиций">'+slotHtml+'</div><div class="exp-pick-row"><div class="exp-party"><h3>Отряд '+selector.length+'/3</h3><div class="exp-positions">'+chosen+'</div></div><div class="exp-chance" title="Уровень и число героев повышают шанс"><b>Доп. награда</b><strong>'+chance+'%</strong></div><span class="exp-no-energy">Без расхода<br>энергии</span></div><div class="exp-footer"><span id="exp-info">'+info+'</span><div>'+action+'</div></div><div class="exp-roster" aria-label="Герои" title="Основной отряд и занятые герои недоступны">'+heroCards+'</div></main></div>';
+    syncGuideStage();
+  }
+  function expSelectRoute(id){if(!EX.get(id))return;expRoute=id;expSelected=[];expViewSlot=EX.slots(save).findIndex(x=>x?.route===id);showExpedition();}
+  function expPickHero(k){if(expViewSlot>=0||!EX.available(save,k)||save.heroes[k].lvl<EX.get(expRoute).level)return;const i=expSelected.indexOf(k);if(i>=0)expSelected.splice(i,1);else if(expSelected.length<3)expSelected.push(k);else{toast('Можно выбрать не более 3 героев');return;}showExpedition();}
+  function expStart(){return expCommit({action:'dispatch',route:expRoute,heroes:expSelected.slice()});}
+  function expClaim(i){const x=EX.slots(save)[i];if(x)return expCommit({action:'claim',slot:i,expeditionId:x.id});}
+  setInterval(()=>{if(!save||!ui)return;if(!ui.querySelector('.exp-page')){const b=ui.querySelector('.exp-menu-btn');if(b){const ready=EX.slots(save).filter(x=>x&&x.end<=expNow()).length,d=b.querySelector('.dot');if(ready){if(d)d.textContent=String(ready);else b.insertAdjacentHTML('beforeend','<span class="dot">'+ready+'</span>');}else if(d)d.remove();}return;}const a=EX.slots(save),now=expNow();let refresh=false;ui.querySelectorAll('[data-exptime]').forEach(el=>{const x=a[Number(el.dataset.exptime)];if(!x)return;const ready=x.end<=now;if(ready&&!el.closest('.exp-slot').classList.contains('ready'))refresh=true;el.textContent=ready?'Награда готова':expTime(x.end-now);const bar=el.closest('.exp-slot').querySelector('.exp-slot-progress i');if(bar)bar.style.width=Math.round(Math.max(0,Math.min(1,(now-x.start)/Math.max(1,x.end-x.start)))*100)+'%';});if(refresh)showExpedition();else if(expViewSlot>=0&&a[expViewSlot]&&now<a[expViewSlot].end){const el=$('#exp-info');if(el)el.textContent='Отряд в пути. Вернётся через '+expTime(a[expViewSlot].end-now);}},1000);
+
   function showHub() {
     scene = { mode: 'hub', bg: 'fon_menu' };
     MUSIC.sync('menu'); BV = null; clock.speed = 1;
@@ -1805,6 +1881,7 @@
       (Date.now() >= MB.EVENT.start ? evHubBtn() : '') +
       '<div class="hubmenu'+(forgeEnabled()?' with-forge':'')+'">' +
       '<button class="btn green hb" data-act="campaign" title="' + t('campaign') + '">' + mImg('mnu_swords.png') + '</button>' +
+      (expEnabled()&&guideStage()>=7?expMenuButton():'') +
       '<button class="btn hb pet-menu-btn" data-act="pets" aria-label="'+T('Питомцы','Companions')+'" title="'+T('Питомцы','Companions')+'"><img src="assets/pets/menu.webp" alt=""></button>' +
       '<button class="btn blue hb" data-act="heroes" title="' + t('heroes') + '">' + mImg('mnu_helm.png') + (freeTotal() ? '<span class="dot">' + freeTotal() + '</span>' : '') + '</button>' +
       '<button class="btn red hb" data-act="lair" title="' + t('lair') + '">' + mImg('mnu_skull.png') + (save.bosses[1] ? '' : '<span class="lk">' + ic('lock') + '</span>') + '</button>' +
@@ -2047,11 +2124,11 @@
 
   /* ---------- Кампания ---------- */
   function chOpen(n) { return n === 1 || !!save.bosses[n - 1]; }
-  function showCampaign(ch) {
+  function showCampaign(ch, continuingBattle = false) {
     if (ch) campCh = ch; if (!chOpen(campCh)) campCh = 1;
     const C = MB.CHAPTERS[campCh - 1], prog = save.progress[campCh] || 0;
-    scene = { mode: 'menu', bg: C.bg };
-    MUSIC.sync('menu'); BV = null; clock.speed = 1;
+    scene = { mode: 'menu', bg: C.bg, nextBattlePrep: continuingBattle === true };
+    if (!scene.nextBattlePrep) MUSIC.sync('menu'); BV = null; clock.speed = 1;
     let chs = '';
     MB.CHAPTERS.forEach(c => {
       const p = save.progress[c.n] || 0, open = chOpen(c.n);
@@ -2091,8 +2168,8 @@
     const C = MB.CHAPTERS[ctx.ch - 1];
     if (ctx.type === 'clan') { const info = MB.clanBossInfo(save.clan); ctx.bossName = info.name; ctx.enemies = [{ type: info.art, lvl: info.lvl, displayLvl: info.displayLvl, boss: true, clanBoss: true, hpMax: info.maxHp, hpCur: save.clan.bossHp }]; }
     else ctx.enemies = ctx.type === 'stage' ? MB.stageEnemies(ctx.ch, ctx.st) : ctx.type === 'col' ? MB.coliseumFloor(ctx.f) : MB.bossEnemies(ctx.ch, ctx.type === 'lair' ? MB.LAIR[ctx.diff].lvl : 0);
-    save.team = save.team.filter(k => save.unlocked.indexOf(k) >= 0); if (!save.team.length) save.team = [save.unlocked[0]];
-    if (ctx.type === 'col' && (!ctx.hero || save.unlocked.indexOf(ctx.hero) < 0)) ctx.hero = save.team[0] || save.unlocked[0];
+    save.team = save.team.filter(k => save.unlocked.indexOf(k) >= 0 && !expBusy(k)); if (!save.team.length) save.team = save.unlocked.filter(k=>!expBusy(k)).slice(0,1);
+    if (ctx.type === 'col' && (!ctx.hero || save.unlocked.indexOf(ctx.hero) < 0 || expBusy(ctx.hero))) ctx.hero = save.team[0] || save.unlocked.find(k=>!expBusy(k));
     const title = ctx.type === 'clan' ? 'Клановый босс: ' + ctx.bossName : ctx.type === 'col' ? 'Колизей, арена ' + ctx.f : ctx.type === 'stage' ? 'Глава ' + ctx.ch + ', уровень ' + ctx.st : ctx.type === 'boss' ? 'Босс: ' + MB.BOSSES[C.boss].name : 'Логово: ' + MB.BOSSES[C.boss].name + ' (' + MB.LAIR[ctx.diff].name + ')';
     let en = '';
     ctx.enemies.forEach(e => { const d = MB.ENEMIES[e.type] || MB.BOSSES[e.type]; en += '<div class="e">' + pt(e.type, '', '', 56) + '<span>' + d.name + (e.elite ? ' ★' : '') + '<small>ур. ' + (e.displayLvl || e.lvl) + (e.elite ? ' · элитный' : '') + (e.hpMax ? ' · ❤ ' + e.hpCur + '/' + e.hpMax : '') + '</small></span></div>'; });
@@ -2248,7 +2325,7 @@
     finally{MB.net.cloud.unlockBoss();bossBusy=false;}
   }
   function startBattle(ctx) {
-    closeModal();
+    closeModal(true);
     if (ctx && ctx.type === 'lair') {
       const lair = MB.lairState(save, now());
       lair.used = (lair.used || 0) + 1;
@@ -2735,7 +2812,7 @@
   function spentOre(it) { let s = 0; for (let i = 1; i <= (it.rank || 0); i++) s += MB.rankCost(i, it); return s; }
   // Окно выбора активного отряда (из меню героев)
   function showTeam() {
-    save.team = save.team.filter(x => save.unlocked.indexOf(x) >= 0); if (!save.team.length) save.team = [save.unlocked[0]];
+    save.team = save.team.filter(x => save.unlocked.indexOf(x) >= 0 && !expBusy(x)); if (!save.team.length) save.team = save.unlocked.filter(k=>!expBusy(k)).slice(0,1);
     let team = '';
     save.unlocked.forEach(x => {
       const i = save.team.indexOf(x);
@@ -3317,9 +3394,9 @@
   }
 
   /* ---------- Колизей ---------- */
-  function showColiseum() {
-    scene = { mode: 'menu', bg: 'fon_coliseum' };
-    MUSIC.sync('menu'); BV = null; clock.speed = 1;
+  function showColiseum(continuingBattle = false) {
+    scene = { mode: 'menu', bg: 'fon_coliseum', nextBattlePrep: continuingBattle === true };
+    if (!scene.nextBattlePrep) MUSIC.sync('menu'); BV = null; clock.speed = 1;
     const best = save.col.best; let fl = '';
     for (let f = 1; f < MB.COLISEUM.floors; f++) {
       const en = MB.coliseumFloor(f), st = f <= best ? 'done' : f === best + 1 ? 'open' : 'locked';
@@ -4016,10 +4093,10 @@
     return '<button class="evbtn" data-act="event" title="' + T('Временное событие', 'Limited-time event') + '"><span class="evhubtimer" id="evhubtimer">' + evHubTime() + '</span><span class="evic"><img class="evimg" src="assets/ui/ev_icon.webp" alt="" onload="this.parentNode.classList.add(\'hasimg\')" onerror="this.remove()"><svg viewBox="0 0 64 64" aria-hidden="true"><g stroke="#f2fbff" stroke-width="5" stroke-linecap="round" fill="none"><path d="M32 6v52M9.5 19l45 26M9.5 45l45-26"/><path stroke-width="3.5" d="M25 11l7 7 7-7M25 53l7-7 7 7M8 27l10 2-3 10M56 37l-10-2 3-10M8 37l10-2-3-10M56 27l-10 2 3 10"/></g></svg>' +
       (at.total ? '<span class="dot">' + at.total + '</span>' : '') + '</span><b class="out">' + T('Ледяной штурм', 'Ice Assault') + '</b></button>';
   }
-  const evBest = () => save.unlocked.slice().sort((a, b) => MB.power(save, b) - MB.power(save, a)).slice(0, MB.EVENT.maxHeroes);
+  const evBest = () => save.unlocked.filter(k=>!expBusy(k)).sort((a, b) => MB.power(save, b) - MB.power(save, a)).slice(0, MB.EVENT.maxHeroes);
   function evSquad() {
     const e = MB.eventState(save, Date.now());
-    const sq = (e.squad || []).filter((k, i, a) => MB.eventRoster(save).includes(k) && a.indexOf(k) === i).slice(0, MB.EVENT.maxHeroes);
+    const sq = (e.squad || []).filter((k, i, a) => MB.eventRoster(save).includes(k) && !expBusy(k) && a.indexOf(k) === i).slice(0, MB.EVENT.maxHeroes);
     return sq.length ? sq : evBest();
   }
   function evRewardHtml(r, last) {
@@ -4216,7 +4293,24 @@
     if (!netOn()) return false;
     return MB.net.cloud.pushNow(false);
   }
+  function nextBattlePrep() {
+    if (!BV || !BV.ctx) return;
+    const c = BV.ctx;
+    closeModal();
+    // Render the map below the modal without interrupting the current battle track.
+    if (c.type === 'col') {
+      showColiseum(true);
+      openPrep({ type: 'col', ch: 5, f: c.f + 1 });
+      return;
+    }
+    showCampaign(c.ch, true);
+    openPrep({ type: 'stage', ch: c.ch, st: c.st + 1 });
+  }
   const ACT = {
+    expedition:()=>{if(!expEnabled())return;expSelected=[];expViewSlot=EX.slots(save).findIndex(x=>x?.route===expRoute);showExpedition();},
+    exproute:d=>expSelectRoute(d.r), exphero:d=>expPickHero(d.k), expstart:()=>expStart(), expclaim:d=>expClaim(Number(d.i)), expretry:()=>expCommit(null,true),
+    expslot:d=>{const i=Number(d.i),x=EX.slots(save)[i];if(x){expRoute=x.route;expViewSlot=i;expSelected=[];showExpedition();}},
+
     pets:()=>showPets(),
     petshop:()=>{petPage='shop';showShop('elemental','pets');},
     petbuy:d=>{if(Object.hasOwn(MB.PETS,d.k))petConfirm('buy',d.k);},
@@ -4237,7 +4331,7 @@
     evscrollL: () => evScroll(-1), evscrollR: () => evScroll(1), evnow: () => evCenter(true),
     evrules: () => showEvRules(),
     evsquad: () => { if (!evOn()) return; MB.eventState(save, Date.now()).squad = evSquad(); renderEvSquad(); },
-    evpick: d => {
+    evpick: d => { if(expBusy(d.k)){toast('Герой в экспедиции');return;}
       const e = MB.eventState(save, Date.now()), sq = evSquad(), i = sq.indexOf(d.k);
       if (i >= 0) sq.splice(i, 1); else if (sq.length < MB.EVENT.maxHeroes) sq.push(d.k); else { toast(T('В отряде уже 6 героев', 'The squad already has 6 heroes')); return; }
       e.squad = sq; persist(); renderEvSquad();
@@ -4376,8 +4470,8 @@
     campteam: () => { showTeam.back = 'campaign'; showTeam(); },
     campheroes: () => { showHeroes.back = 'campaign'; showHeroes(); },
     lairfight: d => openPrep({ type: 'lair', ch: +d.ch, diff: +d.d }),
-    pick: d => { const i = save.team.indexOf(d.k); if (i >= 0) { if (save.team.length > 1) save.team.splice(i, 1); } else if (save.team.length < 3) save.team.push(d.k); else toast('В отряде уже 3 героя — сначала уберите одного'); openPrep(prep); },
-    colpick: d => { if (!prep || prep.type !== 'col' || save.unlocked.indexOf(d.k) < 0) return; prep.hero = d.k; openPrep(prep); },
+    pick: d => { if(expBusy(d.k)){toast('Герой в экспедиции');return;} const i = save.team.indexOf(d.k); if (i >= 0) { if (save.team.length > 1) save.team.splice(i, 1); } else if (save.team.length < 3) save.team.push(d.k); else toast('В отряде уже 3 героя — сначала уберите одного'); openPrep(prep); },
+    colpick: d => { if(expBusy(d.k)){toast('Герой в экспедиции');return;} if (!prep || prep.type !== 'col' || save.unlocked.indexOf(d.k) < 0) return; prep.hero = d.k; openPrep(prep); },
     fight: () => { if (!prep || trainingStarting) return; if (isTrainingStage(prep)) { launchTraining(prep); return; } if (prep.type === 'clan') { if (netOn()) {secureBossStart(prep);return;} if (!MB.spendClanKey(save)) { toast('Нет ключей кланового босса — 2 новых дадут завтра, ещё можно купить в клановом магазине'); return; } prep.bossHp0 = save.clan.bossHp; persist(); startBattle(prep); return; } if (!MB.spendEnergy(save, Date.now())) { showEnergy(true); return; } persist(); startBattle(prep); },
     energy: () => showEnergy(false), drink: d => { if (save.potions[d.p] > 0) { save.potions[d.p]--; save.energy.val += MB.POTIONS[d.p].amt; SFX.play('potion_drink', 0.76); persist(); toast('+' + MB.POTIONS[d.p].amt + T(' энергии', ' energy')); refreshTop(); showEnergy(showEnergy.need); } },
     shop: () => { showShop.back = 'hub'; showShop(); },
@@ -4924,13 +5018,13 @@
       SFX.play(isGold ? 'chest_open_gold' : 'chest_open_wood', 0.82);
       box.innerHTML = its.map(it => '<div style="display:inline-block;text-align:left;margin:4px 8px">' + itemCardHtml(it, save.team[0], false) + '</div>').join('') + '<p class="note" style="margin-top:6px">Вещи лежат в сумке — наденьте их на экране «Герои».</p>';
     },
-    nextstage: () => { const c = BV.ctx; closeModal(); if (c.type === 'col') { showColiseum(); openPrep({ type: 'col', ch: 5, f: c.f + 1 }); return; } showCampaign(c.ch); openPrep({ type: 'stage', ch: c.ch, st: c.st + 1 }); },
+    nextstage: nextBattlePrep,
     retry: () => { const c = BV.ctx; closeModal(); if (c.type === 'clan') { if (!MB.clanKeys(save)) { toast('Нет ключей — 2 новых дадут завтра'); return showClanHall(); } return openPrep({ type: 'clan', ch: c.ch }); } if (c.type === 'lair') { const l = MB.lairState(save, now()); if ((l.used || 0) >= MB.LAIR_WEEKLY.maxAttempts) { toast('Попытки на этой неделе закончились'); return showLair(); } } leave(c); openPrep({ type: c.type, ch: c.ch, st: c.st, diff: c.diff, f: c.f }); },
     leave: () => { const c = BV ? BV.ctx : prep; closeModal(); leave(c); },
     heroesfrom: () => { const c = BV ? BV.ctx : prep; closeModal(); showHeroes.back = c.type === 'lair' ? 'lair' : c.type === 'col' ? 'coliseum' : c.type === 'clan' ? 'clans' : 'campaign'; campCh = c.ch; showHeroes(); },
     herotab: d => showHeroes(d.k), bio: () => showBio(heroTab),
     team: () => { showTeam.back = 'heroes'; showTeam(); },
-    teampick: d => { const i = save.team.indexOf(d.k); if (i >= 0) { if (save.team.length > 1) save.team.splice(i, 1); } else if (save.team.length < 3) save.team.push(d.k); else toast('В отряде уже 3 героя — сначала уберите одного'); persist(); showTeam(); },
+    teampick: d => { if(expBusy(d.k)){toast('Герой в экспедиции');return;} const i = save.team.indexOf(d.k); if (i >= 0) { if (save.team.length > 1) save.team.splice(i, 1); } else if (save.team.length < 3) save.team.push(d.k); else toast('В отряде уже 3 героя — сначала уберите одного'); persist(); showTeam(); },
     closeteam: () => { closeModal(); if (showTeam.back === 'campaign') showCampaign(); else showHeroes(); },
     lockedhero: d => { const C = MB.CHAPTERS.find(c => c.unlock === d.k), H = MB.HEROES[d.k]; showBio(d.k); toast(C ? heroLoc(d.k, 'name') + T(' присоединится после победы над боссом главы ', ' joins after beating chapter boss ') + C.n : d.k === 'burum' ? T('Бурум — награда за прохождение события «Ледяной штурм»', 'Burum — Ice Assault event reward') : H.shop ? heroLoc(d.k, 'name') + T(' продаётся в магазине', ' is sold in the shop') : heroLoc(d.k, 'name') + T(' — награда за прохождение Колизея', ' — Coliseum clear reward')); },
     filter: d => { bagFilter = d.f; showHeroes(); }, slotfilter: d => { bagFilter = d.sl; showHeroes(); },
@@ -5021,7 +5115,7 @@
   function renderHudToggles() { const t = document.querySelectorAll('.bright .tog'); if (t.length) { t[0].classList.toggle('on', !!(BV && BV.auto)); t[1].classList.toggle('on', clock.speed > 1); } }
   function onClick(e) {
     const el = e.target.closest('[data-act]');
-    if (!el || el.disabled || petBusy || forgeBusy || !ACT[el.dataset.act]) return;
+    if (!el || el.disabled || petBusy || forgeBusy || expeditionPending || !ACT[el.dataset.act]) return;
     const a = el.dataset.act;
     if(!MBExperience.allowed(save,a,el.dataset)){toast(T('Откроется после следующих побед в кампании','Unlocks after more campaign victories'));return;}
     const isTab = /^(herotab|filter|clantab|ratetab|treetab|shoptab|fgloc|fgsel|ptpick)$/.test(a);
