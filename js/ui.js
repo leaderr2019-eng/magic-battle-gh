@@ -211,7 +211,7 @@
         skills: [
           { name: 'Shuriken', desc: 'Basic attack on one target.' },
           { name: 'Shadow Strike', desc: 'Sneaks in: 180% Attack, always crits.' },
-          { name: 'Smoke Screen', desc: '+50% dodge until your next turn.' }
+          { name: 'Smoke Screen', desc: '+50% dodge until your next turn; stealth from targeted attacks and double damage next turn (except clan boss).' }
         ]
       }
     },
