@@ -173,7 +173,7 @@
       skills: [
         { name: 'Сюрикен', target: 'enemy', mult: 1.0, pose: 'throw', proj: 'shuriken', desc: 'Обычная атака по одной цели.' },
         { name: 'Удар из тени', target: 'enemy', mult: 1.8, alwaysCrit: true, pose: 'special', melee: true, cd: 3, special: true, desc: 'Подкрадывается: 180% Атаки, всегда крит.' },
-        { name: 'Дымовая завеса', target: 'self', status: { type: 'stance', dur: 1 }, pose: 'special', fx: 'buff', cd: 4, special: true, desc: '+50% к увороту до своего следующего хода.' }
+        { name: 'Дымовая завеса', target: 'self', status: { type: 'stance', dur: 1 }, pose: 'special', fx: 'buff', cd: 4, special: true, desc: '+50% к увороту, скрытность от прицельных атак и двойной урон на следующем ходу (кроме кланового босса).' }
       ]
     },
     burum: {
@@ -870,6 +870,7 @@
     dmg = Math.max(newLich ? raw * MB.CLAN_LICH.minDamagePct : 1, dmg) * (0.9 + b.rng() * 0.2);
     if (crit) dmg *= a.perks.critMult || 2;
     if (lich && !newLich) dmg *= MB.clanRageMultiplier(b.round);
+    if (!b.clanBoss && a.key === 'ninja' && a.st.stance?.dur > 0) dmg *= 2;
     if (a.st.warcry) dmg *= 1.2;
     if (t.st.curse) dmg *= 1.25;
     if (t.def0.mech === 'stoneskin' && !t.st.freeze && !t.st.curse) dmg *= 0.7;
@@ -1006,7 +1007,8 @@
   MB.enemyAct = function (b, u) {
     const d = u.def0, heroes = alive(b, 'hero'), mates = alive(b, 'enemy'), res = [];
     const ev = { t: 'cast', id: u.id, skill: { name: 'Атака', pose: 'attack', proj: d.proj2 && d.attackArt && u.turns % d.attackArt.length === 1 ? d.proj2 : d.proj, melee: d.melee }, targets: [], results: res };
-    const pick = () => heroes[Math.floor(b.rng() * heroes.length)];
+    const visible = hs => hs.filter(t => !(!b.clanBoss && t.key === 'ninja' && t.st.stance?.dur > 0));
+    const pick = (hs = heroes) => { const v = visible(hs), pool = v.length ? v : hs; return pool[Math.floor(b.rng() * pool.length)]; };
     const sk = d.skill;
     if (b.clanBoss && b.clanProtocol >= 3 && u.key === 'andoor') {
       const cfg = MB.CLAN_LICH, vortex = u.turns % cfg.vortexEvery === 0;
@@ -1030,7 +1032,7 @@
       ev.skill = { name: 'Ярость!', pose: 'attack', proj: d.proj, melee: d.melee, big: true, rage: true };
       for (let i = 0; i < 3; i++) {
         const hs = alive(b, 'hero'); if (!hs.length) break;
-        const t = hs[Math.floor(b.rng() * hs.length)];
+        const t = pick(hs);
         ev.targets.push(t.id); res.push(strike(b, u, t, MB.EVENT.rageMult, {}));
       }
       endTurn(b, u); ev.self = snap(u); checkEnd(b);
@@ -1052,7 +1054,7 @@
       heroes.forEach(t => res.push(strike(b, u, t, d.aoe, { special: true })));
     } else {
       let ts = [pick()];
-      if (d.multi && heroes.length > 1) { let t2; do { t2 = pick(); } while (t2 === ts[0]); ts.push(t2); }
+      if (d.multi && heroes.length > 1) { const pool = visible(heroes); if (pool.length === heroes.length) { let t2; do { t2 = pick(); } while (t2 === ts[0]); ts.push(t2); } else { const others = pool.filter(t => t !== ts[0]); if (others.length) ts.push(pick(others)); } }
       ev.targets = ts.map(t => t.id);
       ts.forEach(t => {
         let st = null;

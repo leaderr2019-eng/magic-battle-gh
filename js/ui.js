@@ -211,7 +211,7 @@
         skills: [
           { name: 'Shuriken', desc: 'Basic attack on one target.' },
           { name: 'Shadow Strike', desc: 'Sneaks in: 180% Attack, always crits.' },
-          { name: 'Smoke Screen', desc: '+50% dodge until your next turn.' }
+          { name: 'Smoke Screen', desc: '+50% dodge until your next turn; stealth from targeted attacks and double damage next turn (except clan boss).' }
         ]
       }
     },
@@ -5266,6 +5266,23 @@
     }
     g.restore();
   }
+  // Kira's smoke screen is a visual specialization of the existing stance.
+  function kiraSmoke(d) { return d.alive && d.u.key === 'ninja' && d.st && d.st.includes('stance'); }
+  function drawKiraSmoke(d, front) {
+    const age = Math.max(0, clock.t - d.smokeAt), intro = Math.max(0, 1 - age / 650);
+    g.save();
+    for (let i = front ? 5 : 0; i < (front ? 9 : 5); i++) {
+      const t = clock.t / 720 + i * 2.399, x = d.x + d.ox + Math.cos(t) * d.w * .32;
+      const y = d.y + d.oy - d.h * (.22 + .13 * Math.sin(t * .7 + i) + (front ? 0 : .28));
+      const r = Math.max(16, d.w * (.24 + .12 * intro + .035 * Math.sin(t)));
+      const gr = g.createRadialGradient(x,y,0,x,y,r);
+      gr.addColorStop(0, front ? 'rgba(126,91,157,.36)' : 'rgba(70,49,94,.66)');
+      gr.addColorStop(.55,'rgba(108,83,132,.28)');
+      gr.addColorStop(1,'rgba(95,72,125,0)');
+      g.fillStyle=gr; g.beginPath(); g.arc(x,y,r,0,Math.PI*2); g.fill();
+    }
+    g.restore();
+  }
   function drawBars(d) {
     const u = d.u, bw = u.boss ? 190 : 112, x = d.x - bw / 2, y = d.y - d.h - 30;
     g.fillStyle = 'rgba(20,12,6,.75)'; g.beginPath(); g.roundRect(x - 3, y - 3, bw + 6, 18, 8); g.fill();
@@ -5275,7 +5292,7 @@
     g.font = '800 13px ' + UIFONT; g.textAlign = 'center'; g.lineWidth = 3; g.strokeStyle = '#1b120b'; g.fillStyle = '#fff';
     const label = (u.boss ? u.name + ' · ' : '') + 'ур.' + (u.displayLvl || u.lvl) + '  ' + Math.ceil(d.hp) + '/' + d.maxHp + (u.elite ? ' ★' : '');
     g.strokeText(label, d.x, y - 7); g.fillText(label, d.x, y - 7);
-    d.st.forEach((s, i) => { const S = MB.STATUS[s]; if (!S) return; const sx = x + 9 + i * 22, sy = y + 26; g.fillStyle = S.color; g.beginPath(); g.arc(sx, sy, 9, 0, 7); g.fill(); g.lineWidth = 2; g.strokeStyle = '#1b120b'; g.stroke(); g.fillStyle = '#1b120b'; g.font = '800 12px ' + UIFONT; if(s==='burn'){
+    d.st.forEach((s, i) => { const S = s === 'stance' && kiraSmoke(d) ? {color:'#c6a0ed',ch:'Д'} : MB.STATUS[s]; if (!S) return; const sx = x + 9 + i * 22, sy = y + 26; g.fillStyle = S.color; g.beginPath(); g.arc(sx, sy, 9, 0, 7); g.fill(); g.lineWidth = 2; g.strokeStyle = '#1b120b'; g.stroke(); g.fillStyle = '#1b120b'; g.font = '800 12px ' + UIFONT; if(s==='burn'){
       const stacks=d.burn?.stacks||1, dur=d.burn?.dur||0;
       g.font='800 10px '+UIFONT;g.fillText('О'+stacks,sx,sy+3);
       // Три маленьких уголька показывают оставшиеся тики горения.
@@ -5407,7 +5424,12 @@
           gr.addColorStop(1, 'rgba(40, 130, 240, 0)');
           g.save(); g.fillStyle = gr; g.beginPath(); g.arc(d.x, cy, r, 0, 7); g.fill(); g.restore();
         }
-        drawSprite(d.u.key, d.pose, d.x + d.ox + sx, d.y + d.oy, d.k, false, d.alpha, d.turnN, br, d.u.elite);
+        const smoke = kiraSmoke(d);
+        if (smoke && d.smokeAt == null) { d.smokeAt = clock.t; floatText(d,T('Уворот +50%','Dodge +50%'),'#d7a8ff',22,-24); }
+        if (!smoke) delete d.smokeAt;
+        if (smoke) drawKiraSmoke(d,false);
+        drawSprite(d.u.key, d.pose, d.x + d.ox + sx, d.y + d.oy, d.k, false, d.alpha * (smoke ? .6 : 1), d.turnN, br, d.u.elite);
+        if (smoke) drawKiraSmoke(d,true);
         if (hasPoison || hasFreeze || hasBurn) {
           const s = ART.sprite(d.u.key, d.pose, d.turnN);
           if (s && s.img) {
