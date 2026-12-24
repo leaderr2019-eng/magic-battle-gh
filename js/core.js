@@ -173,7 +173,7 @@
       skills: [
         { name: 'Сюрикен', target: 'enemy', mult: 1.0, pose: 'throw', proj: 'shuriken', desc: 'Обычная атака по одной цели.' },
         { name: 'Удар из тени', target: 'enemy', mult: 1.8, alwaysCrit: true, pose: 'special', melee: true, cd: 3, special: true, desc: 'Подкрадывается: 180% Атаки, всегда крит.' },
-        { name: 'Дымовая завеса', target: 'self', status: { type: 'stance', dur: 1 }, pose: 'special', fx: 'buff', cd: 4, special: true, desc: '+50% к увороту, скрытность от прицельных атак и гарантированное попадание с двойным уроном на следующем ходу (кроме кланового босса).' }
+        { name: 'Дымовая завеса', target: 'self', status: { type: 'stance', dur: 1 }, pose: 'special', fx: 'buff', cd: 4, special: true, desc: '+50% к увороту, скрытность от прицельных атак и гарантированное попадание с двойным уроном на следующем ходу.' }
       ]
     },
     burum: {
@@ -748,7 +748,7 @@
     return b;
   };
   // Versioned deterministic clan fight; server stores initial units and seed.
-  MB.CLAN_PROTOCOL = 5;
+  MB.CLAN_PROTOCOL = 6;
   MB.clanSeedRng = function (seed) {
     let a = seed >>> 0;
     return function () { a = (a + 0x6D2B79F5) >>> 0; let x = Math.imul(a ^ (a >>> 15), a | 1); x ^= x + Math.imul(x ^ (x >>> 7), x | 61); return ((x ^ (x >>> 14)) >>> 0) / 4294967296; };
@@ -859,7 +859,7 @@
     o = o || {};
     const r = { id: t.id, kind: 'hit' };
     const dch = (t.st.freeze || t.st.stun) ? 0 : t.dodge + (t.st.stance ? 50 : 0);
-    if (b.rng() * 100 < dch && !(!b.clanBoss && a.key === 'ninja' && a.st.stance?.dur > 0)) { r.dodge = true; r.snap = snap(t); return r; }
+    if (b.rng() * 100 < dch && !((!b.clanBoss || b.clanProtocol >= 6) && a.key === 'ninja' && a.st.stance?.dur > 0)) { r.dodge = true; r.snap = snap(t); return r; }
     const crit = o.alwaysCrit || a.nextCrit || b.rng() * 100 < a.crit; if (a.nextCrit) a.nextCrit = false;
     const lich = b.clanBoss && a.side === 'enemy' && a.key === 'andoor';
     const newLich = lich && b.clanProtocol >= 3;
@@ -870,7 +870,7 @@
     dmg = Math.max(newLich ? raw * MB.CLAN_LICH.minDamagePct : 1, dmg) * (0.9 + b.rng() * 0.2);
     if (crit) dmg *= a.perks.critMult || 2;
     if (lich && !newLich) dmg *= MB.clanRageMultiplier(b.round);
-    if (!b.clanBoss && a.key === 'ninja' && a.st.stance?.dur > 0) dmg *= 2;
+    if ((!b.clanBoss || b.clanProtocol >= 6) && a.key === 'ninja' && a.st.stance?.dur > 0) dmg *= 2;
     if (a.st.warcry) dmg *= 1.2;
     if (t.st.curse) dmg *= 1.25;
     if (t.def0.mech === 'stoneskin' && !t.st.freeze && !t.st.curse) dmg *= 0.7;
@@ -1007,7 +1007,7 @@
   MB.enemyAct = function (b, u) {
     const d = u.def0, heroes = alive(b, 'hero'), mates = alive(b, 'enemy'), res = [];
     const ev = { t: 'cast', id: u.id, skill: { name: 'Атака', pose: 'attack', proj: d.proj2 && d.attackArt && u.turns % d.attackArt.length === 1 ? d.proj2 : d.proj, melee: d.melee }, targets: [], results: res };
-    const visible = hs => hs.filter(t => !(!b.clanBoss && t.key === 'ninja' && t.st.stance?.dur > 0));
+    const visible = hs => hs.filter(t => !((!b.clanBoss || b.clanProtocol >= 6) && t.key === 'ninja' && t.st.stance?.dur > 0));
     const pick = (hs = heroes) => { const v = visible(hs), pool = v.length ? v : hs; return pool[Math.floor(b.rng() * pool.length)]; };
     const sk = d.skill;
     if (b.clanBoss && b.clanProtocol >= 3 && u.key === 'andoor') {
