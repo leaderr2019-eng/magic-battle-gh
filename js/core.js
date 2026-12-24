@@ -173,7 +173,7 @@
       skills: [
         { name: 'Сюрикен', target: 'enemy', mult: 1.0, pose: 'throw', proj: 'shuriken', desc: 'Обычная атака по одной цели.' },
         { name: 'Удар из тени', target: 'enemy', mult: 1.8, alwaysCrit: true, pose: 'special', melee: true, cd: 3, special: true, desc: 'Подкрадывается: 180% Атаки, всегда крит.' },
-        { name: 'Дымовая завеса', target: 'self', status: { type: 'stance', dur: 1 }, pose: 'special', fx: 'buff', cd: 4, special: true, desc: '+50% к увороту, скрытность от прицельных атак и двойной урон на следующем ходу (кроме кланового босса).' }
+        { name: 'Дымовая завеса', target: 'self', status: { type: 'stance', dur: 1 }, pose: 'special', fx: 'buff', cd: 4, special: true, desc: '+50% к увороту, скрытность от прицельных атак и гарантированное попадание с двойным уроном на следующем ходу (кроме кланового босса).' }
       ]
     },
     burum: {
@@ -859,7 +859,7 @@
     o = o || {};
     const r = { id: t.id, kind: 'hit' };
     const dch = (t.st.freeze || t.st.stun) ? 0 : t.dodge + (t.st.stance ? 50 : 0);
-    if (b.rng() * 100 < dch) { r.dodge = true; r.snap = snap(t); return r; }
+    if (b.rng() * 100 < dch && !(!b.clanBoss && a.key === 'ninja' && a.st.stance?.dur > 0)) { r.dodge = true; r.snap = snap(t); return r; }
     const crit = o.alwaysCrit || a.nextCrit || b.rng() * 100 < a.crit; if (a.nextCrit) a.nextCrit = false;
     const lich = b.clanBoss && a.side === 'enemy' && a.key === 'andoor';
     const newLich = lich && b.clanProtocol >= 3;
