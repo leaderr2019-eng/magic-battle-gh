@@ -2433,11 +2433,11 @@
       (u.cds[i] > 0 ? '<span class="cdn out">' + u.cds[i] + '</span>' : '') + '</button>';
     }).join('');
     const s = u.skills[BV.sel];
-    h.style.display = BV.training ? 'flex' : 'block';
+    h.style.display = BV.training && !skipVkPlayTutorial() ? 'flex' : 'block';
     const uname = unitName(u);
     const instruction = uname + ': ' + (s.target === 'enemy' ? T('нажмите на врага', 'tap an enemy') : s.target === 'ally' ? T('нажмите на союзника', 'tap an ally') : T('нажмите кнопку ещё раз', 'tap the button again'));
     h.textContent = instruction;
-    if (BV.training) {
+    if (BV.training && !skipVkPlayTutorial()) {
       const help = document.createElement('button'); help.className = 'btn small green training-move'; help.dataset.act = 'trainingmove'; help.type = 'button';
       help.textContent = T('Помочь с ходом','Help with turn');
       h.appendChild(help);
@@ -2583,7 +2583,7 @@
         return done(MB.autoChoose(bv.b,u));
       }
       bv.waiting = {
-        skill: i => { if ((bv.training&&save._guideV2===true&&!(save.progress[1]>0)&&i!==0)||!u.skills[i] || u.cds[i] > 0) return; seconds = 20; const s = u.skills[i]; if (bv.sel === i && s.target !== 'enemy' && s.target !== 'ally') return done({ si: i }); bv.sel = i;
+        skill: i => { if ((bv.training&&!skipVkPlayTutorial()&&save._guideV2===true&&!(save.progress[1]>0)&&i!==0)||!u.skills[i] || u.cds[i] > 0) return; seconds = 20; const s = u.skills[i]; if (bv.sel === i && s.target !== 'enemy' && s.target !== 'ally') return done({ si: i }); bv.sel = i;
           if (s.target === 'enemy' && MB.alive(bv.b, 'enemy').length === 1 && i > 0) return done({ si: i, target: MB.alive(bv.b, 'enemy')[0].id }); setPick(); },
         unit: id => { const t = MB.unit(bv.b, id); if (!t || !t.alive) return; if (bv.pick === 'enemy' && t.side === 'enemy' || bv.pick === 'hero' && t.side === 'hero') done({ si: bv.sel, target: id }); },
         auto: () => done(MB.autoChoose(bv.b, u)),
@@ -2595,7 +2595,7 @@
         bv.waiting = null; bv.pick = null; if (BV === bv) renderActions(null); res(c);
       }
       setPick();
-      if (bv.training) timer = setInterval(() => {
+      if (bv.training && !skipVkPlayTutorial()) timer = setInterval(() => {
         if (BV !== bv) { done(null); return; }
         if (document.hidden || modal.classList.contains('on')) return;
         const note = $('.training-note');
@@ -5071,7 +5071,7 @@
       openModal('<div class="panel win" style="position:relative;width:640px"><button class="x" data-act="close">✕</button><h2 class="out">Позиции бойцов</h2><p>Текст уже скопирован. Если нет — выделите его и скопируйте вручную, потом пришлите мне, и я сделаю эти позиции стандартными для всех.</p><textarea style="width:100%;height:140px;font:13px monospace" readonly onclick="this.select()">' + txt + '</textarea></div>'); },
     speed: () => { if (!BV) return; clock.speed = clock.speed > 1 ? 1 : 2; save.speed = clock.speed; persist(); renderHudToggles(); },
     skill: d => { if (BV && BV.waiting) BV.waiting.skill(+d.i); },
-    trainingmove: () => { if (BV && BV.training && BV.waiting) BV.waiting.help(); },
+    trainingmove: () => { if (!skipVkPlayTutorial() && BV && BV.training && BV.waiting) BV.waiting.help(); },
     openchest: () => {
       const its = showResult.items || [], box = $('#chestbox'); if (!box) return;
       const isGold = its.some(it => (it.r || 0) >= 3) || (BV && BV.ctx && (BV.ctx.type === 'boss' || BV.ctx.type === 'col'));
