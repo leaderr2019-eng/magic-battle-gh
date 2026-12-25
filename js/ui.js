@@ -5296,12 +5296,27 @@
     }
     g.restore();
   }
+  // Canvas compatibility for older browsers and embedded webviews.
+  function roundedBarPath(g, x, y, w, h, radius) {
+    if (typeof g.roundRect === 'function') { g.roundRect(x, y, w, h, radius); return; }
+    const r = Math.max(0, Math.min(radius, w / 2, h / 2));
+    g.moveTo(x + r, y);
+    g.lineTo(x + w - r, y);
+    g.quadraticCurveTo(x + w, y, x + w, y + r);
+    g.lineTo(x + w, y + h - r);
+    g.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    g.lineTo(x + r, y + h);
+    g.quadraticCurveTo(x, y + h, x, y + h - r);
+    g.lineTo(x, y + r);
+    g.quadraticCurveTo(x, y, x + r, y);
+    g.closePath();
+  }
   function drawBars(d) {
     const u = d.u, bw = u.boss ? 190 : 112, x = d.x - bw / 2, y = d.y - d.h - 30;
-    g.fillStyle = 'rgba(20,12,6,.75)'; g.beginPath(); g.roundRect(x - 3, y - 3, bw + 6, 18, 8); g.fill();
+    g.fillStyle = 'rgba(20,12,6,.75)'; g.beginPath(); roundedBarPath(g, x - 3, y - 3, bw + 6, 18, 8); g.fill();
     const k = Math.max(0, d.hp / d.maxHp);
-    g.fillStyle = u.side === 'hero' ? '#63d13e' : '#e2483a'; g.beginPath(); g.roundRect(x, y, Math.max(2, bw * k), 12, 6); g.fill();
-    if (d.shield > 0) { g.fillStyle = 'rgba(127,214,255,.9)'; g.beginPath(); g.roundRect(x, y - 1, Math.min(bw, bw * d.shield / d.maxHp), 5, 3); g.fill(); }
+    g.fillStyle = u.side === 'hero' ? '#63d13e' : '#e2483a'; g.beginPath(); roundedBarPath(g, x, y, Math.max(2, bw * k), 12, 6); g.fill();
+    if (d.shield > 0) { g.fillStyle = 'rgba(127,214,255,.9)'; g.beginPath(); roundedBarPath(g, x, y - 1, Math.min(bw, bw * d.shield / d.maxHp), 5, 3); g.fill(); }
     g.font = '800 13px ' + UIFONT; g.textAlign = 'center'; g.lineWidth = 3; g.strokeStyle = '#1b120b'; g.fillStyle = '#fff';
     const label = (u.boss ? u.name + ' · ' : '') + 'ур.' + (u.displayLvl || u.lvl) + '  ' + Math.ceil(d.hp) + '/' + d.maxHp + (u.elite ? ' ★' : '');
     g.strokeText(label, d.x, y - 7); g.fillText(label, d.x, y - 7);
