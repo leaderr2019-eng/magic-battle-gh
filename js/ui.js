@@ -429,7 +429,7 @@
     clock.speed = 1; closeModal();
     showCampaign(1);
     if (trainingPending()) {
-      if (window.MBTutorial) window.MBTutorial.retryBattle();
+      if (!skipVkPlayTutorial() && window.MBTutorial) window.MBTutorial.retryBattle();
       openPrep({type:'stage',ch:1,st:1});
       toast(T('Бой прерван. Повторите попытку без списания энергии.', 'Battle interrupted. Retry without spending energy.'));
     } else toast(T('Бой завершён. Прогресс сохранён.', 'Battle ended. Progress saved.'));
@@ -1879,7 +1879,15 @@
   }
   setInterval(()=>{if(!save||!ui)return;if(!ui.querySelector('.exp-page')){const b=ui.querySelector('.exp-menu-btn');if(b){const ready=EX.slots(save).filter(x=>x&&x.end<=expNow()).length,d=b.querySelector('.dot');if(ready){if(d)d.textContent=String(ready);else b.insertAdjacentHTML('beforeend','<span class="dot">'+ready+'</span>');}else if(d)d.remove();}return;}const a=EX.slots(save),now=expNow();let refresh=false;ui.querySelectorAll('[data-exptime]').forEach(el=>{const x=a[Number(el.dataset.exptime)];if(!x)return;const ready=x.end<=now;if(ready&&!el.closest('.exp-slot').classList.contains('ready'))refresh=true;el.textContent=ready?'Награда готова':expTime(x.end-now);const bar=el.closest('.exp-slot').querySelector('.exp-slot-progress i');if(bar)bar.style.width=Math.round(Math.max(0,Math.min(1,(now-x.start)/Math.max(1,x.end-x.start)))*100)+'%';});if(refresh&&!modal.classList.contains('on'))showExpedition();else if(expViewSlot>=0&&a[expViewSlot]&&now<a[expViewSlot].end){const el=$('#exp-info');if(el)el.textContent='Отряд в пути. Вернётся через '+expTime(a[expViewSlot].end-now);}},1000);
 
+  function skipVkPlayTutorial() {
+    if (window.__IS_VK || window.__pkbExpected) return false;
+    if (window.VKP && window.VKP.active) return true;
+    return [location.hostname, document.referrer, ...Array.from(location.ancestorOrigins || [])].some(v => {
+      try { const h = new URL(v.includes('://') ? v : 'https://' + v).hostname; return h === 'vkplay.ru' || h.endsWith('.vkplay.ru') || h === 'vkplay.com' || h.endsWith('.vkplay.com'); } catch(e) { return false; }
+    });
+  }
   function showHub() {
+    if (skipVkPlayTutorial() && !save.seenIntro) save.seenIntro = true;
     scene = { mode: 'hub', bg: 'fon_menu' };
     MUSIC.sync('menu'); BV = null; clock.speed = 1;
     evSettle();
@@ -1987,7 +1995,7 @@
             '</div>' +
           '</div>' +
           cloudSettingsRow() +
-          (BV ? '' : '<div class="settings-row"><div class="settings-label">' + T('Обучение', 'Tutorial') + '</div><button type="button" class="btn small" data-act="tutorialagain">' + T('Повторить обучение', 'Replay tutorial') + '</button></div>') +
+          (BV || skipVkPlayTutorial() ? '' : '<div class="settings-row"><div class="settings-label">' + T('Обучение', 'Tutorial') + '</div><button type="button" class="btn small" data-act="tutorialagain">' + T('Повторить обучение', 'Replay tutorial') + '</button></div>') +
         '</div>' +
         '<div class="foot"><button class="btn green" data-act="close">' + t('done') + '</button></div>' +
       '</div>'
@@ -2166,9 +2174,9 @@
   /* ---------- Подготовка к бою ---------- */
   let prep = null;
   function resumeTrainingPrep() {
-    if (!save.name || !trainingPending() || BV || trainingStarting) return;
+    if (skipVkPlayTutorial() || !save.name || !trainingPending() || BV || trainingStarting) return;
     closeModal(); showCampaign(1);
-    if (window.MBTutorial) window.MBTutorial.retryBattle();
+    if (!skipVkPlayTutorial() && window.MBTutorial) window.MBTutorial.retryBattle();
     openPrep({type:'stage',ch:1,st:1});
     toast(T('Незавершённая попытка сохранена. Повторный бой бесплатен.', 'Unfinished attempt saved. Retry at no extra cost.'));
   }
@@ -4374,7 +4382,7 @@
     petselect:d=>{const p=MB.petState(save);if(p.levels[d.k])petAction({action:'select',pet:p.active===d.k?null:d.k});},
     petad:()=>watchPetAd(), petretry:()=>petAction(null,true),
     event: async () => { if (netOn()) await MB.net.cloud.refresh(); closeModal(); showEvent(); },
-    tutorialagain: () => { closeModal(); showHub(); if (window.MBTutorial) MBTutorial.restart(); },
+    tutorialagain: () => { if (skipVkPlayTutorial()) return; closeModal(); showHub(); if (window.MBTutorial) MBTutorial.restart(); },
     evscrollL: () => evScroll(-1), evscrollR: () => evScroll(1), evnow: () => evCenter(true),
     evrules: () => showEvRules(),
     evsquad: () => { if (!evOn()) return; MB.eventState(save, Date.now()).squad = evSquad(); renderEvSquad(); },
@@ -5024,7 +5032,7 @@
         const bv = BV, snapshot = JSON.stringify(save);
         try { settleTraining(c); bv.trainingCommitted = true; clearInterval(bv.trainingWatch); }
         catch(e) { save=JSON.parse(snapshot); if(MB.net?.attachContext) MB.net.attachContext(save,persist); toast(T('Сохранение недоступно. Попробуйте ещё раз.','Save unavailable. Try again.')); return; }
-        BV = null; if (bv.waiting) bv.waiting.cancel(); clock.speed = 1; closeModal(); leave(c); if (window.MBTutorial) window.MBTutorial.retryBattle(); return;
+        BV = null; if (bv.waiting) bv.waiting.cancel(); clock.speed = 1; closeModal(); leave(c); if (!skipVkPlayTutorial() && window.MBTutorial) window.MBTutorial.retryBattle(); return;
       }
       if (c.type === 'ev') { const bv = BV; bv.skipping = true; closeModal(); eventDone(bv); return; }       // очки за пройденные волны сохраняются
       if (c.type === 'clan') { const bv = BV; if (bv.clanSubmitting) return; bv.skipping = true; const result = await clanBattleDone(bv, false, true); if (BV !== bv) return; toast(result.notes[0] || T('Бой завершён', 'Battle ended')); }
