@@ -427,6 +427,11 @@
     BV = null;
     if (bv) { clearInterval(bv.trainingWatch); if (bv.waiting) bv.waiting.cancel(); }
     clock.speed = 1; closeModal();
+    if (skipVkPlayTutorial()) {
+      showHub();
+      toast(trainingPending() ? T('Бой прерван. Повторите попытку без списания энергии.', 'Battle interrupted. Retry without spending energy.') : T('Бой завершён. Прогресс сохранён.', 'Battle ended. Progress saved.'));
+      return;
+    }
     showCampaign(1);
     if (trainingPending()) {
       if (!skipVkPlayTutorial() && window.MBTutorial) window.MBTutorial.retryBattle();
@@ -2182,7 +2187,7 @@
   }
   function openPrep(ctx) {
     prep = ctx;
-    const tutorialPrep = isTrainingStage(ctx);
+    const tutorialPrep = !skipVkPlayTutorial() && isTrainingStage(ctx);
     const C = MB.CHAPTERS[ctx.ch - 1];
     if (ctx.type === 'clan') { const info = MB.clanBossInfo(save.clan); ctx.bossName = info.name; ctx.enemies = [{ type: info.art, lvl: info.lvl, displayLvl: info.displayLvl, boss: true, clanBoss: true, hpMax: info.maxHp, hpCur: save.clan.bossHp }]; }
     else ctx.enemies = ctx.type === 'stage' ? MB.stageEnemies(ctx.ch, ctx.st) : ctx.type === 'col' ? MB.coliseumFloor(ctx.f) : MB.bossEnemies(ctx.ch, ctx.type === 'lair' ? MB.LAIR[ctx.diff].lvl : 0);
