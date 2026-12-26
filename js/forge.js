@@ -7,7 +7,7 @@
   function available(s,it){
     return !!it&&Number.isSafeInteger(it.id)&&it.id>0&&Number.isInteger(it.r)&&it.r>=0&&it.r<MB.RARITY.length&&
       MB.SLOTS.includes(it.slot)&&Number.isInteger(it.ch)&&it.ch>=1&&it.ch<=5&&
-      (it.slot!=='amulet'||Object.hasOwn(MB.AMULETS,it.amu))&&!it.locked&&!it.heroOnly&&!it.skinIcon&&!it.customName&&
+      (it.slot!=='amulet'||Object.prototype.hasOwnProperty.call(MB.AMULETS,it.amu))&&!it.locked&&!it.heroOnly&&!it.skinIcon&&!it.customName&&
       !MB.ownerOf(s,it.id);
   }
   function eligible(s,it,r){
