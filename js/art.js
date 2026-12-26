@@ -184,6 +184,17 @@
   ART.FG_FILES = ['fon_polyana_fg_l', 'fon_polyana_fg_r', 'fon_shahta_fg_l', 'fon_shahta_fg_r', 'fon_mashroom_fg_l', 'fon_mashroom_fg_r', 'fon_cavetroll_fg_l', 'fon_cavetroll_fg_r', 'fon_crystaallsnow_fg_l', 'fon_crystaallsnow_fg_r', 'fon_lich_fg_b'];
   ART.fg = k => cache['fg:' + k];
 
+  // Canvas roundRect is unavailable in some older WebViews (including VK Play clients).
+  function roundedRectPath(g, x, y, w, h, radius) {
+    if (typeof g.roundRect === 'function') { g.roundRect(x, y, w, h, radius); return; }
+    const r = Math.max(0, Math.min(radius, w / 2, h / 2));
+    g.moveTo(x + r, y);
+    g.lineTo(x + w - r, y); g.quadraticCurveTo(x + w, y, x + w, y + r);
+    g.lineTo(x + w, y + h - r); g.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    g.lineTo(x + r, y + h); g.quadraticCurveTo(x, y + h, x, y + h - r);
+    g.lineTo(x, y + r); g.quadraticCurveTo(x, y, x + r, y); g.closePath();
+  }
+
   /* ---------- Заглушка героя (рисуется кодом по описанию look) ---------- */
   function heroPh(L, pose) {
     const W = 400, H = 420, c = document.createElement('canvas'); c.width = W; c.height = H;
@@ -194,7 +205,7 @@
     if (P.down) g.translate(170, 372); else g.translate(170, 400);
     g.rotate(P.tilt);
     const st = (f, lw) => { g.fillStyle = f; g.fill(); g.lineWidth = lw || 6; g.strokeStyle = OUT; g.stroke(); };
-    const rr = (x, y, w, h, r) => { g.beginPath(); g.roundRect(x, y, w, h, r); };
+    const rr = (x, y, w, h, r) => { g.beginPath(); roundedRectPath(g, x, y, w, h, r); };
     if (L.tail) { g.beginPath(); g.ellipse(-62, -268, 34, 50, -0.5, 0, 7); st(L.hair); }
     rr(-52, -62, 44, 62, 12); st(L.boots); rr(8, -62, 44, 62, 12); st(L.boots);
     rr(-58, -178, 116, 128, 30); st(L.armor);
@@ -248,8 +259,8 @@
     if (ph.f === 'legs') { g.strokeStyle = OUT; g.lineWidth = 12; for (let i = 0; i < 4; i++) { [-1, 1].forEach(s => { g.beginPath(); g.moveTo(s * 70, -90 - i * 14); g.quadraticCurveTo(s * (130 + i * 6), -150 + i * 20, s * (140 - i * 8), -6); g.stroke(); }); } }
     if (ph.f === 'club' || ph.f === 'spear' || ph.f === 'staff') {
       g.save(); g.translate(-96, -110); g.rotate(pose === 'attack' ? -0.9 : -0.25);
-      if (ph.f === 'club') { g.beginPath(); g.roundRect(-16, -150, 36, 170, 16); st('#8a5a2b'); }
-      else { g.beginPath(); g.roundRect(-6, -170, 12, 210, 5); st('#8a5a2b');
+      if (ph.f === 'club') { g.beginPath(); roundedRectPath(g, -16, -150, 36, 170, 16); st('#8a5a2b'); }
+      else { g.beginPath(); roundedRectPath(g, -6, -170, 12, 210, 5); st('#8a5a2b');
         if (ph.f === 'spear') { g.beginPath(); g.moveTo(0, -206); g.lineTo(16, -168); g.lineTo(-16, -168); g.closePath(); st('#cfd6dd'); }
         else { g.beginPath(); g.arc(0, -184, 20, 0, 7); st('#9dff8a'); } }
       g.restore();
