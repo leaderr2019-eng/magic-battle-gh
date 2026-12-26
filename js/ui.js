@@ -1906,6 +1906,7 @@
     MUSIC.sync('menu'); BV = null; clock.speed = 1;
     evSettle();
     const d = MB.dailyState(save, now()); persist();
+    const clanNotices = clanNotificationCounts(save.bosses[4] ? save.clan : null);
     const av = save.avatar && save.unlocked.indexOf(save.avatar) >= 0 ? save.avatar : save.unlocked[0];
     ui.innerHTML = topbar('', null) +
       '<div class="hubtitle imgtitle"><span class="title-shimmer-wrap" style="--logo-url:url(\x27assets/ui/title_logo.png\x27)">' +'<img src="assets/ui/title_logo.png" alt="Heroes of Astoria: Magic Battle">' +'<span class="title-shimmer-beam" aria-hidden="true"></span>' +'</span></div>' +
@@ -1921,7 +1922,7 @@
       (forgeEnabled()?'<button class="btn copper hb forge-menu-btn" data-act="forge" aria-label="'+T('Кузня','Forge')+'" title="'+T('Кузня','Forge')+'"><img class="mb-ic" src="assets/forge/anvil.webp" alt=""></button>':'') +
       '<button class="btn gold pale hb" data-act="shop" title="' + t('shop') + '">' + mImg('mnu_bag.png') + (shopFreeLeft() ? '<span class="dot">' + shopFreeLeft() + '</span>' : '') + '</button>' +
       '<button class="btn copper hb" data-act="rating" title="' + t('rating') + '">' + mImg('mnu_trophy.png') + '</button>' +
-      '<button class="btn blue hb" data-act="clans" title="' + t('clans') + '">' + mImg('mnu_shield_herald.png') + (save.bosses[4] ? (save.clan && (MB.clanKeys(save) > 0 || MB.clanHasRewards(save)) ? '<span class="dot">!</span>' : '') : '<span class="lk">' + ic('lock') + '</span>') + '</button>' +
+      '<button class="btn blue hb" data-act="clans" title="' + esc(clanNotificationTitle(clanNotices)) + '">' + mImg('mnu_shield_herald.png') + (save.bosses[4] ? countDot(clanNotices.total) : '<span class="lk">' + ic('lock') + '</span>') + '</button>' +
       '</div>'+guideHint("hub");
     applyUILang();
     if (!save.name) showNamePrompt(); else if (!localStorage.getItem('magicbattle_tutorial_done_v1') && !save.seenIntro) { if (window.__startTutorialIfNeeded) window.__startTutorialIfNeeded(); } else if (guideStage()>=3 && d.canClaim && !showHub.shown) { showHub.shown = true; showDaily(); }
@@ -3628,6 +3629,51 @@
     clan.bossRewards.forEach(r => { if (r && r.id) save.clanBossDone[r.id] = true; });
     save.clanBossPending = null;
   }
+  // Read-only notification counts; never claim rewards or spend resources here.
+  function clanNotificationCounts(clan) {
+    const counts = { keys: 0, chests: 0, bossRewards: 0, mvp: 0, builds: 0, total: 0 };
+    if (!clan) return counts;
+    const onCooldown = save.clanLeaveCooldown && Date.now() < save.clanLeaveCooldown;
+    // clanKeys resets its input at the weekly boundary. Preview on a copy: rendering a badge must not change the save.
+    const keyPreview = { ...save, ckeys: { ...save.ckeys } };
+    const keys = Math.max(0, Number(MB.clanKeys(keyPreview)) || 0);
+    const defeated = clan.bossDefeatedThisWeek && (!clan.bossWeek || clan.bossWeek >= keyPreview.ckeys.date);
+    if (!defeated && !onCooldown) counts.keys = keys;
+    counts.chests = MB.CLAN_CHESTS.filter((ch, i) => !clan.actClaimed?.[i] && (clan.actPts || 0) >= ch.pts).length;
+    if (Array.isArray(clan.bossRewards)) {
+      const done = save.clanBossDone || {};
+      const ids = new Set([save.clanBossPending, ...clan.bossRewards].filter(r => r?.id && !done[r.id]).map(r => r.id));
+      counts.bossRewards = ids.size;
+    }
+    const mvp = save.clanMvpPending;
+    counts.mvp = mvp?.week && !save.clanMvpClaimed?.[mvp.week] ? 1 : 0;
+    const role = clan.myRole || (clan.own ? 'leader' : 'member');
+    if (role === 'leader') {
+      const max = MB.CLAN.maxBuildLvl || 20;
+      const room = MB.CLAN_BUILDINGS.reduce((n, b) => n + Math.max(0, max - (clan.builds?.[b.key] || 0)), 0);
+      counts.builds = Math.min(room, Math.max(0, Number(clan.pts) || 0));
+    }
+    counts.total = counts.keys + counts.chests + counts.bossRewards + counts.mvp + counts.builds;
+    return counts;
+  }
+  function clanNotificationTitle(counts) {
+    const parts = [t('clans')], rewards = counts.chests + counts.bossRewards + counts.mvp;
+    if (counts.keys) parts.push(T('Ключи: ', 'Keys: ') + counts.keys);
+    if (rewards) parts.push(T('Награды: ', 'Rewards: ') + rewards);
+    if (counts.builds) parts.push(T('Прокачка: ', 'Upgrades: ') + counts.builds);
+    return parts.join(' · ');
+  }
+  function refreshClanBadge() {
+    if (!save || !ui) return;
+    const btn = ui.querySelector('.hubmenu [data-act="clans"]');
+    if (!btn) return;
+    const counts = clanNotificationCounts(save.bosses?.[4] ? save.clan : null);
+    syncCountDot(btn, counts.total);
+    const title = clanNotificationTitle(counts);
+    if (btn.title !== title) btn.title = title;
+  }
+  setInterval(refreshClanBadge, 1000);
+
   function clanRewardState(clan) {
     if (!clan || !Array.isArray(clan.bossRewards)) return null;
     if (!save.clanBossDone || typeof save.clanBossDone !== 'object') save.clanBossDone = {};
@@ -3739,17 +3785,18 @@
     const members = rawMembers.slice().sort((a, b) => memberSort === 'contrib' ? (b.contrib || 0) - (a.contrib || 0) : b.power - a.power);
 
     // Вкладки правой панели
-    const readyChests = MB.CLAN_CHESTS.filter((ch, i) => !clan.actClaimed[i] && (clan.actPts || 0) >= ch.pts).length;
-    const rewDot = readyChests > 0 ? '<span class="dot">' + readyChests + '</span>' : '';
-    const buildDot = (clan.pts || 0) > 0 ? '<span class="dot">' + clan.pts + '</span>' : '';
+    const clanNotices = clanNotificationCounts(clan);
+    const rewDot = countDot(clanNotices.chests);
+    const buildDot = countDot(clanNotices.builds);
+    const bossDot = countDot(clanNotices.keys);
 
     const bossReward = clanRewardState(clan);
     const mvpPending = !!(save.clanMvpPending && save.clanMvpPending.week && !(save.clanMvpClaimed && save.clanMvpClaimed[save.clanMvpPending.week]));
     const claimBtn = (bossReward || mvpPending)
-      ? '<button class="btn small green" data-act="claimbossreward" style="margin-left:auto">Забрать награду' + (mvpPending ? ' ★' : '') + '</button>'
+      ? '<button class="btn small green" data-act="claimbossreward" style="margin-left:auto;position:relative">Забрать награду' + (mvpPending ? ' ★' : '') + countDot(clanNotices.bossRewards + clanNotices.mvp) + '</button>'
       : '';
     const tabsHtml = '<div class="tabs" style="justify-content:flex-start;margin-bottom:4px">' +
-      '<button class="btn small ' + (clanTab === 'boss' ? 'gold' : '') + '" data-act="clantab" data-t="boss">Клановый босс</button>' +
+      '<button class="btn small ' + (clanTab === 'boss' ? 'gold' : '') + '" data-act="clantab" data-t="boss" style="position:relative">Клановый босс' + bossDot + '</button>' +
       '<button class="btn small ' + (clanTab === 'builds' ? 'gold' : '') + '" data-act="clantab" data-t="builds" style="position:relative">Прокачка клана' + buildDot + '</button>' +
       '<button class="btn small ' + (clanTab === 'rewards' ? 'gold' : '') + '" data-act="clantab" data-t="rewards" style="position:relative">Награды и вклад' + rewDot + '</button>' +
       claimBtn +
