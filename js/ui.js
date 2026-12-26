@@ -3344,7 +3344,7 @@
       const productId = d.hero
         ? (d.hero === 'archer' ? 'hero_yarra' : d.hero === 'boar' ? 'hero_pig' : 'hero_' + d.hero)
         : ('gems_' + MB.SHOP.gems[+d.g].gems);
-      sdk.store.purchase({ productId: productId }).then(result => {
+      sdk.store.purchase({ productId: productId, developerPayload: 'astoria-notify-v1' }).then(result => {
         if (!result.success) {
           console.log('Purchase failed:', result.reason, 'productId:', productId);
           if (result.reason === 'NON_CONSUMABLE_ALREADY_OWNED' && d.hero) {
@@ -3372,9 +3372,14 @@
           toast('+' + amt + ' Изумрудов');
         }
         persist();
-        if (result.purchase && result.purchase.isConsumable && typeof sdk.store.consumePurchase === 'function') {
-          sdk.store.consumePurchase(result.purchase.purchaseId).catch(() => {});
-        }
+        // Capture the signed receipt before consuming it; sending to Telegram is asynchronous.
+        const capture = window.PKBAUTH && typeof PKBAUTH.recordPurchase === 'function'
+          ? PKBAUTH.recordPurchase(result.purchase) : Promise.resolve();
+        Promise.resolve(capture).catch(() => {}).then(() => {
+          if (result.purchase && result.purchase.isConsumable && typeof sdk.store.consumePurchase === 'function') {
+            sdk.store.consumePurchase(result.purchase.purchaseId).catch(() => {});
+          }
+        });
         showShop();
       }).catch(() => toast('Ошибка покупки'));
       return;
