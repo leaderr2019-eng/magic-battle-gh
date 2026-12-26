@@ -1725,6 +1725,15 @@
     return async()=>{if(!await a.canShow())throw Error('no_ads');return !!(await a.show())?.reward;};
   }
   function petAdAvailable(){return !!rewardProvider();}
+  function petAdsLeft(){
+    return petAdAvailable() ? Math.max(0, MB.PET_AD_LIMIT - petAdCount(MB.petState(save))) : 0;
+  }
+  function refreshPetAdBadge(){
+    if(!save||!ui)return;
+    const btn=ui.querySelector('.pet-menu-btn');
+    if(btn)syncCountDot(btn,petAdsLeft());
+  }
+  setInterval(refreshPetAdBadge,1000);
   function petError(e){const code=e?.code||e?.message;const m={
     pet_owned:T('Питомец уже куплен','Companion already owned'),pet_max:T('Достигнут 60-й уровень','Maximum level reached'),
     pet_level_changed:T('Уровень уже изменился на другом устройстве','Level changed on another device'),
@@ -1905,7 +1914,7 @@
       '<div class="hubmenu'+(forgeEnabled()?' with-forge':'')+'">' +
       '<button class="btn green hb" data-act="campaign" title="' + t('campaign') + '">' + mImg('mnu_swords.png') + '</button>' +
       (expEnabled()&&guideStage()>=7?expMenuButton():'') +
-      '<button class="btn hb pet-menu-btn" data-act="pets" aria-label="'+T('Питомцы','Companions')+'" title="'+T('Питомцы','Companions')+'"><img src="assets/pets/menu.webp" alt=""></button>' +
+      '<button class="btn hb pet-menu-btn" data-act="pets" aria-label="'+T('Питомцы','Companions')+'" title="'+T('Питомцы','Companions')+'"><img src="assets/pets/menu.webp" alt="">'+countDot(petAdsLeft())+'</button>' +
       '<button class="btn blue hb" data-act="heroes" title="' + t('heroes') + '">' + mImg('mnu_helm.png') + (freeTotal() ? '<span class="dot">' + freeTotal() + '</span>' : '') + '</button>' +
       '<button class="btn red hb" data-act="lair" title="' + t('lair') + '">' + mImg('mnu_skull.png') + (save.bosses[1] ? '' : '<span class="lk">' + ic('lock') + '</span>') + '</button>' +
       '<button class="btn purple hb" data-act="coliseum" title="' + t('coliseum') + '">' + mImg('mnu_shield_round.png') + (MB.coliseumOpen(save) ? '' : '<span class="lk">' + ic('lock') + '</span>') + '</button>' +
@@ -2806,15 +2815,15 @@
   }
 
   /* ---------- Герои и инвентарь ---------- */
-  function talentDot(points, portrait = false) {
+  function countDot(points, portrait = false) {
     return points > 0 ? '<span class="dot' + (portrait ? ' hero-talent-dot' : '') + '">' + points + '</span>' : '';
   }
-  function syncTalentDot(parent, points, portrait = false) {
+  function syncCountDot(parent, points, portrait = false) {
     if (!parent) return;
     const dot = parent.querySelector('.dot');
     if (points > 0) {
-      if (dot) dot.textContent = String(points);
-      else parent.insertAdjacentHTML('beforeend', talentDot(points, portrait));
+      if (dot) { if (dot.textContent !== String(points)) dot.textContent = String(points); }
+      else parent.insertAdjacentHTML('beforeend', countDot(points, portrait));
     } else if (dot) dot.remove();
   }
   function showHeroes(key) {
@@ -2822,7 +2831,7 @@
     scene = { mode: 'menu', bg: scene.bg };
     MUSIC.sync('menu'); BV = null;
     const k = heroTab, h = save.heroes[k], D = MB.HEROES[k], s = MB.heroStats(save, k), free = MB.freePts(h);
-    const tabs = MB.HERO_ORDER.map(x => { const un = save.unlocked.indexOf(x) >= 0; return '<span data-act="' + (un ? 'herotab' : 'lockedhero') + '" data-k="' + x + '" style="cursor:pointer">' + pt(x, (x === k ? 'sel ' : '') + (un ? '' : 'dim'), un ? '<b>' + save.heroes[x].lvl + '</b>' + talentDot(MB.freePts(save.heroes[x]), true) : '') + '</span>'; }).join('');
+    const tabs = MB.HERO_ORDER.map(x => { const un = save.unlocked.indexOf(x) >= 0; return '<span data-act="' + (un ? 'herotab' : 'lockedhero') + '" data-k="' + x + '" style="cursor:pointer">' + pt(x, (x === k ? 'sel ' : '') + (un ? '' : 'dim'), un ? '<b>' + save.heroes[x].lvl + '</b>' + countDot(MB.freePts(save.heroes[x]), true) : '') + '</span>'; }).join('');
     const slot = sl => { const it = h.equip[sl] && MB.findItem(save, h.equip[sl]); return it ? itemCell(it, { hero: k, noOwner: true }) : '<div class="slot empty" data-act="slotfilter" data-sl="' + sl + '">' + ART.icon(sl === 'weapon' ? 'w_' + k : sl === 'chest' ? 'chestarmor' : sl, '#c9b08a') + '<em>' + (I18N.lang === 'en' ? (SLOT_EN[sl] || MB.SLOT_NAME[sl]) : MB.SLOT_NAME[sl]) + '</em></div>'; };
     const items = save.bag.filter(i => bagFilter === 'all' || i.slot === bagFilter).sort((a, b) => b.r - a.r || MB.itemScore(b) - MB.itemScore(a));
     const filt = [['all', T('Все', 'All')]].concat(MB.SLOTS.map(x => [x, I18N.lang === 'en' ? (SLOT_EN[x] || MB.SLOT_NAME[x]) : MB.SLOT_NAME[x]])).map(f => '<button class="btn small ' + (bagFilter === f[0] ? 'on' : '') + '" data-act="filter" data-f="' + f[0] + '">' + f[1] + '</button>').join('');
@@ -2833,7 +2842,7 @@
       '<span>' + heroLoc(k, 'role') + (ART.isPlaceholder(k) ? T(' · временная картинка', ' · placeholder art') : '') + '</span></div>' +
       '<div class="lvlrow"><span class="lv out">' + T('Уровень ', 'Level ') + h.lvl + '</span>' +
       (h.lvl >= MB.MAX_LEVEL ? '<span class="note">' + T('максимальный уровень', 'max level') + '</span>' : '<span class="expbar xp" title="Опыт героя: даётся за битвы (победа +' + MB.XP.win + ', поражение +' + MB.XP.loss + ')"><i style="width:' + Math.round(100 * (h.xp || 0) / MB.xpNeed(h.lvl)) + '%"></i><span>' + (h.xp || 0) + ' / ' + MB.xpNeed(h.lvl) + ' XP</span></span>') +
-      '<button class="btn small" data-act="bio">' + T('История', 'Story') + '</button><button class="btn small blue" data-act="stats" style="position:relative">' + T('Прокачка', 'Talent tree') + talentDot(free) + '</button></div>' +
+      '<button class="btn small" data-act="bio">' + T('История', 'Story') + '</button><button class="btn small blue" data-act="stats" style="position:relative">' + T('Прокачка', 'Talent tree') + countDot(free) + '</button></div>' +
       '<div class="paper stats">' + [[T('Здоровье','HP'), s.hp], [T('Атака','Attack'), Math.round(s.atk * 0.9) + '–' + Math.round(s.atk * 1.1)], [T('Защита','Defense'), s.def], [T('Скорость хода','Speed'), s.spd], [T('Крит','Crit'), s.crit + '%'], [T('Крит. урон','Crit damage'), s.critDmg + '%'],
         ['Уворот', s.dodge + '%'], ['Блок', s.block + '%'], ['Доп. атака', s.extra + '%'], ['Оглушение', s.stun + '%'], ['Пробивание', s.pierce + '%'], ['Урон по боссам', '+' + s.boss + '%'],
         ['Стойкость', s.ctrl + '%'], ['Спецатаки', '+' + s.specBonus + '%'], ['Лечение за ход', s.regenPct + '%']].map(r => '<div>' + r[0] + ' <span>' + r[1] + '</span></div>').join('') + '</div>' +
@@ -2928,8 +2937,8 @@
   let treeTab = 'atk';
   function showStats() {
     const k = heroTab, h = save.heroes[k], free = MB.freePts(h), rc = MB.resetCost(h), T = MB.TREES.find(t => t.key === treeTab), used = MB.usedPts(h);
-    syncTalentDot(ui.querySelector('.invL .tabs [data-k="' + k + '"] .pt'), free, true);
-    syncTalentDot(ui.querySelector('.invL [data-act="stats"]'), free);
+    syncCountDot(ui.querySelector('.invL .tabs [data-k="' + k + '"] .pt'), free, true);
+    syncCountDot(ui.querySelector('.invL [data-act="stats"]'), free);
     const tabs = MB.TREES.map(t => '<button class="btn small ' + (t.key === treeTab ? 'gold' : '') + '" data-act="treetab" data-t="' + t.key + '">' + t.name + ' ' + (h.tr[t.key][0] + h.tr[t.key][1] + h.tr[t.key][2]) + '/30</button>').join('');
     const cols = T.cols.map((col, ci) => '<div class="tcol">' + col.map((nd, ri) => {
       const n = h.tr[T.key][ci], st = ri < n ? 'taken' : ri === n ? (free > 0 ? 'open' : 'next') : 'lock', B = MB.BON[nd[0]];
