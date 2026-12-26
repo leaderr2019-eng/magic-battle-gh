@@ -33,7 +33,9 @@
     appid: GMRID,
     getLoginStatusCallback: function (st) {
       if (!st || st.status !== 'ok') { done(); return; }
-      VKP.active = true;                                                                // платформа ответила — мы точно внутри VK Play
+      VKP.active = true;
+      // VK Play-only compositor fallback for unstable GPU layer rendering.
+      document.documentElement.classList.add('vkplay-ui-safe');                                                                // платформа ответила — мы точно внутри VK Play
       VKP.loginStatus = +st.loginStatus;
       if (VKP.loginStatus === 0) { clearTimeout(timeout); done(); return; }           // гость: играем без аккаунта, войти можно в настройках
       if (VKP.loginStatus === 1) { VKP.api.registerUser(); return; }                     // авторизован на платформе, но не зарегистрирован в игре

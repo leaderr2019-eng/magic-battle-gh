@@ -1406,3 +1406,42 @@ body::before{content:"";position:fixed;inset:-22px;z-index:0;pointer-events:none
 .exp-roster{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:4px;min-height:68px;align-items:stretch}
 .exp-hero{position:relative;background:linear-gradient(#715033,#3e281b);border:1px solid #a97c4a;border-radius:6px;min-width:0;padding:3px 1px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;box-sizing:border-box;cursor:pointer;color:#ffe3b4}.exp-hero>b{font-size:10px;line-height:1.1;text-align:center;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.exp-hero small{font-size:9px;line-height:1.1;color:#d8c8a9;white-space:nowrap}.exp-hero.selected{border:2px solid #f7d076;background:#87703d;box-shadow:0 0 7px #e6a54450}.exp-hero i{position:absolute;right:2px;top:2px;color:#c1fa94;font-style:normal;font-size:13px;text-shadow:0 1px 2px #13240b}.exp-hero.unavailable{opacity:.55;filter:saturate(.5)}.exp-position:disabled,.exp-hero:disabled{cursor:default}
 
+
+
+/* VK Play rendering fallback: reduce nested compositor layers around gameplay
+   controls without changing the controls, inputs, or game state.
+   Enabled only by the VK Play platform integration in js/vkplay.js. */
+html.vkplay-ui-safe #stage { will-change: auto; }
+html.vkplay-ui-safe .lvln,
+html.vkplay-ui-safe .act {
+  backface-visibility: visible;
+  -webkit-backface-visibility: visible;
+  transition: none;
+  animation: none;
+}
+html.vkplay-ui-safe .lvln,
+html.vkplay-ui-safe .lvln.open,
+html.vkplay-ui-safe .lvln.locked,
+html.vkplay-ui-safe .lvln.done,
+html.vkplay-ui-safe .act,
+html.vkplay-ui-safe .act.sel,
+html.vkplay-ui-safe .act.cd,
+html.vkplay-ui-safe .act:hover,
+html.vkplay-ui-safe .act:active,
+html.vkplay-ui-safe .lvln:hover {
+  filter: none;
+  -webkit-filter: none;
+  transform: none;
+}
+html.vkplay-ui-safe .lvln.open,
+html.vkplay-ui-safe .lvln.done:hover,
+html.vkplay-ui-safe .lvln.open:hover { box-shadow: none; }
+html.vkplay-ui-safe .act img.act-ic,
+html.vkplay-ui-safe .act.sp1 img.act-ic,
+html.vkplay-ui-safe .act.sp2 img.act-ic {
+  filter: none;
+  -webkit-filter: none;
+}
+html.vkplay-ui-safe .act.sel { outline: 3px solid #ffd45e; outline-offset: -6px; border-radius: 22px; }
+html.vkplay-ui-safe .act.cd { opacity: .65; pointer-events: none; }
+html.vkplay-ui-safe .lvln.open { outline: 3px solid #ffd45e; outline-offset: -8px; border-radius: 50%; }
