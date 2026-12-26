@@ -1900,6 +1900,7 @@
       try { const h = new URL(v.includes('://') ? v : 'https://' + v).hostname; return h === 'vkplay.ru' || h.endsWith('.vkplay.ru') || h === 'vkplay.com' || h.endsWith('.vkplay.com'); } catch(e) { return false; }
     });
   }
+  window.__skipVkPlayTutorial = skipVkPlayTutorial;
   function showHub() {
     if (skipVkPlayTutorial() && !save.seenIntro) save.seenIntro = true;
     scene = { mode: 'hub', bg: 'fon_menu' };
@@ -1925,7 +1926,7 @@
       '<button class="btn blue hb" data-act="clans" title="' + esc(clanNotificationTitle(clanNotices)) + '">' + mImg('mnu_shield_herald.png') + (save.bosses[4] ? countDot(clanNotices.total) : '<span class="lk">' + ic('lock') + '</span>') + '</button>' +
       '</div>'+guideHint("hub");
     applyUILang();
-    if (!save.name) showNamePrompt(); else if (!localStorage.getItem('magicbattle_tutorial_done_v1') && !save.seenIntro) { if (window.__startTutorialIfNeeded) window.__startTutorialIfNeeded(); } else if (guideStage()>=3 && d.canClaim && !showHub.shown) { showHub.shown = true; showDaily(); }
+    if (!save.name) showNamePrompt(); else if (!save.seenIntro && !window.MBTutorial?.isDone()) { if (window.__startTutorialIfNeeded) window.__startTutorialIfNeeded(); } else if (guideStage()>=3 && d.canClaim && !showHub.shown) { showHub.shown = true; showDaily(); }
   }
   function refreshHubAvatar() {
     const btn = ui && ui.querySelector('.pava');
@@ -4442,7 +4443,7 @@
 
     pets:()=>showPets(),
     petshop:()=>{petPage='shop';showShop('elemental','pets');},
-    petbuy:d=>{if(Object.hasOwn(MB.PETS,d.k))petConfirm('buy',d.k);},
+    petbuy:d=>{if(Object.prototype.hasOwnProperty.call(MB.PETS,d.k))petConfirm('buy',d.k);},
     petpack:d=>{if(MB.PET_PACKS[+d.i])petConfirm('pack',null,+d.i);},
     forge:()=>{if(!forgeBusy&&forgeEnabled()){forgeSel=[];forgeLast=null;forgeFilter='all';forgeFilterOpen=false;showForge();}},
     forgefiltertoggle:()=>{if(!forgeBusy){forgeFilterOpen=!forgeFilterOpen;showForge(true);}},
@@ -4451,7 +4452,7 @@
     forgeconfirm:()=>forgeConfirm(),
     forgecommit:()=>forgeCommit(),
     forgeretry:()=>forgeCommit(true),
-    petconfirm:d=>{closeModal();if(d.o==='buy'&&Object.hasOwn(MB.PETS,d.k))petAction({action:'buy',pet:d.k});else if(d.o==='pack'&&MB.PET_PACKS[+d.i])petAction({action:'pack',pack:+d.i});},
+    petconfirm:d=>{closeModal();if(d.o==='buy'&&Object.prototype.hasOwnProperty.call(MB.PETS,d.k))petAction({action:'buy',pet:d.k});else if(d.o==='pack'&&MB.PET_PACKS[+d.i])petAction({action:'pack',pack:+d.i});},
     petupgrade:d=>{const p=MB.petState(save);if(p.levels[d.k])petAction({action:'upgrade',pet:d.k,level:p.levels[d.k]});},
     petselect:d=>{const p=MB.petState(save);if(p.levels[d.k])petAction({action:'select',pet:p.active===d.k?null:d.k});},
     petad:()=>watchPetAd(), petretry:()=>petAction(null,true),
@@ -4594,7 +4595,12 @@
       persist(); closeModal(); showHub(); toast('Добро пожаловать, ' + clean + '!');
     },
     chapter: d => { if (!chOpen(+d.ch)) return; showCampaign(+d.ch); },
-    stage: d => { const p = save.progress[campCh] || 0; if (+d.st > p + 1) { toast('Сначала пройдите предыдущий уровень'); return; } openPrep({ type: 'stage', ch: campCh, st: +d.st }); },
+    stage: d => {
+      const p = save.progress[campCh] || 0;
+      if (+d.st > p + 1) { toast('Сначала пройдите предыдущий уровень'); return; }
+      try { openPrep({ type: 'stage', ch: campCh, st: +d.st }); }
+      catch (e) { console.error('[stage] preparation failed', e); toast(T('Не удалось открыть бой. Попробуйте ещё раз или обновите игру.', 'Could not open battle. Try again or refresh the game.')); }
+    },
     boss: () => { const p = save.progress[campCh] || 0; if (!save.bosses[campCh] && p < 10) { toast('Босс откроется после 10-го уровня'); return; } openPrep({ type: 'boss', ch: campCh }); },
     campteam: () => { showTeam.back = 'campaign'; showTeam(); },
     campheroes: () => { showHeroes.back = 'campaign'; showHeroes(); },
