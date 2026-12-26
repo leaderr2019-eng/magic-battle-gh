@@ -216,9 +216,15 @@
     });
     return best;
   }
+  const disabledOnPlatform = () => typeof window.__skipVkPlayTutorial === 'function' && window.__skipVkPlayTutorial();
+  function stopOverlay() {
+    active = false; clearInterval(timer); timer = 0;
+    if (root) root.classList.remove('on');
+  }
   function hideAll() { root.classList.remove('on'); }
   function tick() {
     if (!active) return;
+    if (disabledOnPlatform()) { stopOverlay(); return; }
     build(); const sc = scene();
     // В первом бою подсказка находится в самой панели, а кнопка — вне прокрутки.
     // Блокирующий оверлей не должен перехватывать прокрутку или нажатия.
@@ -292,23 +298,22 @@
 
   /* ---------- Запуск и завершение ---------- */
   function finish() {
-    active = false; clearInterval(timer); timer = 0;
-    if (root) root.classList.remove('on');
+    stopOverlay();
     try { localStorage.setItem(FLAG, '1'); localStorage.removeItem(STEP_KEY); } catch (e) { /* */ }
     if(typeof window.__finishTutorial==='function')window.__finishTutorial();
     try { const raw = localStorage.getItem('magicbattle_save_v1'); if (raw) { const sv = JSON.parse(raw); sv.seenIntro = true; localStorage.setItem('magicbattle_save_v1', JSON.stringify(sv)); } } catch (e) { /* */ }
   }
   function start() {
-    if (done() || active) return;
+    if (disabledOnPlatform() || done() || active) return;
     build(); active = true;
     const saved = loadStep(); go(saved > 0 && saved < STEPS.length - 1 ? saved : 0);
     clearInterval(timer); timer = setInterval(tick, 110); tick();
   }
   ['resize', 'orientationchange'].forEach(ev => window.addEventListener(ev, function () { lastSig = ''; setTimeout(function () { lastSig = ''; tick(); }, 150); }));
   if (window.visualViewport) window.visualViewport.addEventListener('resize', function () { lastSig = ''; });
-  function restart() { try { localStorage.removeItem(FLAG); localStorage.removeItem(STEP_KEY); } catch (e) { /* */ } active = false; start(); }
+  function restart() { if (disabledOnPlatform()) { stopOverlay(); return; } try { localStorage.removeItem(FLAG); localStorage.removeItem(STEP_KEY); } catch (e) { /* */ } active = false; start(); }
 
-  function retryBattle() { const n = STEPS.findIndex(x=>x.id==='prep'); if (active) go(n); else if (!done()) { saveStep('prep'); start(); } }
+  function retryBattle() { if (disabledOnPlatform()) { stopOverlay(); return; } const n = STEPS.findIndex(x=>x.id==='prep'); if (active) go(n); else if (!done()) { saveStep('prep'); start(); } }
   window.MBTutorial = { start: function () { setTimeout(start, 500); }, restart: restart, isDone: done, skip: finish, retryBattle: retryBattle, _steps: STEPS, _scene: scene };
   window.__startTutorialIfNeeded = window.MBTutorial.start;
 })();
