@@ -1,21 +1,31 @@
-/* VK Play fallback v3. Paint controls on the same canvas as the battlefield.
+/* VK Play fallback v3.1. Paint controls on the same canvas as the battlefield.
    The original DOM elements retain all game actions and rules. */
 (function (root) {
   'use strict';
   const doc = root.document, html = doc.documentElement;
   const params = new URLSearchParams(root.location.search);
   const SELECTOR = '#ui .lvln, #ui .bossb, #ui .bhud #actions .act, #ui .bhud .bright button';
-  const BUILD = 'VK UI 3';
+  const BUILD = 'VK UI 3.1';
   const MARK = { x: 1100, y: 680, w: 172, h: 32 };
   const MODE = { x: 930, y: 680, w: 164, h: 32 };
   let override = params.has('mb-canvas-ui') ? params.get('mb-canvas-ui') === '1' : null;
-  let diagnostic = params.get('mb-ui-debug') === '1', forwarding = false;
+  let tools = params.get('mb-ui-debug') === '1' || params.get('mb-canvas-debug') === '1';
+  let diagnostic = tools, forwarding = false;
   let nodes = [], lastScan = -Infinity, lastRoot = null, lastModal = false, lastActive = false;
   const images = new Map();
   function eligible() { return !root.__IS_VK && !root.__pkbExpected; }
   function screen() { return doc.querySelector('#ui .camphead, #ui .bhud'); }
   function active() { return eligible() && (override === null ? html.classList.contains('vkplay-ui-safe') : override); }
-  function markerVisible() { return eligible() && (active() || root.innerWidth >= 768); }
+  function markerVisible() { return eligible() && tools; }
+  function canConfigure() { return eligible() && (root.innerWidth >= 768 || html.classList.contains('vkplay-ui-safe')); }
+  function getMode() { return override === null ? 'auto' : override ? 'canvas' : 'dom'; }
+  function setMode(mode) {
+    if(!eligible() || !['auto','canvas','dom'].includes(mode))return;
+    override = mode === 'auto' ? null : mode === 'canvas';
+    if(override===true && root.MBVkUi)root.MBVkUi.enable();
+    sync(true);
+  }
+  function toggleTools() { if(eligible()){tools=!tools;diagnostic=tools;} }
   function blocked() { return !!doc.querySelector('#modal.on, #tutorial-overlay.on, #vkp-pay'); }
   function inRect(x,y,r) { return x >= r.x && x <= r.x+r.w && y >= r.y && y <= r.y+r.h; }
   function canvasRect() { const c=doc.getElementById('cv'); return c && c.getBoundingClientRect(); }
@@ -59,6 +69,11 @@
   function text(g,s,x,y,w,size,color) {
     g.fillStyle=color||'#fff3dc';g.font='bold '+size+'px Arial, sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText(s,x,y,Math.max(1,w));
   }
+  function skillText(g,s,x,y,w,size,color) {
+    g.font='bold '+size+'px Arial, sans-serif';g.textAlign='center';g.textBaseline='middle';
+    g.lineJoin='round';g.lineWidth=3;g.strokeStyle='#241b13';g.strokeText(s,x,y,Math.max(1,w));
+    g.fillStyle=color||'#fff3dc';g.fillText(s,x,y,Math.max(1,w));
+  }
   function drawNode(g,r) {
     const cx=r.x+r.w/2, cy=r.y+r.h/2;
     if(r.kind==='level'){
@@ -70,13 +85,26 @@
       if(r.done&&!drawImage(g,r.image,r.x+r.w-42,r.y,42,42))text(g,'✓',r.x+r.w-20,r.y+20,35,28,'#6ada40');
       return;
     }
-    box(g,r,r.disabled?'#47443d':r.selected?'#745424':'#34271b',r.selected?'#ffe177':'#a1834a');
     if(r.kind==='skill'){
-      const size=Math.min(r.w-12,r.h-30,116), ok=drawImage(g,r.image,cx-size/2,r.y+5,size,size);
-      if(!ok)text(g,String(Number(r.el.dataset.i)+1),cx,r.y+size/2+5,size,44,'#ffd77b');
-      text(g,r.label,cx,r.y+r.h-14,r.w-8,15);
-      if(r.note)text(g,r.note,r.x+r.w-18,r.y+15,29,25);
-    }else if(r.kind==='boss'){
+      // Original transparent icon treatment: no surrounding rectangular tile.
+      const size=Math.min(r.w-12,r.h-30,118), iy=r.y+3, icY=iy+size/2;
+      if(r.selected || r.disabled){
+        g.beginPath();g.arc(cx,icY,size/2+2,0,Math.PI*2);
+        g.strokeStyle=r.selected?'#ffe177':'#9a9488';g.lineWidth=r.selected?3:2;g.stroke();
+      }
+      g.globalAlpha=r.disabled ? .64 : 1;
+      const ok=drawImage(g,r.image,cx-size/2,iy,size,size);
+      if(!ok){
+        g.beginPath();g.arc(cx,icY,size*.43,0,Math.PI*2);g.fillStyle='#59452a';g.fill();
+        skillText(g,String(Number(r.el.dataset.i)+1),cx,icY,size,44,'#ffd77b');
+      }
+      g.globalAlpha=1;
+      skillText(g,r.label,cx,r.y+r.h-14,r.w-8,15,r.disabled?'#cfcbc2':'#fff3dc');
+      if(r.note)skillText(g,r.note,r.x+r.w-18,r.y+15,29,25,'#ffffff');
+      return;
+    }
+    box(g,r,r.disabled?'#47443d':r.selected?'#745424':'#34271b',r.selected?'#ffe177':'#a1834a');
+    if(r.kind==='boss'){
       text(g,r.label,cx,cy-15,r.w-18,23);
       text(g,r.note,cx,cy+18,r.w-18,16);
     }else{
@@ -85,12 +113,12 @@
   }
   function paint(g) {
     const state=sync(false);
-    if(!state.sc || !markerVisible())return;
+    if(!state.sc || (!state.on && !markerVisible()))return;
     g.save();
     try {
       g.setTransform(1,0,0,1,0,0);g.globalAlpha=1;g.globalCompositeOperation='source-over';g.shadowBlur=0;
       if(state.on)for(const r of nodes)drawNode(g,r);
-      if(!state.modal){
+      if(!state.modal && markerVisible()){
         box(g,MARK,'#20201c','#e4c66b');text(g,BUILD+' | '+(diagnostic?'−':'DIAG'),MARK.x+MARK.w/2,MARK.y+16,MARK.w-8,15);
         box(g,MODE,'#20201c','#e4c66b');text(g,state.on?'CANVAS ON':'CANVAS OFF',MODE.x+MODE.w/2,MODE.y+16,MODE.w-8,15);
         if(diagnostic){
@@ -106,7 +134,7 @@
     } catch(e) {
       // Fail open: keep the original controls if the fallback cannot paint.
       override=false;html.classList.remove('mb-canvas-hud');nodes=[];
-      console.warn('[VK UI 3]',e);
+      console.warn('[VK UI 3.1]',e);
     } finally {g.restore();}
   }
   function click(e) {
@@ -116,7 +144,7 @@
     const x=(e.clientX-cr.left)*c.width/cr.width, y=(e.clientY-cr.top)*c.height/cr.height;
     const stop=()=>{e.preventDefault();e.stopImmediatePropagation();};
     if(markerVisible() && inRect(x,y,MARK)){stop();diagnostic=!diagnostic;return;}
-    if(markerVisible() && inRect(x,y,MODE)){stop();override=!state.on;if(override&&root.MBVkUi)root.MBVkUi.enable();sync(true);return;}
+    if(markerVisible() && inRect(x,y,MODE)){stop();setMode(state.on?'dom':'canvas');return;}
     if(!state.on)return;
     const target=nodes.slice().reverse().find(r=>inRect(x,y,r));
     if(!target)return;
@@ -125,5 +153,5 @@
   }
   function bind(){const st=doc.getElementById('stage');if(st)st.addEventListener('click',click,true);}
   if(doc.readyState==='loading')doc.addEventListener('DOMContentLoaded',bind,{once:true});else bind();
-  root.MBVkCanvasUi={paint,build:BUILD};
+  root.MBVkCanvasUi={paint,build:BUILD,canConfigure,getMode,setMode,toggleTools};
 })(window);
