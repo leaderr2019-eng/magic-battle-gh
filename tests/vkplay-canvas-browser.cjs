@@ -7,6 +7,16 @@ const read = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
  const b=await chromium.launch();
  try {
   const p=await b.newPage({viewport:{width:1280,height:720}});
+  // Use the repository's original artwork with a same-origin fixture (no production or save access).
+  await p.route('http://fixture.test/**', async route=>{
+    const f=new URL(route.request().url()).pathname.slice(1);
+    if(!f)return route.fulfill({contentType:'text/html',body:'<!doctype html><html></html>'});
+    if(!f.startsWith('assets/')||f.includes('..'))return route.abort();
+    const file=path.join(__dirname,'..',f);
+    if(!fs.existsSync(file))return route.abort();
+    return route.fulfill({path:file});
+  });
+  await p.goto('http://fixture.test/');
   await p.setContent('<div id="stage" data-guide="7"><canvas id="cv" width="1280" height="720"></canvas><div id="ui"></div><div id="modal"></div></div>');
   await p.addStyleTag({content:read('style.css')});
   await p.addScriptTag({content:read('js/vkplay-ui.js')});
@@ -64,6 +74,35 @@ const read = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
   assert.equal(await p.evaluate(()=>MBVkCanvasUi.getMode()),'auto');
   assert.equal(await p.evaluate(()=>document.documentElement.classList.contains('mb-canvas-hud')),true);
   assert.equal(await p.evaluate(()=>document.getElementById('cv').getContext('2d').getImageData(1000,696,1,1).data[3]),0);
+  // Original skill images (three different icons) rather than the two identical wave effects.
+  await p.evaluate(()=>{
+    document.querySelectorAll('#actions .act').forEach((el,i)=>{
+      const im=new Image();im.className='act-ic';im.src='assets/fx/sk_knight_'+(i+1)+'.webp';el.prepend(im);
+    });
+  });
+  await p.waitForFunction(()=>Array.from(document.querySelectorAll('#actions img')).every(i=>i.complete&&i.naturalWidth));
+  await p.evaluate(()=>{paint();});
+  assert.equal(await p.locator('#actions img').count(),3);
+  assert.equal(new Set(await p.locator('#actions img').evaluateAll(es=>es.map(e=>e.src))).size,3);
+  await p.evaluate(()=>{
+    document.getElementById('ui').innerHTML='<div class="camphead">Chapter</div><button class="bossb" data-act="boss"><span class="bport"><span class="pt" style="width:90px;height:90px;background-image:url(assets/fx/sk_knight_1.webp);background-size:120px 120px;background-position:-15px -15px"></span></span><span class="bframe"></span><span class="btxt"><b>Boss</b><i>Mechanic</i></span></button>';
+    paint();
+  });
+  // Compare part of the actual original banner, away from text/portrait, against a reference draw.
+  await p.waitForFunction(async()=>{
+    const r=document.querySelector('.bossb').getBoundingClientRect(),c=document.getElementById('cv'),cr=c.getBoundingClientRect();
+    const im=new Image();im.src='assets/ui/cmp_boss.webp';await im.decode();paint();
+    const ref=document.createElement('canvas');ref.width=r.width;ref.height=r.height;
+    const g=ref.getContext('2d');g.drawImage(im,0,0,r.width,r.height);
+    const x=Math.floor(r.width*.85),y=Math.floor(r.height*.40),w=30,h=30;
+    const a=g.getImageData(x,y,w,h).data,b=c.getContext('2d').getImageData(Math.round(r.x-cr.x)+x,Math.round(r.y-cr.y)+y,w,h).data;
+    let opaque=0,delta=0;for(let i=0;i<a.length;i+=4){if(a[i+3]>200){opaque++;for(let j=0;j<4;j++)delta+=Math.abs(a[i+j]-b[i+j]);}}
+    return opaque>50&&delta/(opaque*4)<8;
+  },null,{timeout:10000});
+  await clickAt('.bossb');assert.equal(await p.evaluate(()=>clicks.at(-1)),'boss');
+  await p.evaluate(()=>{document.querySelector('.bossb').classList.add('locked');paint();});
+  const count=await p.evaluate(()=>clicks.length);
+  await clickAt('.bossb');assert.equal(await p.evaluate(()=>clicks.length),count);
   console.log('Canvas UI: pixel output, toggle, levels, skills, cooldown, modal and click routing passed.');
  }finally{await b.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

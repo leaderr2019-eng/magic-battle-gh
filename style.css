@@ -1475,7 +1475,7 @@ html.vkplay-ui-safe .act.cd { opacity: 1; background: #403c36; color: #bcb2a2; }
 
 /* Canvas compatibility mode: preserve layout and original action nodes, but
    paint their visible replacement in the game canvas. */
-#stage { --mb-vkp-build: v3.1; }
+#stage { --mb-vkp-build: v3.2; }
 html.mb-canvas-hud #ui .lvln,
 html.mb-canvas-hud #ui .bossb,
 html.mb-canvas-hud #ui .bhud #actions .act,

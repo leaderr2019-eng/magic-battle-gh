@@ -2302,12 +2302,19 @@
     }
     return false;
   }
+  // The asset registry declares available files; ART.fx only reports decoded cache entries.
+  function dedicatedSkillIcon(u, i) {
+    if (i == null) return '';
+    const name = 'sk_' + u.key + '_' + (i + 1);
+    return ART.FX_NAMES.indexOf(name) >= 0 ? 'assets/fx/' + name + '.webp' : '';
+  }
   function preloadSkillIcons(units) {
     const urls = new Set();
     units.forEach(u => {
       if (!u.skills) return;
       u.skills.forEach((s, i) => {
-        if (ART.fx('sk_' + u.key + '_' + (i + 1))) urls.add('assets/fx/sk_' + u.key + '_' + (i + 1) + '.webp');
+        const dedicated = dedicatedSkillIcon(u, i);
+        if (dedicated) urls.add(dedicated);
         const FX_ALIAS = { firehammer: 'hammer', buff: 'warcry' };
         let n = s.proj || s.fx;
         if (n && FX_ALIAS[n]) n = FX_ALIAS[n];
@@ -2439,7 +2446,8 @@
   }
   // Иконка навыка: картинка снаряда/эффекта из assets/fx, для рукопашных — оружие героя
   function skillIcon(s, u, i) {
-    if (i != null && ART.fx('sk_' + u.key + '_' + (i + 1))) return '<img class="act-ic" src="assets/fx/sk_' + u.key + '_' + (i + 1) + '.webp" alt="">';
+    const dedicated = dedicatedSkillIcon(u, i);
+    if (dedicated) return '<img class="act-ic" src="' + dedicated + '" alt="">';
     const FX_ALIAS = { firehammer: 'hammer', buff: 'warcry' };
     let n = s.proj || s.fx;
     if (n && FX_ALIAS[n]) n = FX_ALIAS[n];

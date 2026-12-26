@@ -1,11 +1,11 @@
-/* VK Play fallback v3.1. Paint controls on the same canvas as the battlefield.
+/* VK Play fallback v3.2. Paint controls on the same canvas as the battlefield.
    The original DOM elements retain all game actions and rules. */
 (function (root) {
   'use strict';
   const doc = root.document, html = doc.documentElement;
   const params = new URLSearchParams(root.location.search);
   const SELECTOR = '#ui .lvln, #ui .bossb, #ui .bhud #actions .act, #ui .bhud .bright button';
-  const BUILD = 'VK UI 3.1';
+  const BUILD = 'VK UI 3.2';
   const MARK = { x: 1100, y: 680, w: 172, h: 32 };
   const MODE = { x: 930, y: 680, w: 164, h: 32 };
   let override = params.has('mb-canvas-ui') ? params.get('mb-canvas-ui') === '1' : null;
@@ -29,6 +29,17 @@
   function blocked() { return !!doc.querySelector('#modal.on, #tutorial-overlay.on, #vkp-pay'); }
   function inRect(x,y,r) { return x >= r.x && x <= r.x+r.w && y >= r.y && y <= r.y+r.h; }
   function canvasRect() { const c=doc.getElementById('cv'); return c && c.getBoundingClientRect(); }
+  function backgroundSprite(el, cr, sx, sy) {
+    if (!el) return null;
+    const r=el.getBoundingClientRect(), st=root.getComputedStyle(el);
+    const url=/^url\(["']?(.*?)["']?\)$/.exec(st.backgroundImage);
+    const size=st.backgroundSize.split(/\s+/).map(parseFloat), pos=st.backgroundPosition.split(/\s+/).map(parseFloat);
+    if(!url || size.length!==2 || pos.length!==2 || !size.concat(pos).every(Number.isFinite) || size.some(v=>v<=0))return null;
+    return {src:url[1],x:(r.left-cr.left)*sx,y:(r.top-cr.top)*sy,w:r.width*sx,h:r.height*sy,
+      // Computed background positions/sizes are CSS layout pixels, unlike the zoomed rect.
+      bw:size[0]*r.width/el.offsetWidth*sx,bh:size[1]*r.height/el.offsetHeight*sy,
+      bx:pos[0]*r.width/el.offsetWidth*sx,by:pos[1]*r.height/el.offsetHeight*sy};
+  }
   function collect() {
     const c=doc.getElementById('cv'), cr=canvasRect();
     if (!c || !cr || !cr.width || !cr.height) return [];
@@ -41,7 +52,8 @@
       return [{el,kind,x:(r.left-cr.left)*sx,y:(r.top-cr.top)*sy,w:r.width*sx,h:r.height*sy,
         disabled:el.disabled || el.classList.contains('locked') || el.classList.contains('cd') || el.getAttribute('aria-disabled')==='true',
         selected:el.classList.contains('sel') || el.classList.contains('open') || el.classList.contains('on'),
-        done:el.classList.contains('done'), n:el.dataset.st || '',
+        done:el.classList.contains('done'), gold:el.classList.contains('gold'), gear:el.classList.contains('settings-gear'), n:el.dataset.st || '',
+        portrait:boss?backgroundSprite(el.querySelector('.bport .pt'),cr,sx,sy):null,
         label:(el.querySelector(level?'.l':boss?'.btxt b':skill?'b':'b')||el).textContent.trim(),
         note:boss?(el.querySelector('.btxt i')||{}).textContent||'':skill?(el.querySelector('.cdn')||{}).textContent||'':'',
         image:el.querySelector(skill?'img.act-ic':'img'), title:el.getAttribute('title')||''}];
@@ -74,6 +86,55 @@
     g.lineJoin='round';g.lineWidth=3;g.strokeStyle='#241b13';g.strokeText(s,x,y,Math.max(1,w));
     g.fillStyle=color||'#fff3dc';g.fillText(s,x,y,Math.max(1,w));
   }
+  function rounded(g,x,y,w,h,r) {
+    r=Math.min(r,w/2,h/2);g.beginPath();g.moveTo(x+r,y);g.lineTo(x+w-r,y);
+    g.quadraticCurveTo(x+w,y,x+w,y+r);g.lineTo(x+w,y+h-r);
+    g.quadraticCurveTo(x+w,y+h,x+w-r,y+h);g.lineTo(x+r,y+h);
+    g.quadraticCurveTo(x,y+h,x,y+h-r);g.lineTo(x,y+r);g.quadraticCurveTo(x,y,x+r,y);g.closePath();
+  }
+  function drawButton(g,r) {
+    const cx=r.x+r.w/2,cy=r.y+r.h/2;
+    if(r.gear){if(!drawImage(g,r.image,r.x,r.y,r.w,r.h))text(g,'⚙',cx,cy,r.w,30);return;}
+    const gold=!r.disabled&&(r.selected||r.gold);
+    const palette=r.disabled?['#858585','#505050','#333333']:gold?['#ffd45e','#e09a1c','#573510']:['#a4a4a4','#646464','#343434'];
+    rounded(g,r.x,r.y+4,r.w,r.h,11);g.fillStyle=palette[2];g.fill();
+    rounded(g,r.x+1.5,r.y+1.5,r.w-3,r.h-3,10);
+    const grad=g.createLinearGradient(0,r.y,0,r.y+r.h);grad.addColorStop(0,palette[0]);grad.addColorStop(1,palette[1]);
+    g.fillStyle=grad;g.fill();g.lineWidth=3;g.strokeStyle=palette[2];g.stroke();
+    rounded(g,r.x+4,r.y+4,r.w-8,r.h-8,7);g.strokeStyle='rgba(255,255,255,.25)';g.lineWidth=1.5;g.stroke();
+    text(g,r.label||r.title,cx,cy,r.w-12,16,gold?'#3a2414':r.disabled?'#dedede':'#fff3dc');
+  }
+  function portrait(g,p) {
+    if(!p||!p.w||!p.h||![p.bw,p.bh,p.bx,p.by].every(Number.isFinite))return;
+    const i=img(p.src);if(!i.complete||!i.naturalWidth)return;
+    g.save();g.beginPath();g.arc(p.x+p.w/2,p.y+p.h/2,Math.min(p.w,p.h)/2,0,Math.PI*2);g.clip();
+    g.drawImage(i,p.x+p.bx,p.y+p.by,p.bw,p.bh);g.restore();
+  }
+  function drawBoss(g,r) {
+    const frame=img('assets/ui/cmp_boss.webp');
+    g.save();
+    // Alpha, not CSS/WebView filters: preserve the stable single canvas composition.
+    if(r.disabled)g.globalAlpha=.76;
+    if(frame.complete&&frame.naturalWidth){
+      portrait(g,r.portrait);g.drawImage(frame,r.x,r.y,r.w,r.h);
+    }else{
+      rounded(g,r.x+2,r.y+12,r.w-4,r.h-24,18);g.fillStyle='#542c29';g.fill();
+      g.strokeStyle='#c39855';g.lineWidth=3;g.stroke();portrait(g,r.portrait);
+    }
+    g.restore();
+    const x=r.x+r.w*130/570,w=r.w*340/570;
+    g.save();g.textAlign='left';g.textBaseline='top';
+    g.font='bold 20px Arial, sans-serif';g.fillStyle=r.disabled?'#e4d7c7':'#ffd9c0';
+    g.fillText(r.label,x,r.y+20,w);
+    g.font='bold 14px Arial, sans-serif';g.fillStyle=r.disabled?'#d8c8b7':'#e8c8b0';
+    const words=r.note.split(/\s+/);let line='', y=r.y+48;
+    for(const word of words){
+      const next=line?line+' '+word:word;
+      if(line&&g.measureText(next).width>w){if(y<r.y+r.h-17)g.fillText(line,x,y,w);y+=18;line=word;}else line=next;
+    }
+    if(line&&y<r.y+r.h-17)g.fillText(line,x,y,w);
+    g.restore();
+  }
   function drawNode(g,r) {
     const cx=r.x+r.w/2, cy=r.y+r.h/2;
     if(r.kind==='level'){
@@ -103,13 +164,7 @@
       if(r.note)skillText(g,r.note,r.x+r.w-18,r.y+15,29,25,'#ffffff');
       return;
     }
-    box(g,r,r.disabled?'#47443d':r.selected?'#745424':'#34271b',r.selected?'#ffe177':'#a1834a');
-    if(r.kind==='boss'){
-      text(g,r.label,cx,cy-15,r.w-18,23);
-      text(g,r.note,cx,cy+18,r.w-18,16);
-    }else{
-      if(!drawImage(g,r.image,r.x+3,r.y+3,r.w-6,r.h-6))text(g,r.label||r.title||'⚙',cx,cy,r.w-5,16);
-    }
+    if(r.kind==='boss')drawBoss(g,r);else drawButton(g,r);
   }
   function paint(g) {
     const state=sync(false);
@@ -134,7 +189,7 @@
     } catch(e) {
       // Fail open: keep the original controls if the fallback cannot paint.
       override=false;html.classList.remove('mb-canvas-hud');nodes=[];
-      console.warn('[VK UI 3.1]',e);
+      console.warn('[VK UI 3.2]',e);
     } finally {g.restore();}
   }
   function click(e) {

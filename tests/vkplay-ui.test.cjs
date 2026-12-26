@@ -77,7 +77,7 @@ test('renderActions preserves nodes across selection, updates cooldowns and reco
 });
 
 test('cache versions, handshake, original guide/lock guards and z order are present', () => {
-  assert.match(index,/style\.css\?v=175/); assert.match(index,/vkplay-ui\.js\?v=2/); assert.match(index,/vkplay\.js\?v=165/); assert.match(index,/ui\.js\?v=187/);
+  assert.match(index,/style\.css\?v=176/); assert.match(index,/vkplay-ui\.js\?v=2/); assert.match(index,/vkplay\.js\?v=165/); assert.match(index,/ui\.js\?v=188/);
   assert(index.indexOf('vkplay-ui.js') < index.indexOf('vkplay.js'));
   assert.match(vkplay,/if \(root\.MBVkUi\) root\.MBVkUi\.enable\(\)/);
   assert.match(ui,/for \(let s = 1; s <= 10; s\+\+\)/);
@@ -88,4 +88,18 @@ test('cache versions, handshake, original guide/lock guards and z order are pres
   assert.match(css,/html\.vkplay-ui-safe #ui \{ z-index: 1/);
   assert.match(css,/html\.vkplay-ui-safe #modal \{ z-index: 20/);
   assert.match(css,/html\.vkplay-ui-safe \.actions \.act\.cd \{ pointer-events: none/);
+});
+
+test('dedicated skill art is selected and preloaded even when the FX cache is cold', async () => {
+  const helper=ui.slice(ui.indexOf('  function dedicatedSkillIcon'), ui.indexOf('  const bossJournalKey'));
+  const icon=ui.slice(ui.indexOf('  function skillIcon'),ui.indexOf('  function renderActions'));
+  const urls=[];
+  const ctx={ART:{FX_NAMES:['sk_knight_1','sk_knight_2','sk_knight_3','wave'],fx:()=>null},ic:()=>'<svg/>',
+    Image:class {set src(v){urls.push(v);this.complete=true;}},setTimeout,clearTimeout};
+  vm.createContext(ctx);vm.runInContext(helper+icon,ctx);
+  const u={key:'knight',skills:[{fx:'wave'},{fx:'wave'},{fx:'buff'}]};
+  for(let i=0;i<3;i++)assert(ctx.skillIcon(u.skills[i],u,i).includes('sk_knight_'+(i+1)+'.webp'));
+  assert.equal(ctx.dedicatedSkillIcon({key:'unknown'},0),'');
+  await ctx.preloadSkillIcons([u]);
+  assert.deepEqual(urls,['assets/fx/sk_knight_1.webp','assets/fx/sk_knight_2.webp','assets/fx/sk_knight_3.webp']);
 });
