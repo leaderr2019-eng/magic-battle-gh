@@ -1512,3 +1512,32 @@ html.vkplay-ui-safe .act.cd::before {
 }
 html.vkplay-ui-safe .act.cd::before { border: 2px solid #9a9488; }
 html.vkplay-ui-safe .act.cd b { color: #cfcbc2; }
+
+/* Equipment details: contain action buttons in the original 800px panel.
+   Keep the shared button skin; only this dialog may shrink/wrap its footer. */
+.win.item-detail > .foot {
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: stretch;
+  min-width: 0;
+}
+.win.item-detail > .foot > .btn {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 50px;
+  padding: 6px 10px;
+  font-size: 18px;
+  line-height: 1.15;
+  letter-spacing: 0;
+  gap: 5px;
+  white-space: normal;
+  overflow-wrap: break-word;
+}
+.win.item-detail > .foot > .btn > svg,
+.win.item-detail > .foot > .btn > img {
+  width: 23px;
+  height: 23px;
+  object-fit: contain;
+  flex: none;
+}
