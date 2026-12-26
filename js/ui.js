@@ -2906,7 +2906,7 @@
     const canUp = MB.canUpgrade(it), needRank = MB.needRank(it), uc = MB.upgradeCost(it.up + 1, it);
     const rk = it.rank || 0, cap = MB.rankCap(it), canRank = MB.canRankUp(it), rc = MB.rankCost(rk + 1, it);
     const amu = it.slot === 'amulet';
-    openModal('<div class="panel win" style="position:relative;width:800px"><button class="x" data-act="close">✕</button><div class="paper">' + itemCardHtml(it, k, own !== k) +
+    openModal('<div class="panel win item-detail" style="position:relative;width:800px"><button class="x" data-act="close">✕</button><div class="paper">' + itemCardHtml(it, k, own !== k) +
       (own && own !== k ? '<p class="note" style="margin-top:6px">Сейчас надето на героя ' + heroLoc(own, 'name') + '.</p>' : '') +
       '<p class="note" style="margin-top:6px">' + (amu ? 'Ранг: ' : 'Уровень вещи: +' + it.up + ' из +' + R.maxUp + ' (каждый даёт +6%, платится Искрами). Каждые 10 уровней для дальнейшей прокачки нужен новый ранг. Ранг: ') + (rk ? '★'.repeat(rk) : 'нет') + (cap ? ' из ' + '★'.repeat(cap) : '') + ' (каждый даёт +15%, платится Рудой).</p>' +
       (needRank ? '<p class="note" style="margin-top:6px;color:#ffb347"><b>Улучшение остановлено: чтобы качать дальше, повысьте ранг до ' + '★'.repeat(it.up / 10) + '.</b></p>' : '') + '</div><div class="foot">' +

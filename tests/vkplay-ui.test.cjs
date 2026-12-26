@@ -77,7 +77,7 @@ test('renderActions preserves nodes across selection, updates cooldowns and reco
 });
 
 test('cache versions, handshake, original guide/lock guards and z order are present', () => {
-  assert.match(index,/style\.css\?v=176/); assert.match(index,/vkplay-ui\.js\?v=2/); assert.match(index,/vkplay\.js\?v=165/); assert.match(index,/ui\.js\?v=188/);
+  assert.match(index,/style\.css\?v=177/); assert.match(index,/vkplay-ui\.js\?v=2/); assert.match(index,/vkplay\.js\?v=165/); assert.match(index,/ui\.js\?v=189/);
   assert(index.indexOf('vkplay-ui.js') < index.indexOf('vkplay.js'));
   assert.match(vkplay,/if \(root\.MBVkUi\) root\.MBVkUi\.enable\(\)/);
   assert.match(ui,/for \(let s = 1; s <= 10; s\+\+\)/);
