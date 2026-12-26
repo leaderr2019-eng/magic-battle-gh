@@ -1468,7 +1468,7 @@ html.vkplay-ui-safe .actions .act { flex: 0 0 150px; pointer-events: auto; }
 html.vkplay-ui-safe .actions .act.cd { pointer-events: none; }
 html.vkplay-ui-safe .hint { left: 0; right: 0; width: max-content; max-width: 100%; margin: auto; transform: none; }
 html.vkplay-ui-safe .lvln { z-index: 1; border-radius: 50%; background-color: #b18b40; }
-html.vkplay-ui-safe .lvln.locked { background-color: #77736a; }
+html.vkplay-ui-safe #ui .lvln.locked { background-color: #77736a; pointer-events: none; }
 html.vkplay-ui-safe .lvln .done-chk { filter: none; }
 html.vkplay-ui-safe .act { background: #31291e; border: 2px solid #80613d; border-radius: 22px; }
 html.vkplay-ui-safe .act.cd { opacity: 1; background: #403c36; color: #bcb2a2; }
