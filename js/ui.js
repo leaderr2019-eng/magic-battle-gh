@@ -613,7 +613,7 @@
     frameAcc += dt;
     if (frameAcc >= cap) {
       frameAcc = 0;
-      try { draw(); if (BV) BV.drawErrors = 0; }
+      try { draw(); if (window.MBVkCanvasUi) MBVkCanvasUi.paint(g); if (BV) BV.drawErrors = 0; }
       catch(e) {
         const bv = BV;
         if (bv && bv.training && !bv.trainingCommitted && (bv.drawErrors = (bv.drawErrors||0)+1) >= 3) recoverTraining(bv.ctx,e,bv);
@@ -5773,6 +5773,7 @@
     }
     let lastUiTap = 0;
     const onUiTap = e => {
+      if (!e.target.closest('[data-act]')) return;
       const now = Date.now();
       if (now - lastUiTap < 250) return;
       lastUiTap = now;

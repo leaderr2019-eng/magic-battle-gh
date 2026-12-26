@@ -1472,3 +1472,16 @@ html.vkplay-ui-safe #ui .lvln.locked { background-color: #77736a; pointer-events
 html.vkplay-ui-safe .lvln .done-chk { filter: none; }
 html.vkplay-ui-safe .act { background: #31291e; border: 2px solid #80613d; border-radius: 22px; }
 html.vkplay-ui-safe .act.cd { opacity: 1; background: #403c36; color: #bcb2a2; }
+
+/* Canvas compatibility mode: preserve layout and original action nodes, but
+   paint their visible replacement in the game canvas. */
+#stage { --mb-vkp-build: v3; }
+html.mb-canvas-hud #ui .lvln,
+html.mb-canvas-hud #ui .bossb,
+html.mb-canvas-hud #ui .bhud #actions .act,
+html.mb-canvas-hud #ui .bhud .bright button {
+  opacity: 0 !important;
+  pointer-events: none !important;
+  transition: none !important;
+  animation: none !important;
+}
