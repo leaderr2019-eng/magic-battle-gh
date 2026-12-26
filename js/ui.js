@@ -2057,7 +2057,7 @@
   function refreshAfterLang() {
     closeModal();
     if (scene.mode === 'hub') showHub();
-    else if (scene.mode === 'battle' && BV) { renderHud(); if (BV.b) { const cur = MB.currentUnit && MB.currentUnit(BV.b); renderActions(cur || null); } }
+    else if (scene.mode === 'battle' && BV) { renderHud(); const cur = BV.waiting && MB.unit(BV.b, BV.current); renderActions(cur || null); }
     else if (scene.mode === 'lair') showLair();
     else if (scene.mode === 'menu') {
       // перерисуем текущий меню-экран по возможности
@@ -2435,15 +2435,25 @@
     return ic('power');
   }
   function renderActions(u) {
-    const a = $('#actions'), h = $('#hint'); if (!a) return;
-    if (!u) { a.innerHTML = ''; h.style.display = 'none'; h.innerHTML = ''; return; }
-    a.innerHTML = u.skills.map((s, i) => {
+    const a = $('#actions'), h = $('#hint'); if (!a || !h) return;
+    if (!u || !BV || !u.skills.length) {
+      a.textContent = ''; a.dataset.expected = '0'; a._skillMarkup = null;
+      h.style.display = 'none'; h.textContent = ''; return;
+    }
+    const items = u.skills.map((s, i) => {
       const sn = (u.side === 'hero') ? skillLoc(u.key, i, 'name') : s.name;
       const sd = (u.side === 'hero') ? skillLoc(u.key, i, 'desc') : s.desc;
-      return '<button class="act' + (i ? ' sp' + i : '') + (u.cds[i] > 0 ? ' cd' : '') + (BV.sel === i ? ' sel' : '') + '" data-act="skill" data-i="' + i + '" title="' + sn + ' — ' + sd + '">' + skillIcon(s, u, i) + '<b>' + sn + '</b>' +
-      (u.cds[i] > 0 ? '<span class="cdn out">' + u.cds[i] + '</span>' : '') + '</button>';
+      return '<button type="button" class="act' + (i ? ' sp' + i : '') + (u.cds[i] > 0 ? ' cd' : '') + '" data-act="skill" data-i="' + i + '" title="' + esc(sn + ' — ' + sd) + '">' + skillIcon(s, u, i) + '<b>' + esc(sn) + '</b>' +
+        (u.cds[i] > 0 ? '<span class="cdn out">' + u.cds[i] + '</span>' : '') + '</button>';
     }).join('');
-    const s = u.skills[BV.sel];
+    // On selection changes, keep the same DOM nodes and update only selection.
+    // Recreate buttons if the unit/skills/cooldowns change or nodes were lost.
+    a.dataset.expected = String(u.skills.length);
+    if (a._skillMarkup !== items || a.children.length !== u.skills.length) {
+      a.innerHTML = items; a._skillMarkup = items;
+    }
+    Array.from(a.children).forEach((el, i) => el.classList.toggle('sel', BV.sel === i));
+    const s = u.skills[BV.sel] || u.skills[0];
     h.style.display = BV.training && !skipVkPlayTutorial() ? 'flex' : 'block';
     const uname = unitName(u);
     const instruction = uname + ': ' + (s.target === 'enemy' ? T('нажмите на врага', 'tap an enemy') : s.target === 'ally' ? T('нажмите на союзника', 'tap an ally') : T('нажмите кнопку ещё раз', 'tap the button again'));
@@ -5656,11 +5666,13 @@
     const viewW = v.w, viewH = v.h;
     const baseK = Math.min(viewW / W, viewH / H);
     const k = baseK * zoom;
-    st.style.transformOrigin = 'center center';
-    st.style.left = (v.ox + v.w / 2) + 'px';
-    st.style.top = (v.oy + v.h / 2) + 'px';
-    // Без поворота — игра остаётся в ландшафте, пользователь сам повернёт телефон
-    st.style.transform = 'translate(calc(-50% + ' + panX + 'px), calc(-50% + ' + panY + 'px)) scale(' + k + ')';
+    if (!window.MBVkUi || !MBVkUi.fitStage(st, v, W, H, k, panX, panY)) {
+      st.style.zoom = '';
+      st.style.transformOrigin = 'center center';
+      st.style.left = (v.ox + v.w / 2) + 'px';
+      st.style.top = (v.oy + v.h / 2) + 'px';
+      st.style.transform = 'translate(calc(-50% + ' + panX + 'px), calc(-50% + ' + panY + 'px)) scale(' + k + ')';
+    }
     // Подсказка о повороте только если сильно портрет и игра не влезает
     let hint = document.getElementById('rot-hint');
     const isPortrait = v.h > v.w * 1.3;
@@ -5753,6 +5765,8 @@
     let fitTimer = 0;
     const fitSoon = () => { if (fitTimer) return; fitTimer = setTimeout(() => { fitTimer = 0; fit(); }, 200); };
     window.addEventListener('resize', fitSoon);
+    window.addEventListener('mb-vkp-ui-change', fit);
+    window.addEventListener('pageshow', fitSoon);
     window.addEventListener('orientationchange', () => { setTimeout(fit, 100); setTimeout(fit, 400); });
     if (window.visualViewport) {
       visualViewport.addEventListener('resize', fitSoon);

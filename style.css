@@ -1445,3 +1445,30 @@ html.vkplay-ui-safe .act.sp2 img.act-ic {
 html.vkplay-ui-safe .act.sel { outline: 3px solid #ffd45e; outline-offset: -6px; border-radius: 22px; }
 html.vkplay-ui-safe .act.cd { opacity: .65; pointer-events: none; }
 html.vkplay-ui-safe .lvln.open { outline: 3px solid #ffd45e; outline-offset: -8px; border-radius: 50%; }
+
+/* VK Play fallback v2: remove the stage's forced backface layer and keep the
+   animated canvas below a normal DOM HUD. Guide/locked/cooldown rules remain. */
+#stage { --mb-vkp-build: v2; }
+html.vkplay-ui-safe #stage {
+  backface-visibility: visible;
+  -webkit-backface-visibility: visible;
+}
+html.vkplay-ui-safe body::before { filter: none; transform: none; }
+html.vkplay-ui-safe #cv { z-index: 0; }
+html.vkplay-ui-safe #ui { z-index: 1; }
+html.vkplay-ui-safe #modal { z-index: 20; }
+html.vkplay-ui-safe .actions {
+  left: 0;
+  right: 0;
+  transform: none;
+  justify-content: center;
+  pointer-events: none;
+}
+html.vkplay-ui-safe .actions .act { flex: 0 0 150px; pointer-events: auto; }
+html.vkplay-ui-safe .actions .act.cd { pointer-events: none; }
+html.vkplay-ui-safe .hint { left: 0; right: 0; width: max-content; max-width: 100%; margin: auto; transform: none; }
+html.vkplay-ui-safe .lvln { z-index: 1; border-radius: 50%; background-color: #b18b40; }
+html.vkplay-ui-safe #ui .lvln.locked { background-color: #77736a; pointer-events: none; }
+html.vkplay-ui-safe .lvln .done-chk { filter: none; }
+html.vkplay-ui-safe .act { background: #31291e; border: 2px solid #80613d; border-radius: 22px; }
+html.vkplay-ui-safe .act.cd { opacity: 1; background: #403c36; color: #bcb2a2; }
