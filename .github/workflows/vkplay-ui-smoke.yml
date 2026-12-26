@@ -2,7 +2,7 @@ name: VK Play UI branch smoke test
 on:
   push:
     branches:
-      - fix/vkplay-canvas-ui-v3-20261226
+      - fix/vkplay-ui-polish-v31-20261226
   workflow_dispatch:
 permissions:
   contents: read

@@ -2010,12 +2010,25 @@
               '<button type="button" class="btn small ' + (lang === 'en' ? 'gold' : '') + '" data-act="setlang" data-l="en">' + t('lang_en') + '</button>' +
             '</div>' +
           '</div>' +
+          (window.MBVkCanvasUi && MBVkCanvasUi.canConfigure() ? '<div class="settings-row"><div class="settings-label">' + T('Графика', 'Graphics') + '</div><button type="button" class="btn small" id="vkp-render-mode"></button></div>' : '') +
           cloudSettingsRow() +
           (BV || skipVkPlayTutorial() ? '' : '<div class="settings-row"><div class="settings-label">' + T('Обучение', 'Tutorial') + '</div><button type="button" class="btn small" data-act="tutorialagain">' + T('Повторить обучение', 'Replay tutorial') + '</button></div>') +
         '</div>' +
         '<div class="foot"><button class="btn green" data-act="close">' + t('done') + '</button></div>' +
       '</div>'
     );
+    const graphics = document.getElementById('vkp-render-mode');
+    if(graphics){
+      const modes=['auto','canvas','dom'];
+      const refreshMode=()=>{const mode=MBVkCanvasUi.getMode();graphics.textContent=mode==='canvas'?T('Совместимая','Compatible'):mode==='dom'?T('Обычная','Standard'):T('Авто','Auto');};
+      refreshMode();
+      graphics.addEventListener('click',()=>{MBVkCanvasUi.setMode(modes[(modes.indexOf(MBVkCanvasUi.getMode())+1)%modes.length]);refreshMode();});
+      // Five rapid clicks on the settings title reveal developer tools; no
+      // persistent setting or save data is written.
+      const heading=document.querySelector('.settings-panel h2');
+      let taps=0,lastTap=0;
+      if(heading)heading.addEventListener('click',()=>{const now=Date.now();if(now-lastTap>900)taps=0;lastTap=now;if(++taps===5){taps=0;MBVkCanvasUi.toggleTools();closeModal();}});
+    }
     const bindSlider = (id, onInput) => {
       const el = document.getElementById(id);
       if (!el) return;

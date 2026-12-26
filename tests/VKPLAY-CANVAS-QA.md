@@ -17,3 +17,18 @@ Pages deployment, the launcher may have cached an older HTML/JS version or be
 using another configured URL. Do not delete browser/app storage or game data.
 Confirm the exact launch URL and use an approved cache-only refresh or a
 versioned query parameter on the test launch URL.
+
+## Release v3.1
+
+- By default both on-canvas diagnostic controls are hidden and their former
+  click zones do not intercept input. Automatic rendering mode is unchanged.
+- Settings → Graphics cycles Auto / Compatible (Canvas) / Standard (DOM).
+  The selection is page-session only and never modifies saves.
+- To reveal developer tools inside the launcher, rapidly click the Settings
+  title five times. Repeat to hide; it closes Settings. Alternatively use
+  ?mb-canvas-debug=1 (or the existing ?mb-ui-debug=1).
+- In safe DOM and Canvas mode skills have transparent backgrounds; selected
+  skills use a plain gold outline and cooldowns preserve their numeric label.
+  No CSS filters, transforms or animations are reintroduced.
+- Stable v3 checkpoint: branch backup/vkplay-canvas-v3-stable-20261226,
+  commit 04b0d688a7e839ee59aa5ec1b39d845734498ba5.
