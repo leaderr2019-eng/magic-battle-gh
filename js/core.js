@@ -614,15 +614,15 @@
     if(level<=50)return 510+(level-31)*30;
     return 1130+(level-51)*30;
   };
-  MB.petValue=(key,level,mass=false)=>Object.hasOwn(MB.PETS,key)&&Number.isInteger(level)&&level>=1&&level<=60?MB.PETS[key].base[+mass]+MB.PETS[key].growth[+mass]*(level-1):0;
+  MB.petValue=(key,level,mass=false)=>Object.prototype.hasOwnProperty.call(MB.PETS,key)&&Number.isInteger(level)&&level>=1&&level<=60?MB.PETS[key].base[+mass]+MB.PETS[key].growth[+mass]*(level-1):0;
   MB.petState = function(save) {
     const p=save && save._pets, levels={};
     for(const k of Object.keys(MB.PETS)) { const l=p?.levels?.[k]; if(Number.isInteger(l)&&l>=1&&l<=60)levels[k]=l; }
-    return {levels,active:Object.hasOwn(levels,p?.active)?p.active:null,energy:Number.isSafeInteger(p?.energy)&&p.energy>=0?p.energy:0,
+    return {levels,active:Object.prototype.hasOwnProperty.call(levels,p?.active)?p.active:null,energy:Number.isSafeInteger(p?.energy)&&p.energy>=0?p.energy:0,
       day:typeof p?.day==='string'?p.day:'',ads:Number.isInteger(p?.ads)&&p.ads>=0&&p.ads<=5?p.ads:0};
   };
   MB.petSnapshot = function(save) {const p=MB.petState(save);return p.active?{key:p.active,level:p.levels[p.active]}:null;};
-  MB.validPetSnapshot=p=>!!(p&&Object.hasOwn(MB.PETS,p.key)&&Number.isInteger(p.level)&&p.level>=1&&p.level<=60);
+  MB.validPetSnapshot=p=>!!(p&&Object.prototype.hasOwnProperty.call(MB.PETS,p.key)&&Number.isInteger(p.level)&&p.level>=1&&p.level<=60);
   MB.newSave = function () {
     const s = { v: 1, name: '', avatar: '', sparks: 0, ore: 0, ccoin: 0, heroes: {}, unlocked: ['viking', 'knight'], bag: [], nextId: 1,
       progress: {}, bosses: {}, lair: { date: '', used: {}, diff: {} }, daily: { week: '', claimed: [] },
