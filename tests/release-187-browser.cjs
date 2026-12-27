@@ -11,7 +11,7 @@ MB.eventState(old,Date.now()).announcementSeen=true;
 old.daily={week:MB.weekInfo(new Date()).week,claimed:Array(7).fill(true)};
 (async()=>{const browser=await chromium.launch();
 try{
- const page=await browser.newPage({viewport:{width:1280,height:720}});
+ const page=await browser.newPage({viewport:{width:1600,height:900},deviceScaleFactor:2});
  const errors=[],actions=[];
  page.on('pageerror',e=>errors.push(String(e)));
  await page.routeWebSocket('**/*',ws=>ws.close());
@@ -34,6 +34,11 @@ try{
  await page.locator('.hubmenu').waitFor({timeout:60000});
  assert.equal(await page.locator('.pnick').textContent(),old.name);
  await page.locator('.abyss-portal.launch-locked').waitFor();
+ // High DPI must change only the backing store, never crop the 1280x720 game stage.
+ await page.waitForFunction(()=>document.querySelector('#cv').width>1280);
+ const geometry=await page.evaluate(()=>{const c=document.querySelector('#cv'),s=document.querySelector('#stage'),a=c.getBoundingClientRect(),b=s.getBoundingClientRect();return {cw:a.width,ch:a.height,sw:b.width,sh:b.height,dx:a.left-b.left,dy:a.top-b.top,ratio:c.width/c.height};});
+ for(const d of [geometry.cw-geometry.sw,geometry.ch-geometry.sh,geometry.dx,geometry.dy])assert(Math.abs(d)<1,JSON.stringify(geometry));
+ assert(Math.abs(geometry.ratio-1280/720)<.002);
  if(await page.locator('#modal.on').count()){
   const heading=await page.locator('#modal h2').textContent();
   assert(/Награда за вход|Ледяной штурм начался/.test(heading),'Unexpected startup modal: '+heading);

@@ -103,6 +103,11 @@ const read = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
   await p.evaluate(()=>{document.querySelector('.bossb').classList.add('locked');paint();});
   const count=await p.evaluate(()=>clicks.length);
   await clickAt('.bossb');assert.equal(await p.evaluate(()=>clicks.length),count);
+  // Backing store doubles, the visual canvas and the hit targets must not.
+  await p.evaluate(()=>{const c=document.getElementById('cv');c.width=2560;c.height=1440;document.querySelector('.bossb').classList.remove('locked');paint();});
+  const high=await p.evaluate(()=>{const c=document.getElementById('cv'),r=c.getBoundingClientRect(),b=document.querySelector('.bossb').getBoundingClientRect();return {w:r.width,h:r.height,alpha:c.getContext('2d').getImageData(Math.round((b.left-r.left+b.width*.85)*2),Math.round((b.top-r.top+b.height*.4)*2),1,1).data[3]};});
+  assert.equal(high.w,1280);assert.equal(high.h,720);assert(high.alpha>0,'High DPI boss canvas marker missing');
+  await clickAt('.bossb');assert.equal(await p.evaluate(()=>clicks.length),count+1);
   console.log('Canvas UI: pixel output, toggle, levels, skills, cooldown, modal and click routing passed.');
  }finally{await b.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - release/1.8.7-abyss-launch-prep
+      - fix/187-canvas-layout
   workflow_dispatch:
 permissions:
   contents: read

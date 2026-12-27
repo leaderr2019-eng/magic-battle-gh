@@ -43,7 +43,7 @@
   function collect() {
     const c=doc.getElementById('cv'), cr=canvasRect();
     if (!c || !cr || !cr.width || !cr.height) return [];
-    const sx=c.width/cr.width, sy=c.height/cr.height;
+    const sx=1280/cr.width, sy=720/cr.height;
     return Array.from(doc.querySelectorAll(SELECTOR)).flatMap(el => {
       const r=el.getBoundingClientRect(), style=root.getComputedStyle(el);
       if (!r.width || !r.height || style.display==='none' || style.visibility==='hidden') return [];
@@ -171,7 +171,7 @@
     if(!state.sc || (!state.on && !markerVisible()))return;
     g.save();
     try {
-      g.setTransform(1,0,0,1,0,0);g.globalAlpha=1;g.globalCompositeOperation='source-over';g.shadowBlur=0;
+      g.setTransform(g.canvas.width/1280,0,0,g.canvas.height/720,0,0);g.globalAlpha=1;g.globalCompositeOperation='source-over';g.shadowBlur=0;
       if(state.on)for(const r of nodes)drawNode(g,r);
       if(!state.modal && markerVisible()){
         box(g,MARK,'#20201c','#e4c66b');text(g,BUILD+' | '+(diagnostic?'−':'DIAG'),MARK.x+MARK.w/2,MARK.y+16,MARK.w-8,15);
@@ -196,7 +196,7 @@
     if(forwarding || !eligible())return;
     const state=sync(true), c=doc.getElementById('cv'),cr=canvasRect();
     if(!state.sc || state.modal || !c || !cr || !cr.width||!cr.height)return;
-    const x=(e.clientX-cr.left)*c.width/cr.width, y=(e.clientY-cr.top)*c.height/cr.height;
+    const x=(e.clientX-cr.left)*1280/cr.width, y=(e.clientY-cr.top)*720/cr.height;
     const stop=()=>{e.preventDefault();e.stopImmediatePropagation();};
     if(markerVisible() && inRect(x,y,MARK)){stop();diagnostic=!diagnostic;return;}
     if(markerVisible() && inRect(x,y,MODE)){stop();setMode(state.on?'dom':'canvas');return;}
