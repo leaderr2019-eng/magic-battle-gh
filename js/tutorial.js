@@ -71,7 +71,7 @@
     { id: 'b_tools', kind: 'info', scene: ['battle'],
       target: () => byFirst(['.bhud .bright']),
       title: () => T('АВТО и ускорение', 'AUTO and speed'),
-      text: () => T('<b>АВТО</b> сражается за вас (откроется после первого прохождения уровня), <b>×2</b> ускоряет бой. Сейчас сыграйте бой сами.', '<b>AUTO</b> fights for you (unlocks after you clear the level once), <b>×2</b> speeds up the fight. For now, play this fight yourself.') },
+      text: () => T('<b>АВТО</b> сражается за вас (откроется после первого прохождения уровня), <b>×2</b> переключает скорость боя: ×1 → ×2 → ×3 → ×1. Сейчас сыграйте бой сами.', '<b>AUTO</b> fights for you (unlocks after you clear the level once), <b>×2</b> cycles battle speed: ×1 → ×2 → ×3 → ×1. For now, play this fight yourself.') },
     { id: 'chest', kind: 'click', scene: ['result'],
       target: () => byFirst(['#modal [data-act="openchest"]']),
       title: () => T('Первая добыча', 'First loot'),

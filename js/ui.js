@@ -602,6 +602,10 @@
 
   /* ---------- Часы и анимации ---------- */
   const clock = { t: 0, speed: 1 }, tweens = [];
+  const normalizeBattleSpeed = value => [2, 3].includes(Number(value)) ? Number(value) : 1;
+  const nextBattleSpeed = value => normalizeBattleSpeed(value) % 3 + 1;
+  const battleSpeedLabel = value => value === 3 ? '×3' : '×2';
+  const battleSpeedTitle = value => T('Скорость боя', 'Battle speed') + ': ×' + value;
   function tween(o, p, to, ms) { return new Promise(r => tweens.push({ o: o, p: p, from: o[p], to: to, t0: clock.t, ms: ms, r: r })); }
   function sleep(ms) { return new Promise(r => tweens.push({ t0: clock.t, ms: ms, r: r })); }
   let lastTs = 0, frameAcc = 0;
@@ -2600,8 +2604,8 @@
   function showHelp() {
     openModal('<div class="panel win" style="position:relative"><h2 class="out">' + T('Как играть', 'How to play') + '</h2><div class="paper" style="font-size:17px;line-height:1.5;font-weight:600">' +
       T(
-        '• Проходите <b>Кампанию</b>: 5 глав по 10 уровней, в конце главы — босс.<br>• В бою выберите действие внизу и нажмите на врага. Кнопка <b>АВТО</b> включает автобой, <b>×2</b> ускоряет.<br>• За победы дают <b>Искры</b> — за них повышается уровень героев — и сундук со снаряжением.<br>• С боссов падает <b>Руда</b> для улучшения снаряжения. Боссов можно перепроходить в Логове.<br>• Первый учебный бой бесплатный до первой победы. Остальные бои кампании стоят ' + MB.ENERGY.cost + ' энергии из ' + MB.energyMax(save) + '. Энергия восстанавливается сама, а ещё есть банки энергии.',
-        '• Play the <b>Campaign</b>: 5 chapters × 10 stages, with a boss at the end.<br>• In battle pick an action below and tap an enemy. <b>AUTO</b> enables auto-battle, <b>×2</b> speeds it up.<br>• Wins grant <b>Sparks</b> to level heroes and a chest with gear.<br>• Bosses drop <b>Ore</b> for upgrades. Refight bosses in the Lair.<br>• The tutorial battle is free until the first victory. Other campaign battles cost ' + MB.ENERGY.cost + ' energy of ' + MB.energyMax(save) + '. Energy regenerates, and flasks help too.'
+        '• Проходите <b>Кампанию</b>: 5 глав по 10 уровней, в конце главы — босс.<br>• В бою выберите действие внизу и нажмите на врага. Кнопка <b>АВТО</b> включает автобой, <b>×2</b> переключает скорость боя: ×1 → ×2 → ×3 → ×1.<br>• За победы дают <b>Искры</b> — за них повышается уровень героев — и сундук со снаряжением.<br>• С боссов падает <b>Руда</b> для улучшения снаряжения. Боссов можно перепроходить в Логове.<br>• Первый учебный бой бесплатный до первой победы. Остальные бои кампании стоят ' + MB.ENERGY.cost + ' энергии из ' + MB.energyMax(save) + '. Энергия восстанавливается сама, а ещё есть банки энергии.',
+        '• Play the <b>Campaign</b>: 5 chapters × 10 stages, with a boss at the end.<br>• In battle pick an action below and tap an enemy. <b>AUTO</b> enables auto-battle, <b>×2</b> cycles battle speed: ×1 → ×2 → ×3 → ×1.<br>• Wins grant <b>Sparks</b> to level heroes and a chest with gear.<br>• Bosses drop <b>Ore</b> for upgrades. Refight bosses in the Lair.<br>• The tutorial battle is free until the first victory. Other campaign battles cost ' + MB.ENERGY.cost + ' energy of ' + MB.energyMax(save) + '. Energy regenerates, and flasks help too.'
       ) +
       '</div><div class="foot"><button class="btn green" data-act="close">' + T('Понятно', 'Got it') + '</button></div></div>');
   }
@@ -2850,10 +2854,10 @@
           hp: u.hp, maxHp: u.maxHp, shield: recovered?Math.max(u.shield||0,u.petShield||0):0, st: recovered?Object.keys(u.st||{}):[], alive: recovered?u.alive:true, reviveUsed:!!u.reviveUsed, turnN: 0 };
         if(recovered){const d=bv.units[u.id];if(!u.alive){d.pose='defeat';if(u.side==='enemy')d.alpha=0;}if(u.st?.burn)d.burn={stacks:u.st.burn.stacks,dur:u.st.burn.dur};}
       });
-      bv.layKey = layKey; BV = bv; scene = { mode: 'battle', bg: ctx.type === 'col' ? 'fon_coliseum' : ctx.type === 'clan' ? 'fon_lich' : ctx.type === 'abyss' ? 'fon_abyss' : C.bg }; clock.speed = save.speed || 1;
+      bv.layKey = layKey; BV = bv; scene = { mode: 'battle', bg: ctx.type === 'col' ? 'fon_coliseum' : ctx.type === 'clan' ? 'fon_lich' : ctx.type === 'abyss' ? 'fon_abyss' : C.bg }; clock.speed = normalizeBattleSpeed(save.speed);
       MUSIC.sync('battle');
       if (ctx.training) {
-        bv.training = true; clock.speed = Number(save.speed) === 2 ? 2 : 1; trainingStarting = false; bv.trainingIdle = 0;
+        bv.training = true; trainingStarting = false; bv.trainingIdle = 0;
         // Не считаем паузу игрока, скрытую вкладку и открытые настройки зависанием.
         bv.trainingWatch = setInterval(() => {
           if (BV !== bv || bv.trainingCommitted) { clearInterval(bv.trainingWatch); return; }
@@ -2879,7 +2883,7 @@
     const autoDis = BV.cleared ? '' : ' disabled title="' + t('after_clear') + '"';
     const resDis = c.type === 'abyss' ? ' disabled title="Завершите бой"' : c.type === 'clan' ? ' disabled title="' + T('Недоступно в бою с Личем', 'Unavailable in Lich battle') + '"' : c.type === 'ev' ? ' disabled title="' + T('Недоступно в событии', 'Unavailable in event') + '"' : (BV.cleared && BV.resultReady) ? '' : ' disabled title="' + (BV.cleared ? T('Станет доступно через 5 сек. боя', 'Available after 5 sec of battle') : t('after_clear')) + '"';
     ui.innerHTML = '<div class="bhud' + (BV.training ? ' training-battle' : '') + '"><div class="bleft"><button class="btn small red" data-act="flee">' + t('flee') + '</button><b class="out">' + title + '</b></div>' +
-      '<div class="queue" id="queue"></div><div class="bright"><button class="settings-gear" data-act="settings" title="' + t('settings') + '"><img src="assets/ui/set_gear.png" alt=""></button><button class="btn small tog ' + (BV.auto ? 'on' : '') + '" data-act="auto"' + autoDis + '>' + T('АВТО', 'AUTO') + '</button><button class="btn small tog ' + (clock.speed > 1 ? 'on' : '') + '" data-act="speed">×2</button><button class="btn small gold" id="btn-result" data-act="skipresult"' + resDis + '>' + T('Результат', 'Result') + '</button></div>' +
+      '<div class="queue" id="queue"></div><div class="bright"><button class="settings-gear" data-act="settings" title="' + t('settings') + '"><img src="assets/ui/set_gear.png" alt=""></button><button class="btn small tog ' + (BV.auto ? 'on' : '') + '" data-act="auto"' + autoDis + '>' + T('АВТО', 'AUTO') + '</button><button class="btn small tog ' + (clock.speed > 1 ? 'on' : '') + '" data-act="speed" title="' + battleSpeedTitle(clock.speed) + '" aria-label="' + battleSpeedTitle(clock.speed) + '">' + battleSpeedLabel(clock.speed) + '</button><button class="btn small gold" id="btn-result" data-act="skipresult"' + resDis + '>' + T('Результат', 'Result') + '</button></div>' +
       '<div class="hint" id="hint" style="display:none"></div><div class="actions" id="actions"></div></div>';
     applyUILang();
   }
@@ -5706,7 +5710,7 @@
     layoutcopy: () => { const txt = JSON.stringify(LAYOUT, (k, v) => typeof v === 'number' ? Math.round(v * 1000) / 1000 : v);
       try { navigator.clipboard.writeText(txt); } catch (e) { /* нет буфера */ }
       openModal('<div class="panel win" style="position:relative;width:640px"><button class="x" data-act="close">✕</button><h2 class="out">Позиции бойцов</h2><p>Текст уже скопирован. Если нет — выделите его и скопируйте вручную, потом пришлите мне, и я сделаю эти позиции стандартными для всех.</p><textarea style="width:100%;height:140px;font:13px monospace" readonly onclick="this.select()">' + txt + '</textarea></div>'); },
-    speed: () => { if (!BV) return; clock.speed = clock.speed > 1 ? 1 : 2; save.speed = clock.speed; persist(); renderHudToggles(); },
+    speed: () => { if (!BV) return; clock.speed = nextBattleSpeed(clock.speed); save.speed = clock.speed; persist(); renderHudToggles(); },
     revivetarget:d=>{if(BV&&BV.waiting&&BV.pick==='fallen')BV.waiting.unit(d.id);},
     skill: d => { if (BV && BV.waiting) BV.waiting.skill(+d.i); },
     trainingmove: () => { if (!skipVkPlayTutorial() && BV && BV.training && BV.waiting) BV.waiting.help(); },
@@ -5810,7 +5814,11 @@
   };
   function leave(c) { if(c.type==='abyss')showAbyss(true); else if (c.type === 'ev') showEvent(); else if (c.type === 'clan') showClanHall(); else if (c.type === 'lair') showLair(); else if (c.type === 'col') showColiseum(); else showCampaign(c.ch); }
   function refreshTop() { const t = $('.top'); if (t && scene.mode !== 'battle') { const back = t.querySelector('[data-act]'); const h = t.querySelector('h1'); t.outerHTML = topbar(t.querySelector('.evcount') ? evTopTitle() : (h ? h.textContent : ''), back && back.textContent.indexOf('Назад') >= 0 ? back.dataset.act : null); } }
-  function renderHudToggles() { const t = document.querySelectorAll('.bright .tog'); if (t.length) { t[0].classList.toggle('on', !!(BV && BV.auto)); t[1].classList.toggle('on', clock.speed > 1); } }
+  function renderHudToggles() {
+    const auto = document.querySelector('.bright [data-act="auto"]'), speed = document.querySelector('.bright [data-act="speed"]');
+    if (auto) auto.classList.toggle('on', !!(BV && BV.auto));
+    if (speed) { speed.classList.toggle('on', clock.speed > 1); speed.textContent = battleSpeedLabel(clock.speed); speed.title = battleSpeedTitle(clock.speed); speed.setAttribute('aria-label', speed.title); }
+  }
   function onClick(e) {
     const el = e.target.closest('[data-act]');
     if (!el || el.disabled || abyssBusy || petBusy || forgeBusy || expeditionPending || !ACT[el.dataset.act]) return;
