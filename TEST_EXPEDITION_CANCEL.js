@@ -4,7 +4,7 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('nod
 const MB=require('./js/core'),EX=require('./js/expedition');
 const src=fs.readFileSync(__dirname+'/js/ui.js','utf8');
 const start=src.indexOf('  /* Expeditions — server-owned timers and rewards */');
-const end=src.indexOf('  function showHub()',start);
+const end=src.indexOf('  function skipVkPlayTutorial()',start);
 assert(start>=0&&end>start);
 const s=MB.newSave();s.playerId='unit-test';s.unlocked=MB.HERO_ORDER.slice();s.team=['viking','knight'];s.bosses[1]=true;
 for(const k of s.unlocked)s.heroes[k].lvl=30;
