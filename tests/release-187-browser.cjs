@@ -7,6 +7,7 @@ const root=path.resolve(__dirname,'..'),origin='http://release-fixture.test';
 const old=MB.newSave();delete old.heroes.celestia;
 Object.assign(old,{name:'QA release 187',seenIntro:true,progress:{1:10},bosses:{1:true},gems:1700,sparks:8800,ore:254,paidOrders:['existing-purchase'],energyElixir:true,_guideV2:false});
 old.unlocked.push('gnome','archer');old.heroes.archer.lvl=25;
+MB.eventState(old,Date.now()).announcementSeen=true;
 old.daily={week:MB.weekInfo(new Date()).week,claimed:Array(7).fill(true)};
 (async()=>{const browser=await chromium.launch();
 try{
@@ -33,6 +34,13 @@ try{
  await page.locator('.hubmenu').waitFor({timeout:60000});
  assert.equal(await page.locator('.pnick').textContent(),old.name);
  await page.locator('.abyss-portal.launch-locked').waitFor();
+ if(await page.locator('#modal.on').count()){
+  const heading=await page.locator('#modal h2').textContent();
+  assert(/Награда за вход|Ледяной штурм начался/.test(heading),'Unexpected startup modal: '+heading);
+  await page.locator('#modal [data-act=close]').first().click();
+  await page.waitForTimeout(300);
+ }
+ await page.locator('#modal.on').waitFor({state:'hidden'});
  await page.locator('.abyss-portal').click();
  assert.equal(await page.locator('.abyss-page').count(),0);
  assert(!actions.some(([m,p])=>m==='POST'&&p==='/abyss/action'));
