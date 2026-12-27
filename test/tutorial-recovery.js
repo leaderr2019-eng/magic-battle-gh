@@ -19,27 +19,27 @@ const c=vm.createContext({
   renderActions(){}, $:()=>null, document:{hidden:false},modal:{classList:{contains:()=>modalOpen}},
   setInterval(fn){const id=++seq;timers.set(id,fn);return id;},clearInterval(id){timers.delete(id);},
   setTimeout(fn){const id=++seq;timers.set(id,fn);return id;},clearTimeout(id){timers.delete(id);},
-  ART:{fx:()=>true}, Image:class {constructor(){this.complete=false;}},
+  skipVkPlayTutorial:()=>false, ART:{fx:()=>true,FX_NAMES:['sk_viking_1']}, Image:class {constructor(){this.complete=false;}},
 });
 vm.runInContext(clip('  function persistTraining()','  // досохранение при закрытии вкладки')+
   clip('  function playerChoice(bv, u)','  async function battleLoop(bv)')+
-  clip('  function preloadSkillIcons(units)','  const bossJournalKey')+
+  clip('  function dedicatedSkillIcon(','  const bossJournalKey')+
   clip('  async function finishBattle(bv)','  function showResult(bv'),c);
 function run(code){return vm.runInContext(code,c);}
 function reset(){c.save=MB.newSave();c.BV=null;raw=undefined;fail=false;rejectStart=false;timers.clear();run('trainingStarting=false');}
 function launch(){c.ctx={...first};run('launchTraining(ctx)');}
 function tick(n){for(let i=0;i<n;i++)for(const fn of [...timers.values()])fn();}
 (async()=>{
-reset();launch();assert.equal(c.save.energy.val,180);assert.equal(JSON.parse(raw)._tutorialAttempt.id,c.ctx.trainingId);
-const id=c.ctx.trainingId;launch();assert.equal(c.save.energy.val,180);assert.equal(starts,1); // rapid double click
-c.save=JSON.parse(raw);run('trainingStarting=false');launch();assert.equal(c.save.energy.val,180);assert.equal(c.ctx.trainingId,id);assert.equal(starts,2);
+reset();launch();assert.equal(c.save.energy.val,MB.ENERGY.max);assert.equal(JSON.parse(raw)._tutorialAttempt.id,c.ctx.trainingId);
+const id=c.ctx.trainingId;launch();assert.equal(c.save.energy.val,MB.ENERGY.max);assert.equal(starts,1); // rapid double click
+c.save=JSON.parse(raw);run('trainingStarting=false');launch();assert.equal(c.save.energy.val,MB.ENERGY.max);assert.equal(c.ctx.trainingId,id);assert.equal(starts,2);
 run('settleTraining(ctx)');assert.equal(c.save._tutorialAttempt,undefined);assert.equal(JSON.parse(raw)._tutorialSettled,id);
 assert.throws(()=>run('settleTraining(ctx)'));console.log('PASS reservation, duplicate click, reload, settlement/idempotency');
-reset();c.save.energy.val=0;launch();assert.equal(energyDialogs,1);assert(!c.save._tutorialAttempt);
+reset();c.save.energy.val=0;launch();assert.equal(energyDialogs,0);assert.equal(c.save.energy.val,MB.ENERGY.max);assert.equal(c.save._tutorialAttempt.cost,0);assert(c.save._starterEnergyRecovered);
 reset();fail=true;const oldStarts=starts;launch();assert.equal(c.save.energy.val,200);assert.equal(starts,oldStarts);assert(!c.save._tutorialAttempt);assert(notes.at(-1).includes('не списана'));
-reset();launch();c.save.energy.val=0;run('trainingStarting=false');launch();assert.equal(c.save.energy.val,0);assert(c.save._tutorialAttempt);
+reset();c.save._starterEnergyRecovered=true;launch();c.save.energy.val=0;run('trainingStarting=false');launch();assert.equal(c.save.energy.val,0);assert(c.save._tutorialAttempt);
 console.log('PASS insufficient energy, storage failure rollback, reserved retry at zero energy');
-reset();rejectStart=true;launch();await new Promise(setImmediate);assert.equal(c.save.energy.val,180);assert(run('trainingPending()'));assert(retries>0);
+reset();rejectStart=true;launch();await new Promise(setImmediate);assert.equal(c.save.energy.val,MB.ENERGY.max);assert(run('trainingPending()'));assert(retries>0);
 console.log('PASS failed load keeps reserved attempt and opens retry');
 // real battle: manual target, button, timer, pause, and ordinary battle unaffected
 reset();c.b=MB.createBattle(c.save,c.save.team,MB.stageEnemies(1,1));c.u=MB.alive(c.b,'hero')[0];c.enemy=MB.alive(c.b,'enemy')[0];
@@ -54,10 +54,10 @@ reset();launch();c.b=MB.createBattle(c.save,c.save.team,MB.stageEnemies(1,1));le
 while(!c.b.result&&turns++<400){const t=MB.nextTurn(c.b);if(!t||t.skip)continue;if(t.unit.side==='hero'){const foe=MB.alive(c.b,'enemy')[0];MB.act(c.b,t.unit,0,foe.id);}else MB.enemyAct(c.b,t.unit);}
 assert(c.b.result);c.BV={ctx:c.ctx,b:c.b,training:true};const prev=JSON.stringify(c.save);
 fail=true;await assert.rejects(run('finishBattle(BV)'));assert.deepEqual(JSON.parse(JSON.stringify(c.save)),JSON.parse(prev));assert(run('trainingPending()'));
-fail=false;const oldResults=c.results||0;await run('finishBattle(BV)');assert.equal(c.results,oldResults+1);assert.equal(c.save.energy.val,180);assert(!c.save._tutorialAttempt);const after=JSON.stringify(c.save);await run('finishBattle(BV)');assert.equal(JSON.stringify(c.save),after);assert.equal(c.results,oldResults+1);
+fail=false;const oldResults=c.results||0;await run('finishBattle(BV)');assert.equal(c.results,oldResults+1);assert.equal(c.save.energy.val,MB.ENERGY.max);assert(!c.save._tutorialAttempt);const after=JSON.stringify(c.save);await run('finishBattle(BV)');assert.equal(JSON.stringify(c.save),after);assert.equal(c.results,oldResults+1);
 console.log('PASS actual campaign battle result, failed result write rollback, successful atomic settlement, duplicate reward blocked');
 // Static hooks important for integration.
-assert(src.includes('resumeTrainingPrep(); requestAnimationFrame(frame)'));assert(src.includes('trainingStarting) { setTimeout(go'));
+assert(src.includes('resumeTrainingPrep(); requestAnimationFrame(frame)'));assert(/trainingStarting[^\n]*setTimeout\(go/.test(src));
 assert(src.includes('training turn watchdog'));assert(src.includes('if (bv.training && b.result'));assert(src.includes('data-act="fight"'));
 const tut=fs.readFileSync(path.join(root,'js/tutorial.js'),'utf8');assert(tut.includes("sc === 'battle' && $('.training-battle')"));assert(tut.includes('hideAll(); return;'));
 console.log('PASS integration hooks present (static)');

@@ -87,6 +87,8 @@
   function T(ru, en) { return I18N.lang === 'en' ? (en != null ? en : ru) : ru; }
 
   const HERO_I18N = {
+    celestia:{en:{name:'Celestia',full:'Celestia',role:'Divine mage · damage and resurrection',bioTitle:'Fallen Star',bio:['Nobody knows her past. A flash brighter than the sun lit the sky of Astoria. A winged stranger fell from the heavens, splitting the earth and opening the entrance to the Abyss.','Travelers found her unconscious at the rift. No one knows where she came from. The light of her staff can bring fallen allies back to life.'],skills:[{name:'Heavenly Ray',desc:'100% Attack against a single enemy. No cooldown.'},{name:'Heavenly Judgment',desc:'100% Attack against all enemies and restores 5–10% maximum HP to each living ally, including Celestia. Cooldown: 3 turns.'},{name:'Resurrection',desc:'Revives one fallen ally with 30% of maximum health. Cooldown: 6 turns.'}]}},
+
     viking: {
       en: {
         name: 'Torvald', full: 'Torvald Redbeard', role: 'Warrior · AoE damage',
@@ -311,9 +313,10 @@
     fon_mashroom: { sw: 2752, sh: 1536, parts: { l: { img: 'fon_mashroom_fg_l', bx: [0, 1069, 874, 1535] }, r: { img: 'fon_mashroom_fg_r', bx: [1812, 1036, 2751, 1535] } } },
     fon_cavetroll: { sw: 2752, sh: 1536, parts: { l: { img: 'fon_cavetroll_fg_l', bx: [0, 597, 805, 1535] }, r: { img: 'fon_cavetroll_fg_r', bx: [1613, 996, 2751, 1535] } } },
     fon_crystaallsnow: { sw: 2752, sh: 1536, parts: { l: { img: 'fon_crystaallsnow_fg_l', bx: [0, 1204, 637, 1535] }, r: { img: 'fon_crystaallsnow_fg_r', bx: [2218, 1136, 2751, 1535] } } },
-    fon_lich: { sw: 1280, sh: 720, parts: { b: { img: 'fon_lich_fg_b', bx: [0, 502, 1279, 719] } } }
+    fon_lich: { sw: 1280, sh: 720, parts: { b: { img: 'fon_lich_fg_b', bx: [0, 502, 1279, 719] } } },
+    fon_abyss: { sw: 1672, sh: 941, parts: { b: { img: 'fon_abyss_fg_b', bx: [0, 0, 1671, 940] } } }
   };
-  const FG_LABEL = { fon_polyana: 'Поляна', fon_shahta: 'Шахта', fon_mashroom: 'Болото', fon_cavetroll: 'Логово', fon_crystaallsnow: 'Пик', fon_lich: 'Арена Лича' };
+  const FG_LABEL = { fon_polyana: 'Поляна', fon_shahta: 'Шахта', fon_mashroom: 'Болото', fon_cavetroll: 'Логово', fon_crystaallsnow: 'Пик', fon_lich: 'Арена Лича', fon_abyss: 'Бездна' };
   // зафиксированные вручную позиции частей фона (редактор «Передний план») — умолчания, localStorage может перекрывать
   const FG_POS_DEF = {
     fon_polyana: { l: [-3.94, 0, 1], r: [4.92, 0.98, 1] },
@@ -321,7 +324,8 @@
     fon_mashroom: { l: [-4.92, 0, 1], r: [0, 0, 1] },
     fon_cavetroll: { l: [-3.94, -0.98, 1], r: [3.94, -1.97, 1] },
     fon_crystaallsnow: { l: [-4.92, 0.98, 1], r: [3.94, 1.97, 1] },
-    fon_lich: { b: [0, 0, 1] }
+    fon_lich: { b: [0, 0, 1] },
+    fon_abyss: { b: [0, 0, 1] }
   };
   const FG_PART_LABEL = { l: 'Левая', r: 'Правая', b: 'Слой' };
   let FG = { sel: 'l', drag: null }, FG_POS = {};
@@ -510,6 +514,7 @@
     const keep = { playerId: save.playerId, cloudKey: save.cloudKey, authSource: save.authSource, authVerified: save.authVerified };
     if (opts.identity) { n.playerId = opts.identity.id; n.cloudKey = opts.identity.key; n.authSource = 'guest'; n.authVerified = false; }
     else { Object.assign(n, keep); }
+    if(save._abyssIntroSeen===true&&(!opts.identity||opts.identity.id===keep.playerId)&&(!remote.playerId||remote.playerId===keep.playerId))n._abyssIntroSeen=true;
     save = n; syncSkins(); save._ts = Date.now();
     try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) { /* */ }
     if (MB.net && MB.net.attachContext) MB.net.attachContext(save, persist);
@@ -593,7 +598,7 @@
   }
 
   // активные облики героев -> префиксы спрайтов в ART (облик применяется только если он куплен)
-  function syncSkins() { ART.heroArt = {}; if (save.skinUse) for (const k in save.skinUse) if (save.skins && save.skins[k] && save.skinUse[k]) ART.heroArt[k] = save.skinUse[k]; }
+  function syncSkins() { ART.heroArt = {}; for (const k of MB.HERO_ORDER) { const skin=MB.ownedActiveSkin(save,k); if(skin)ART.heroArt[k]=skin; } }
 
   /* ---------- Часы и анимации ---------- */
   const clock = { t: 0, speed: 1 }, tweens = [];
@@ -613,7 +618,7 @@
     frameAcc += dt;
     if (frameAcc >= cap) {
       frameAcc = 0;
-      try { draw(); if (window.MBVkCanvasUi) MBVkCanvasUi.paint(g); if (BV) BV.drawErrors = 0; }
+      try { const then=performance.now();draw();renderQuality.observe(performance.now()-then,!!BV); if (window.MBVkCanvasUi) MBVkCanvasUi.paint(g); if (BV) BV.drawErrors = 0; }
       catch(e) {
         const bv = BV;
         if (bv && bv.training && !bv.trainingCommitted && (bv.drawErrors = (bv.drawErrors||0)+1) >= 3) recoverTraining(bv.ctx,e,bv);
@@ -817,6 +822,7 @@
       heal: 'assets/audio/sfx/common_sounds/heal.mp3',
       unit_defeat: 'assets/audio/sfx/common_sounds/unit_defeat.mp3',
       enemy_defeat: 'assets/audio/sfx/common_sounds/enemy_defeat.mp3',
+      abyss_impact: 'assets/audio/sfx/common_sounds/abyss_impact.mp3',
       boss_intro: 'assets/audio/sfx/common_sounds/boss_intro.mp3',
       boss_defeat: 'assets/audio/sfx/common_sounds/boss_defeat.mp3',
       victory: 'assets/audio/sfx/common_sounds/victory.mp3',
@@ -946,10 +952,10 @@
       if (sk && (sk.proj === 'flask' || sk.proj === 'spore' || sk.proj === 'orbg' || sk.fx === 'poison')) {
         return play('throw_flask', 0.72);
       }
-      if (sk && (sk.proj === 'orb' || sk.proj === 'lich_orb' || sk.proj === 'lich_vortex' || sk.fx === 'curse')) {
+      if (sk && (sk.proj === 'orb' || sk.proj === 'lich_orb' || sk.proj === 'lich_vortex' || sk.fx === 'curse' || sk.fx === 'abyss_ray')) {
         return play('cast_magic', 0.74);
       }
-      if (sk && (sk.fx === 'slam' || sk.melee)) {
+      if (sk && (sk.fx === 'slam' || sk.fx === 'abyss_meteor' || sk.melee)) {
         return play('hit_hammer', 0.74);
       }
       return play('hit_axe', 0.72);
@@ -984,7 +990,7 @@
   }
   function fmtT(ms) { if (!ms) return ''; const t = Math.ceil(ms / 1000), m = Math.floor(t / 60), x = t % 60; return m + ':' + String(x).padStart(2, '0'); }
   setInterval(() => {
-    if (BV && BV.ctx.type !== 'ev' && BV.ctx.type !== 'clan' && BV.cleared && !BV.resultReady && !BV.b.result && Date.now() - BV.startMs >= 5000) {
+    if (BV && BV.ctx.type !== 'abyss' && BV.ctx.type !== 'ev' && BV.ctx.type !== 'clan' && BV.cleared && !BV.resultReady && !BV.b.result && Date.now() - BV.startMs >= 5000) {
       BV.resultReady = true;
       const rb = $('#btn-result');
       if (rb) { rb.disabled = false; rb.removeAttribute('title'); }
@@ -1901,6 +1907,436 @@
     });
   }
   window.__skipVkPlayTutorial = skipVkPlayTutorial;
+  let bestiaryTab='all';
+  function bestiaryMenuButton(){
+    return '<button class="btn copper hb bestiary-menu-btn" data-act="bestiary" aria-label="Бестиарий" title="Бестиарий"><img class="mb-ic" src="assets/ui/bestiary_book.webp" alt=""></button>';
+  }
+  function bestiaryTrack(bv){
+    const BB=window.MBBestiary;
+    if(!BB||!bv||bv.ctx.type==='abyss'||!BB.recordDefeated(save,bv.b,bv.ctx))return;
+    // A defeat entry grants no items or currency, and repeated scans are idempotent.
+    try{persistTraining();}catch(e){persist();}
+  }
+  function showBestiary(tab='all'){
+    if(!save.bosses?.[1]){toast('Бестиарий откроется после прохождения первой главы');return;}
+    if(guideStage()<1||!window.MBBestiary)return;
+    const BB=window.MBBestiary;
+    bestiaryTab='all';
+    if(BB.migrate(save)){try{persistTraining();}catch(e){persist();}}
+    closeModal();scene={mode:'menu',bg:'fon_menu'};BV=null;MUSIC.sync('menu');clock.speed=1;
+    const entries=BB.filter(save,'all');
+    const cards=entries.map(e=>'<article class="bestiary-card '+(e.abyss?'from-abyss':'')+(e.boss?' is-boss':'')+'"><div class="bestiary-creature"><img loading="lazy" src="assets/sprites/'+esc(e.art)+'_idle.webp" alt="'+esc(e.name)+'"></div><div class="bestiary-card-copy"><div class="bestiary-region">'+esc(e.region)+(e.boss?' · Босс':'')+'</div><h3>'+esc(e.name)+'</h3><p>'+esc(e.lore)+'</p></div></article>').join('');
+    ui.innerHTML=topbar('Бестиарий','hub')+'<section class="bestiary-page"><header class="bestiary-header"><div><h2>Летопись Астории</h2><p>'+esc(BB.WORLD)+'</p></div></header><div class="bestiary-scroll" tabindex="0" aria-label="Побеждённые существа">'+(cards?'<div class="bestiary-grid">'+cards+'</div>':'<div class="bestiary-empty"><b>Пока нет записей</b><p>Победите существо в бою, чтобы его карточка появилась в летописи.</p></div>')+'</div></section>';
+    applyUILang();
+    const list=ui.querySelector('.bestiary-scroll');if(!list)return;
+    let y=null;
+    list.addEventListener('touchstart',e=>{if(e.touches.length===1){y=e.touches[0].clientY;e.stopPropagation();}},{passive:true});
+    list.addEventListener('touchmove',e=>{if(e.touches.length!==1||y===null){y=null;return;}const ny=e.touches[0].clientY,scale=list.getBoundingClientRect().height/list.clientHeight||1;list.scrollTop+=(y-ny)/scale;y=ny;e.preventDefault();e.stopPropagation();},{passive:false});
+    for(const type of ['touchend','touchcancel'])list.addEventListener(type,()=>{y=null;});
+  }
+  const AB=window.MBAbyss;
+  let abyssBusy=false,abyssStarting=false,abyssRefresh=null,abyssAlarm;
+  const gate=window.MBAbyssLaunch.createGate({apiUrl:MB.net.config.apiUrl,fetchImpl:async(url,opts)=>{
+    const status=await MB.net.api('GET','/abyss/availability',undefined,{timeoutMs:10000,retries:0});
+    if(status?.opensAt===AB.LAUNCH_AT)AB.sync(status.serverTime);
+    return {ok:true,json:async()=>status};
+  }});
+  function refreshPortal(){
+    if(abyssRefresh)return abyssRefresh;
+    abyssRefresh=gate.refresh().then(ok=>{
+      const portal=ui?.querySelector('.abyss-portal');
+      if(portal)portal.outerHTML=abyssPortal();
+      clearTimeout(abyssAlarm);
+      const left=AB.LAUNCH_AT-AB.nowUtc();
+      if(portal)abyssAlarm=setTimeout(refreshPortal,left>0?Math.min(60000,left+50):ok?60000:15000);
+      return ok;
+    }).finally(()=>{abyssRefresh=null;});
+    return abyssRefresh;
+  }
+  async function abyssRequest(type,args={}){
+    if(abyssBusy)return null;
+    const pid=save.playerId;
+    let locked=false;
+    abyssBusy=true;
+    try{
+      const payload=['state','rank'].includes(type)?{query:type}:{command:{type,op:bossUuid(),revision:save._abyssRev||0,...args}};
+      locked=await MB.net.cloud.lockBoss(!BV&&type!=='rank');
+      if(!locked||save.playerId!==pid)throw Error('sync');
+      let r;
+      try{r=await bossRequest('/abyss/action',payload);}
+      catch(e){
+        if(e.status&&e.status<500||save.playerId!==pid)throw e;
+        r=await bossRequest('/abyss/action',payload);
+      }
+      AB.sync(r.serverTime);
+      if(type!=='rank')acceptBossResponse(r);
+      if(r.duplicate&&BV){
+        // A lost response cannot be animated twice. Resume at the confirmed turn.
+        if(AB.recoverable(save)&&['action','step'].includes(type))return {...r,events:[],reloaded:true};
+        if(!AB.recoverable(save)&&type!=='finish')throw Error('restored');
+      }
+      return r;
+    }catch(e){
+      if(locked&&save.playerId===pid&&type!=='rank'){
+        try{const r=await bossRequest('/abyss/action',{query:'state'});AB.sync(r.serverTime);acceptBossResponse(r);}catch{}
+      }
+      toast(({launch_locked:abyssLaunchMessage(),chapter_locked:'Сначала завершите первую главу',not_enough_gems:'Недостаточно изумрудов',paid_limit:'Повторные попытки закончились',season_locked:'До следующего сезона новые забеги закрыты',stale:'Прогресс изменился. Проверьте сохранение.',restored:'Состояние забега восстановлено.'})[e.message]||'Проверьте связь с сервером и повторите попытку.');
+      return null;
+    }finally{if(locked)MB.net.cloud.unlockBoss();abyssBusy=false;}
+  }
+  async function abyssLoop(bv){
+    await sleep(500);
+    while(BV===bv&&!bv.skipping){
+      const r=AB.restore(save),runId=r.ctx.runId;
+      bv.b=r.b;bv.ctx=r.ctx;
+      for(const u of r.b.units)if(bv.units[u.id])bv.units[u.id].u=u;
+      if(r.phase==='between'){
+        if(!await abyssAdvance(bv,r)&&BV===bv&&!bv.skipping)abyssPause(bv);
+        continue;
+      }
+      let reply;
+      if(!r.turn)reply=await abyssRequest('step',{runId});
+      else{
+        const u=MB.unit(r.b,r.turn);bv.current=u.id;renderQueue(u);
+        const choice=bv.auto?MB.autoChoose(r.b,u):await playerChoice(bv,u);
+        if(!choice||BV!==bv||bv.skipping)return;
+        reply=await abyssRequest('action',{runId,actor:u.id,skill:choice.si,target:choice.target??null});
+      }
+      if(BV!==bv||bv.skipping)return;
+      if(!reply)return abyssPause(bv);
+      if(reply.reloaded){bv.skipping=true;return startBattle(AB.restore(save).ctx);}
+      if(reply.summary){bv.abyssLoot=reply.summary;bv.abyssCleared=reply.summary.cleared;}
+      if(reply.result)bv.b.result=reply.result;
+      for(const e of reply.events){
+        if(BV!==bv||bv.skipping)return;
+        bv.current=e.actor||e.cast?.id||null;
+        if(e.cast)await playCast(bv,e.cast);
+        else if(e.pet)await playPetEvent(bv,e.events[0]);
+        else if(e.infection)await playAbyssInfection(bv,e.events);
+        else await playTurnEvents(bv,e.events||[]);
+      }
+      if(reply.result&&BV===bv&&!bv.skipping)return abyssFinish(bv);
+    }
+  }
+  const abyssReward=(r)=>'<span class="abyss-loot"><img src="assets/'+r.icon+'" alt=""><b>'+esc(r.name)+'</b></span>';
+  const abyssIcon=(v)=>v.icon==='pet'?'<img src="assets/pets/energy.webp" alt="">':ic(v.icon);
+  const abyssOwnTitle=()=>save._abyssTitle===true;
+  const abyssTitleIcon=()=>'<img class="abyss-title-icon" src="assets/ui/abyss_title_icon.webp" alt="Покоритель Бездны" title="Покоритель Бездны">';
+  const abyssTitleName=(name,hasTitle)=>hasTitle?'<span class="abyss-title-name"><span>'+esc(name)+'</span>'+abyssTitleIcon()+'</span>':esc(name);
+  function abyssPortrait(k,hasTitle,extra='',size=64,skin,normalCls=''){
+    if(!hasTitle)return pt(k,normalCls,extra,size,skin);
+    return '<span class="abyss-title-portrait" style="width:'+size+'px;height:'+size+'px" title="Покоритель Бездны">'+pt(k,'abyss-title-inner','',Math.round(size*.74),skin)+'<img class="abyss-title-frame" src="assets/ui/abyss_title_frame.webp" alt="">'+(extra?'<span class="abyss-title-level">'+extra+'</span>':'')+'</span>';
+  }
+  // The hub always uses the same portrait box, crop and level badge, regardless of title.
+  function hubAvatarPortrait(k,hasTitle,extra='',size=62,skin){
+    if(!hasTitle)return pt(k,'',extra,size,skin);
+    return pt(k,'hub-abyss-avatar','<img class="hub-abyss-frame" src="assets/ui/abyss_title_frame.webp" alt="" title="Покоритель Бездны">'+extra,size,skin);
+  }
+  const abyssLaunchMessage=()=>T('Бездна откроется 1 января 2027 года в 00:00 МСК','The Abyss opens January 1, 2027 at 00:00 Moscow time');
+  function abyssLaunchGuard(){
+    if(!AB.launchLocked())return true;
+    toast(abyssLaunchMessage());return false;
+  }
+  function abyssPortal(){
+    if(!save.bosses?.[1])return '';
+    const locked=!gate.available(),label=locked?(AB.launchLocked()?abyssLaunchMessage():'Бездна временно недоступна'):T('Войти в Бездну','Enter the Abyss');
+    return '<button class="abyss-portal'+(locked?' launch-locked':'')+'" data-act="abyss" aria-label="'+esc(label)+'" title="'+esc(label)+'"><img class="abyss-portal-art" src="assets/ui/abyss_menu_portal.webp" alt=""><span class="abyss-portal-light"></span>'+(locked?'<span class="abyss-launch-lock" aria-hidden="true">'+ic('lock')+'</span>':'')+'</button>';
+  }
+  function abyssTime(ms){
+    const t=Math.max(0,Math.ceil(ms/1000)),d=Math.floor(t/86400),h=Math.floor(t/3600)%24,m=Math.floor(t/60)%60;
+    return d+'д '+String(h).padStart(2,'0')+':'+String(m).padStart(2,'0')+':'+String(t%60).padStart(2,'0');
+  }
+  function celestiaPanel(){
+    const owned=save.unlocked.includes('celestia');
+    return '<div class="celestia-altar '+(owned?'rescued':'fallen')+'"><button class="celestia-portrait" data-act="celestiabio" aria-label="История Селестии"><img src="assets/sprites/celestia_'+(owned?'idle':'defeat')+'.webp" alt="Селестия"></button><b class="celestia-name">Селестия</b>'+(owned?'<span class="celestia-owned">Спасена · герой доступен</span>':'<button class="btn green celestia-rescue" data-act="celestiarescue">Спасти '+MB.CELESTIA_PRICE+' '+ic('gem')+'</button>')+'</div>';
+  }
+  function celestiaConfirm(){
+    if(!abyssLaunchGuard())return;
+    if(save.unlocked.includes('celestia'))return showBio('celestia');
+    const price=String(MB.CELESTIA_PRICE).replace(/\B(?=(\d{3})+(?!\d))/g,' '),canRescue=Number.isSafeInteger(save.gems)&&save.gems>=MB.CELESTIA_PRICE;
+    openModal('<div class="panel win abyss-modal celestia-confirm" role="dialog" aria-modal="true" aria-label="Спасти Селестию?"><button class="x" data-act="close" aria-label="Закрыть">✕</button><h2>Спасти Селестию?</h2><div class="celestia-confirm-art"><img src="assets/sprites/celestia_defeat.webp" alt="Селестия"></div><div class="paper celestia-confirm-paper"><p class="celestia-confirm-copy">Крылатая незнакомка присоединится к вашим героям навсегда.</p><div class="celestia-confirm-footer"><div class="celestia-confirm-price"><span>Стоимость</span><strong><span class="celestia-confirm-gem" aria-hidden="true">'+ic('gem')+'</span>'+price+'</strong></div><button class="btn green celestia-confirm-action" data-act="celestiarescueok" '+(canRescue?'':'disabled')+'>Спасти</button></div>'+(canRescue?'':'<p class="celestia-confirm-error">Недостаточно изумрудов</p>')+'</div></div>');
+  }
+  async function celestiaRescue(){
+    if(!abyssLaunchGuard())return;
+    if(save.unlocked.includes('celestia')){closeModal();return showAbyss();}
+    if(save.gems<MB.CELESTIA_PRICE){toast('Недостаточно изумрудов');return;}
+    if(await abyssRequest('rescue')){closeModal();showAbyss();toast('Селестия спасена! Новый герой доступен.');}
+  }
+  // First entry is separate from internal Abyss refreshes and run returns.
+  let abyssComicSession=null;
+  async function enterAbyss(){
+    if(abyssBusy)return;
+    if(!await refreshPortal()){toast(AB.launchLocked()?abyssLaunchMessage():'Бездна временно недоступна');return;}
+    if(!ui.querySelector('.abyss-portal')||!await abyssRequest('state'))return;
+    if(!abyssLaunchGuard())return;
+    if(!save.bosses?.[1]){toast(T('Бездна откроется после прохождения первой главы','The Abyss unlocks after clearing chapter 1'));return;}
+    if(window.MBAbyssComic.shouldShow(save))return abyssComicOpen(true);
+    showAbyss(true);
+  }
+  function abyssComicOpen(first=false){
+    if(!abyssLaunchGuard())return;
+    if(!save.bosses?.[1])return;
+    if(abyssComicSession&&modal.querySelector('.abyss-comic'))return;
+    abyssComicSession={first:!!first,index:0};
+    // Preload the remaining frames locally so "Next" never needs the network.
+    for(const page of window.MBAbyssComic.pages){const art=new Image();art.src=page.image;}
+    abyssComicRender();
+  }
+  function abyssComicRender(){
+    if(!abyssComicSession)return;
+    const comic=window.MBAbyssComic,i=abyssComicSession.index,p=comic.pages[i],last=i===comic.pages.length-1;
+    const name=T(...p.name),caption=T(...p.text),quote=T(...p.quote);
+    const html='<article class="abyss-comic" role="dialog" aria-modal="true" aria-label="'+esc(T('История Бездны','The story of the Abyss'))+'">'+
+      '<header class="abyss-comic-header"><h2>'+esc(T('Бездна: Падшая звезда','The Abyss: Fallen Star'))+'</h2><button class="abyss-comic-skip" data-act="abysscomicfinish">'+esc(abyssComicSession.first?T('Пропустить','Skip'):T('Закрыть','Close'))+'</button></header>'+
+       '<div class="abyss-comic-body"><figure class="abyss-comic-art'+(p.impact?' impact':'')+'"><canvas width="1000" height="663" role="img" aria-label="'+esc(name+' — '+caption+' '+quote)+'"></canvas></figure></div>'+
+      '<footer class="abyss-comic-footer"><button class="btn small" data-act="abysscomicprev" '+(i===0?'disabled':'')+'>'+esc(T('← Назад','← Back'))+'</button><div class="abyss-comic-progress" aria-label="'+esc(T('Кадр','Panel'))+' '+(i+1)+'">'+comic.pages.map((_,j)=>'<span class="'+(j===i?'current':j<i?'read':'')+'"></span>').join('')+'</div><button class="btn small green" data-act="'+(last?'abysscomicfinish':'abysscomicnext')+'">'+esc(last?T('В Бездну','Enter the Abyss'):T('Далее →','Next →'))+'</button></footer></article>';
+    if(modal.classList.contains('on'))modal.innerHTML=html;else openModal(html);
+    const cv=modal.querySelector('.abyss-comic-art canvas');
+    if(cv&&cv.getContext){
+      const art=new Image();art.src=p.image;
+      const draw=()=>{if(abyssComicSession&&abyssComicSession.index===i&&cv.isConnected)window.AstoriaComicLayout.draw(cv.getContext('2d'),art,{text:[caption],quote:[quote]},i);};
+      Promise.all([art.decode(),document.fonts.load('700 24px "Astoria Comic"')]).then(draw).catch(()=>{if(art.complete&&art.naturalWidth)draw();});
+    }
+    if(p.impact)SFX.play('abyss_impact',.85);
+  }
+  function abyssComicMove(delta){
+    if(!abyssComicSession)return;
+    const comic=window.MBAbyssComic,i=comic.move(abyssComicSession.index,delta);
+    if(i===abyssComicSession.index)return;
+    abyssComicSession.index=i;abyssComicRender();
+  }
+  function abyssComicFinish(){
+    if(!abyssComicSession)return;
+    const first=abyssComicSession.first;abyssComicSession=null;
+    if(first&&window.MBAbyssComic.shouldShow(save)){
+      window.MBAbyssComic.markSeen(save);save._ts=Date.now();
+      try{localStorage.setItem(SAVE_KEY,JSON.stringify(save));}catch(e){/* persistence also retries below */}
+      persist();
+    }
+    closeModal();showAbyss(true);
+  }
+  if(typeof window!=='undefined')window.addEventListener?.('keydown',e=>{
+    if(!abyssComicSession||!modal.querySelector('.abyss-comic'))return;
+    if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();abyssComicMove(e.key==='ArrowRight'?1:-1);}
+    if(e.key==='Escape'){e.preventDefault();abyssComicFinish();}
+  });
+
+  function showAbyss(reset=false){
+    if(!abyssLaunchGuard())return;
+    if(!save.bosses?.[1]){toast('Бездна откроется после прохождения первой главы');return;}
+    const remembered=ui.querySelector('.abyss-rail-scroll')?.scrollTop;
+    closeModal();scene={mode:'menu',bg:'fon_abyss'};BV=null;clock.speed=1;MUSIC.sync('menu');
+    const st=AB.state(save),progress=AB.runDepth(st),d=Math.min(100,progress+1);
+    persist();
+    const resume=AB.recoverable(save),locked=AB.startLocked(),ks=resume?st.run.fighters:AB.team(save),es=AB.enemies(d),canFight=resume||!locked&&AB.attempts(save)>0&&ks.length>0;
+    const nodes=Array.from({length:100},(_,i)=>{
+      const f=i+1,done=f<=progress,next=f===d,boss=f%10===0,bl=f%5===0&&!boss;
+      const cls=done?'passed':next?'next':'locked',label='Глубина '+f+(boss?' · Босс':bl?' · Благословение':'')+(done?' · Пройдено':next?' · Следующая':' · Закрыто');
+      return '<div class="abyss-depth-node '+cls+(boss?' boss':'')+(bl?' blessing':'')+'" data-depth="'+f+'" title="'+esc(label)+'" aria-label="'+esc(label)+'" '+(next?'aria-current="step"':'')+'><div class="abyss-node-orb">'+(boss?'<img src="assets/sprites/'+AB.enemies(f)[0].type+'_idle.webp" alt="">':bl?'<span class="abyss-rune">✦</span>':done?'<span class="abyss-rune">✓</span>':ic('s_atk'))+'</div><b>'+f+'</b>'+(next?'<small>Следующая</small>':boss?'<small>Босс</small>':bl?'<small>Дар</small>':'')+'</div>';
+    }).join('');
+    const heroes=save.unlocked.map(k=>{
+      const i=ks.indexOf(k),busy=!AB.available(save,k);
+      return '<button class="abyss-hero '+(i>=0?'selected ':'')+(busy?'unavailable':'')+'" data-act="abysspick" data-k="'+k+'" '+(busy||resume?'disabled':'')+' title="'+esc(heroLoc(k,'name')+(busy?' · В экспедиции':''))+'">'+pt(k,'','<b>'+save.heroes[k].lvl+'</b>',48)+(i>=0?'<i>'+(i+1)+'</i>':'')+'<span class="abyss-hero-name">'+esc(heroLoc(k,'name'))+'</span></button>';
+    }).join('');
+    const party=Array.from({length:3},(_,i)=>ks[i]?'<div class="abyss-party-slot filled">'+pt(ks[i],'','<b>'+save.heroes[ks[i]].lvl+'</b>',58)+'<span>'+esc(heroLoc(ks[i],'name'))+'</span></div>':'<div class="abyss-party-slot"><span class="abyss-party-empty">+</span><span>Свободно</span></div>').join('');
+    const enemyHtml=es.map((e,i)=>{const def=MB.BOSSES[e.type]||MB.ENEMIES[e.type];return '<button class="abyss-foe '+(e.boss?'boss':'')+'" data-act="abyssenemy" data-i="'+i+'" title="'+esc(def.mechText)+'"><img src="assets/sprites/'+def.art+'_idle.webp" alt=""><span><b>'+esc(def.name)+'</b><small>Ур. '+e.lvl+(e.boss?' · Босс':e.elite?' · Элита':'')+'</small><small class="abyss-foe-skill">'+esc(def.mechText.split(':')[0])+'</small></span><i>›</i></button>';}).join('');
+    const nextBoss=d,reward=AB.REWARDS[d],attempt=AB.attempts(save),paidLeft=AB.paidLeft(save);
+    const paidButton=!resume&&!locked&&!attempt?'<div class="abyss-paid-info">Повторных забегов: '+paidLeft+'/'+AB.PAID_LIMIT+' · с глубины 1</div><button class="btn gold abyss-paid-go" data-act="abyssbuy" '+(paidLeft&&ks.length&&save.gems>=AB.PAID_PRICE?'':'disabled')+'>Повторить за '+AB.PAID_PRICE+' '+ic('gem')+'</button>':'';
+    ui.innerHTML=topbar('Бездна','hub')+'<section class="abyss-page" data-season="'+st.season+'" data-locked="'+Number(locked)+'" data-day="'+AB.dayKey()+'"><div class="abyss-top"><button type="button" class="abyss-season-open" data-act="abyssrewards" aria-label="Сезонный спуск: открыть список наград"><span class="abyss-season-label"><strong>Сезонный спуск</strong><small>Награды сезона <span aria-hidden="true">›</span> · 100 глубин'+'</small></span><span class="abyss-meter"><span class="abyss-meter-head"><b>Покорено '+st.depth+' / 100</b><span id="abyss-time">До сброса Бездны '+abyssTime(AB.end()-AB.nowUtc())+'</span></span><span class="abyss-meter-track"><i style="width:'+st.depth+'%"></i></span></span></button><button class="btn small abyss-comic-replay" data-act="abysscomic">'+T('История Бездны','Abyss story')+'</button><button class="btn small" data-act="abyssrank">Рейтинг</button>'+'</div><div class="abyss-descent"><article class="abyss-prep abyss-ally-panel"><div class="abyss-prep-head"><div><h3>Ваш отряд '+ks.length+'/3</h3><span>Сила: <b>'+fmtN(MB.teamPower(save,ks))+'</b></span></div></div><div class="abyss-party">'+party+'</div><div class="abyss-sub"><b>Герои</b><span>'+(resume?'Состав зафиксирован':'Выберите до 3')+'</span></div><div class="abyss-heroes">'+heroes+'</div>'+petPrep()+'</article><div class="abyss-world"><div class="abyss-zone-name">'+esc(AB.ZONES[AB.zone(d)])+'</div>'+celestiaPanel()+'</div><article class="abyss-prep abyss-foe-panel'+(paidButton?' has-paid-repeat':'')+'">'+'<div class="abyss-prep-head"><div><span>'+(resume?'Текущий забег':'Начало нового забега')+'</span><h3>Глубина '+d+'</h3></div><span class="abyss-free" id="abyss-attempt">Попыток: '+attempt+'/1</span></div><div class="abyss-power">Рекомендуемая сила: <b>'+fmtN(MB.recPower(es))+'</b></div>'+'<div class="abyss-foes">'+enemyHtml+'</div><div class="abyss-map-reward"><span>Награда за глубину '+nextBoss+'</span>'+(d<=st.depth?'<span>Уже получена в этом месяце</span>':abyssReward(reward))+'</div><div class="abyss-attempt-info" id="abyss-attempt-time">'+(resume?'Забег сохранён. Продолжите без расхода попытки.':locked?'Новые забеги закрыты до начала нового сезона.':attempt?('Бесплатно · с глубины 1'):'Следующая попытка через '+abyssTime(AB.nextAttempt()-AB.nowUtc()))+'</div><button class="btn green abyss-go" data-act="abyssfight" '+(canFight?'':'disabled')+'>'+(resume?'Продолжить забег':locked?'Сезон завершается':attempt?'Начать забег':'Попытка использована')+'</button>'+paidButton+'</article><aside class="abyss-rail"><h3>Врата Бездны</h3><div class="abyss-rail-scroll" tabindex="0" aria-label="Глубины Бездны от 1 до 100"><div class="abyss-rail-list">'+nodes+'</div></div><button class="btn small abyss-rail-home" data-act="abysscurrent">Моя глубина</button></aside></div></section>';
+    applyUILang();
+    const rail=ui.querySelector('.abyss-rail-scroll');
+    if(rail){
+      if(!reset&&remembered!=null)rail.scrollTop=remembered;
+      else {const here=rail.querySelector('[data-depth="'+d+'"]');if(here)rail.scrollTop=Math.max(0,here.offsetTop-rail.clientHeight*.28);}
+      // The stage intentionally disables page touch scrolling. Handle local swipes without zoom/pan.
+      let y=null;
+      rail.addEventListener('touchstart',e=>{if(e.touches.length===1){y=e.touches[0].clientY;e.stopPropagation();}},{passive:true});
+      rail.addEventListener('touchmove',e=>{if(e.touches.length!==1||y===null){y=null;return;}const ny=e.touches[0].clientY,scale=rail.getBoundingClientRect().height/rail.clientHeight||1;rail.scrollTop+=(y-ny)/scale;y=ny;e.preventDefault();e.stopPropagation();},{passive:false});
+      for(const type of ['touchend','touchcancel'])rail.addEventListener(type,()=>{y=null;});
+    }
+    abyssShowPendingChests();
+  }
+  function abyssEnemy(i){
+    const st=AB.state(save),d=AB.runDepth(st);if(d>=100)return;
+    const e=AB.enemies(d+1)[i];if(!e)return;
+    const def=MB.BOSSES[e.type]||MB.ENEMIES[e.type];
+    const b=MB.createBattle(save,AB.team(save),[e]),u=b.units.find(x=>x.side==='enemy');
+    openModal('<div class="panel win abyss-modal" style="width:630px"><h2 class="out">'+esc(def.name)+'</h2><div class="paper abyss-enemy-info"><img src="assets/sprites/'+def.art+'_idle.webp" alt=""><div><h3>Уровень '+e.lvl+(e.boss?' · Босс':'')+'</h3><p>Здоровье: '+fmtN(u.maxHp)+' · Атака: '+fmtN(u.atk)+' · Защита: '+fmtN(u.def)+'</p><p>'+esc(def.mechText)+'</p></div></div><div class="foot"><button class="btn" data-act="close">Закрыть</button></div></div>');
+  }
+  function abyssOffer(){
+    const st=AB.state(save);
+    const pending=AB.pendingBlessing(st);if(!pending||BV?.ctx.type!=='abyss')return;
+    openModal('<div class="panel win abyss-modal"><h2 class="out">Дар Бездны</h2><div class="abyss-modal-copy">Глубина '+pending+' пройдена. Выберите усиление до завершения текущего забега.</div><div class="abyss-offers">'+AB.offers(save).map(v=>'<button class="abyss-offer" data-act="abysschoose" data-k="'+v.id+'"><span>'+abyssIcon(v)+'</span><b>'+esc(v.name)+'</b><small>'+esc(v.desc)+'</small></button>').join('')+'</div><div class="foot"><button class="btn red" data-act="flee">Завершить забег</button></div></div>');
+  }
+  async function abyssInterlude(bv){
+    if(AB.pendingBlessing(AB.state(save))){
+      abyssOffer();
+      while(BV===bv&&!bv.skipping&&AB.season()===bv.ctx.season&&AB.pendingBlessing(AB.state(save))){
+        await sleep(100);
+      }
+    }
+    return BV===bv&&!bv.skipping&&AB.season()===bv.ctx.season;
+  }
+  function abyssSyncHeroVisuals(bv){
+    for(const u of bv.b.units.filter(u=>u.side==='hero')){
+      const d=bv.units[u.id];if(!d)continue;
+      const gain=u.hp-d.hp;d.hp=u.hp;d.maxHp=u.maxHp;d.shield=u.shield;d.st=[];d.burn=null;
+      if(u.alive&&gain>0)floatText(d,'+'+gain,'#8dff8a',24);
+    }
+  }
+  async function abyssAdvance(bv,r){
+    const c=bv.ctx;
+    if(r.b.result!=='win'||AB.season()!==c.season)return false;
+    bv.abyssLoot=r.summary;bv.abyssCleared=r.summary.cleared;
+    bv.current=null;bv.pick=null;renderActions(null);const q=$('#queue');if(q)q.innerHTML='';
+    SFX.play('victory',.5);
+    bv.banner={text:'Глубина '+c.depth+' пройдена',sub:r.reward?.reward?.name||'',t0:clock.t,ms:1500};
+    await sleep(1500);
+    if(BV!==bv||bv.skipping||AB.season()!==c.season)return false;
+    if(!await abyssInterlude(bv))return false;
+    if(!await abyssRequest('advance',{runId:c.runId}))return false;
+    const {ctx:next,b}=AB.restore(save);bv.ctx=next;bv.b=b;
+    for(const u of b.units)if(u.side==='hero')bv.units[u.id].u=u;
+    Object.keys(bv.units).forEach(id=>{if(bv.units[id].u.side==='enemy')delete bv.units[id];});
+    const ens=b.units.filter(x=>x.side==='enemy'),bossFight=ens.some(x=>x.boss);let mi=0;
+    bv.layKey='fon_abyss'+(bossFight?'#boss':'');
+    // Keep the heroes' visual objects, HP, cooldowns and position. Only replace enemies.
+    for(const u of b.units.filter(u=>u.side==='hero')){
+      const d=bv.units[u.id],own=(LAYOUT[bv.layKey]||{})['h'+u.slot];
+      if(d){d.x=(own?own[0]:HX[u.slot])*W;d.y=(own?own[1]:HY[u.slot])*H;}
+    }
+    await preloadSkillIcons(ens);if(BV!==bv||bv.skipping||AB.season()!==c.season)return false;
+    ens.forEach(x=>{addVisual(bv,x,bossFight,()=>mi++);bv.units[x.id].summonAt=clock.t;bv.units[x.id].alpha=0;});
+    abyssSyncHeroVisuals(bv);
+    SFX.play(bossFight?'boss_intro':'battle_start',bossFight?.82:.6);
+    renderHud();
+    bv.banner={text:(bossFight?'Босс! Глубина ':'Глубина ')+next.depth,color:bossFight?'#ff9d7a':'#dcb5ff',t0:clock.t,ms:1600};
+    await sleep(1500);return BV===bv&&!bv.skipping&&AB.season()===c.season;
+  }
+  function abyssResultLoot(loot){
+    const chips=[],n=loot.items?.length||0;
+    if(loot.gems>0)chips.push('<span><img src="assets/ui/gem.webp" alt=""> '+loot.gems+' изумрудов</span>');
+    if(loot.energy>0)chips.push('<span><img src="assets/pets/energy.webp" alt=""> '+loot.energy+' эл. энергии</span>');
+    if(n>0){const last=n%10,word=n%100>=11&&n%100<=14?'сундуков':last===1?'сундук':last>=2&&last<=4?'сундука':'сундуков';chips.push('<span><img src="assets/ui/chest_gold.webp" alt=""> '+n+' '+word+'</span>');}
+    return chips.length?'<div class="abyss-run-loot">'+chips.join('')+'</div>':'';
+  }
+  function abyssChestArt(record){
+    return 'assets/'+(AB.REWARDS[record.depth]?.icon||(record.item.r>=4?'ui/chest_gold.webp':record.item.r>=3?'ui/chest_legend.webp':'ui/chest_silver.webp'));
+  }
+  function abyssShowPendingChests(){
+    if(BV||!save.bosses?.[1])return false;
+    const ready=AB.pendingChests(save),record=ready[0];if(!record)return false;
+    if($('.abyss-chest-opening')||$('.abyss-chest-reveal'))return true;
+    const src=abyssChestArt(record),tier=src.includes('chest_gold')?'gold':src.includes('chest_legend')?'legend':src.includes('chest_silver')?'silver':record.item.r>=4?'gold':record.item.r>=3?'legend':'silver';
+    const frames='assets/chest-animation/'+tier+'_';
+    const particles=Array.from({length:12},(_,i)=>'<i style="--dx:'+Math.round(Math.cos(i*Math.PI/6)*104)+'px;--dy:'+Math.round(Math.sin(i*Math.PI/6)*82-72)+'px;--delay:'+(i%4)*35+'ms;--rot:'+(i*30)+'deg"></i>').join('');
+    openModal('<div class="panel win abyss-modal abyss-chest-opening" style="width:550px"><h2 class="out">Сундук Бездны</h2><div class="paper abyss-chest-paper"><p>Награда за глубину '+record.depth+'</p><div class="abyss-chest-stage tier-'+tier+'" data-original="'+src+'"><div class="abyss-chest-rays"></div><div class="abyss-chest-model">'+['closed','half','open'].map(p=>'<img class="abyss-chest-frame frame-'+p+'" src="'+frames+p+'.webp" alt="">').join('')+'</div><div class="abyss-chest-sparks">'+particles+'</div><div class="abyss-chest-flash"></div></div><p>Открытие сундука…</p></div></div>');
+    const opening=$('.abyss-chest-opening');
+    SFX.play(record.item.r>=3?'chest_open_gold':'chest_open_wood',.82);
+    setTimeout(()=>{
+      if(!opening||$('.abyss-chest-opening')!==opening||BV||AB.pendingChests(save)[0]?.id!==record.id)return;
+      const more=AB.pendingChests(save).length>1;
+      openModal('<div class="panel win abyss-modal abyss-chest-reveal" style="width:610px" data-chest-id="'+esc(record.id)+'"><h2 class="out">Сундук открыт!</h2><div class="paper abyss-chest-paper"><p>Награда за глубину '+record.depth+'</p><img class="abyss-chest-open-mini" src="'+frames+'open.webp" alt=""><div class="abyss-chest-item">'+itemCardHtml(record.item,save.team[0],false)+'</div><p class="note">Снаряжение уже начислено в сумку.</p>'+(more?'<p class="note">Осталось сундуков: '+(AB.pendingChests(save).length-1)+'</p>':'')+'</div><div class="foot"><button class="btn green" data-act="abysschestnext" data-id="'+esc(record.id)+'">'+(more?'Следующий сундук':'Готово')+'</button></div></div>');
+    },1850);
+    return true;
+  }
+  async function abyssChestNext(id){
+    if($('.abyss-chest-reveal')?.dataset.chestId!==id||AB.pendingChests(save)[0]?.id!==id)return;
+    if(!await abyssRequest('chest',{id}))return;
+    closeModal();abyssShowPendingChests();
+  }
+  function abyssFinish(bv){
+    if(bv.abyssFinished)return;
+    bv.abyssFinished=true;
+    const c=bv.ctx,expired=AB.season()!==c.season,a=AB.state(save),complete=!expired&&c.startDepth===1&&bv.ctx.depth===AB.MAX&&bv.b.result==='win'&&!a.debug;
+    clock.speed=1;SFX.play(complete?'victory':'defeat',.8);
+    const loot=bv.abyssLoot||{gems:0,energy:0,items:[]};
+    const rewardSummary=abyssResultLoot(loot);
+
+    openModal('<div class="panel win abyss-modal" style="width:650px"><h2 class="out">'+(complete?'Бездна покорена!':expired?'Сезон завершён':bv.abyssSaveError?'Ошибка сохранения':'Забег завершён')+'</h2><div class="paper abyss-result"><h3>Пройдено за забег: '+(bv.abyssCleared||0)+'</h3><p>Покорено в текущем месяце: '+a.depth+'/100</p><p>'+(expired?'Начался новый месяц. Уже полученные награды остаются.':bv.abyssSaveError?'Последняя награда не сохранена. Предыдущий прогресс сохранён.':'Награды за пройденные глубины сохранены.')+'</p>'+rewardSummary+(complete?'<p>Сезонные награды получены. Повторные забеги доступны по лимиту.</p>':AB.attempts(save)?'<p>Новая бесплатная попытка доступна.</p>':'<p>Следующая бесплатная попытка в 00:00 UTC. Повторных забегов: '+AB.paidLeft(save)+'/10.</p>')+(complete&&abyssOwnTitle()?'<p><b>'+AB.TITLE+'</b></p>':'')+'</div><div class="foot"><button class="btn green" data-act="abyss">В Бездну</button><button class="btn" data-act="abysshub">В лагерь</button></div></div>');
+  }
+  function abyssPause(bv){
+    bv.skipping=true;if(bv.waiting)bv.waiting.cancel();
+    toast('Не удалось сохранить ход. Продолжите забег с последнего сохранения.');
+    showAbyss(true);
+  }
+  function abyssBuy(){
+    if(!abyssLaunchGuard())return;
+    if(!save.bosses?.[1]||abyssStarting||BV||AB.recoverable(save)||AB.startLocked()||AB.attempts(save)||!AB.paidLeft(save))return;
+    if(save.gems<AB.PAID_PRICE){toast('Недостаточно изумрудов');return;}
+    openModal('<div class="panel win abyss-modal" style="width:550px"><h2 class="out">Повторный забег</h2><div class="paper"><p>Начать с глубины 1 за '+AB.PAID_PRICE+' <span class="abyss-repeat-gem">'+ic('gem')+'</span>?</p><p>Осталось покупок сегодня: '+AB.paidLeft(save)+'/10.</p></div><div class="foot"><button class="btn green" data-act="abyssbuyok">Начать</button><button class="btn" data-act="close">Отмена</button></div></div>');
+  }
+  async function abyssFight(paid=false){
+    if(!abyssLaunchGuard())return;
+    if(!save.bosses?.[1]||abyssStarting||BV)return;
+    if(!AB.recoverable(save)&&!await abyssRequest(paid?'repeat':'start',{fighters:AB.team(save)}))return showAbyss();
+    if(!AB.recoverable(save))return showAbyss();
+    abyssStarting=true;
+    Promise.resolve().then(()=>startBattle(AB.restore(save).ctx)).catch(e=>{console.error(e);toast('Не удалось загрузить бой. Забег сохранён, попробуйте продолжить.');showAbyss();}).finally(()=>abyssStarting=false);
+  }
+  async function abyssRanking(){
+    if(!abyssLaunchGuard())return;
+    const data=await abyssRequest('rank');if(!data)return;
+    const rows=data.rows,s=AB.state(save);
+    const entries=rows.map((r,i)=>'<div class="abyss-rank-row"><span class="abyss-rank-place">'+(i+1)+'</span>'+abyssPortrait(MB.publicAvatarHero(r),r.abyssTitle||r.id===save.playerId&&abyssOwnTitle(),'',45,r.id===save.playerId?undefined:MB.publicAvatarSkin(r))+'<b>'+abyssTitleName(r.name+(r.id===save.playerId?' (вы)':''),r.abyssTitle||r.id===save.playerId&&abyssOwnTitle())+'</b><strong>'+r.depth+'/100</strong></div>').join('');
+    openModal('<div class="panel win abyss-modal" style="width:640px"><h2 class="out">Рейтинг Бездны</h2><div class="paper"><div class="abyss-ranking-list">'+(entries||'<p>Пока нет сохранённых результатов.</p>')+'</div><p>Ваш результат: '+s.depth+'/100'+(s.debug?' (отладочный)':'')+'</p></div><div class="foot"><button class="btn" data-act="close">Закрыть</button></div></div>');
+  }
+  function abyssBlessings(){
+    const a=AB.state(save),bless=AB.activeBlessings(a);openModal('<div class="panel win abyss-modal" style="width:640px"><h2 class="out">Благословения</h2><div class="paper abyss-bonus-list">'+(bless.length?AB.BLESS.map(v=>{const n=bless.filter(x=>x===v.id).length;return n?'<div>'+abyssIcon(v)+'<b>'+esc(v.name)+'</b><span>'+esc(v.desc)+' ×'+n+'</span></div>':'';}).join(''):'Пока нет. Первый выбор — после глубины 5.')+'</div><div class="foot"><button class="btn" data-act="close">Закрыть</button></div></div>');
+  }
+  let abyssRewardScroll=null;
+  function abyssRewardParts(r){
+    if(!r)return '<span class="abyss-reward-none">—</span>';
+    const part=(icon,label,cls='')=>'<span class="abyss-reward-part '+cls+'"><img src="assets/'+icon+'" alt=""><b>'+esc(label)+'</b></span>';
+    const rarity=['Обычное','Необычное','Редкое','Эпическое','Легендарное'];
+    const pieces=[];
+    if(r.energy)pieces.push(part('pets/energy.webp',r.energy+' эл. энергии'));
+    if(r.gems)pieces.push(part('ui/gem.webp',r.gems+' изумрудов'));
+    if(r.r!=null)pieces.push(part(r.icon,rarity[r.r]+' снаряжение','rarity-'+r.r));
+    if(r.title)pieces.push(part('ui/abyss_title_icon.webp',AB.TITLE,'title-prize'));
+    return pieces.join('')||abyssReward(r);
+  }
+  function abyssScrollToCurrent(list,st){
+    if(!list)return;
+    const here=list.querySelector('[data-reward-depth="'+Math.min(AB.MAX,st.depth+1)+'"]');
+    if(here)list.scrollTop=Math.max(0,here.offsetTop-list.clientHeight*.22);
+  }
+  function abyssRewardCurrent(){abyssScrollToCurrent($('.abyss-reward-scroll'),AB.state(save));}
+  function abyssSeasonRewards(restore=false){
+    if(!abyssLaunchGuard())return;
+    if(guideStage()<7||BV)return;
+    const st=AB.state(save),next=Math.min(AB.MAX,st.depth+1);
+    const rows=Array.from({length:AB.MAX},(_,i)=>{
+      const d=i+1,done=d<=st.depth,current=!done&&d===next,boss=d%10===0,bless=d%5===0&&d<AB.MAX;
+      const status=done?(st.debug?'Пройдено (тест)':'✓ Получено'):current?'Следующая':'Не пройдено';
+      return '<div class="abyss-reward-row '+(done?'reward-done':current?'reward-current':'reward-future')+(boss?' reward-boss':'')+(d===AB.MAX?' reward-final':'')+'" data-reward-depth="'+d+'"'+(current?' aria-current="step"':'')+'><span class="abyss-reward-depth"><b>'+d+'</b><small>'+(boss?'Босс':bless?'Благословение':'Глубина')+'</small></span><div class="abyss-reward-parts">'+abyssRewardParts(AB.REWARDS[d])+'</div><span class="abyss-reward-status">'+status+'</span></div>';
+    }).join('');
+    openModal('<div class="panel win abyss-modal abyss-season-window" role="dialog" aria-label="Награды сезонного спуска"><div class="abyss-season-window-head"><div><h2 class="out">Награды сезонного спуска</h2><p>За первое прохождение каждой глубины в текущем месяце</p></div><b class="abyss-season-count">Покорено '+st.depth+' / '+AB.MAX+'</b></div><div class="abyss-season-list-head"><span>Глубина</span><span>Награды</span><span>Статус</span></div><div class="abyss-reward-scroll" tabindex="0" aria-label="Награды за 100 глубин">'+rows+'</div><div class="foot"><button class="btn small" data-act="abyssrewardcurrent">Моя глубина</button><button class="btn small" data-act="abyssrules">Правила</button><button class="btn green small" data-act="close">Закрыть</button></div></div>');
+    const list=$('.abyss-reward-scroll');if(!list)return;
+    if(restore&&abyssRewardScroll?.season===st.season)list.scrollTop=abyssRewardScroll.top;
+    else abyssScrollToCurrent(list,st);
+    // Global stage disables native touch scrolling. Scale swipes to game coordinates.
+    let y=null;
+    list.addEventListener('touchstart',e=>{if(e.touches.length===1){y=e.touches[0].clientY;e.stopPropagation();}},{passive:true});
+    list.addEventListener('touchmove',e=>{if(e.touches.length!==1||y===null){y=null;return;}const ny=e.touches[0].clientY,scale=list.getBoundingClientRect().height/list.clientHeight||1;list.scrollTop+=(y-ny)/scale;y=ny;e.preventDefault();e.stopPropagation();},{passive:false});
+    for(const type of ['touchend','touchcancel'])list.addEventListener(type,()=>{y=null;});
+  }
+  function abyssRules(){
+    if(guideStage()<7||BV)return;
+    const list=$('.abyss-reward-scroll');if(list)abyssRewardScroll={season:AB.season(),top:list.scrollTop};
+    openModal('<div class="panel win abyss-modal" style="width:670px"><h2 class="out">Правила Бездны</h2><div class="paper abyss-rules"><p>100 глубин в одном непрерывном забеге. За первую победу на каждой глубине в текущем месяце выдаётся награда. Каждая десятая глубина — босс.</p><p>Между волнами живые герои восстанавливают 20% максимального здоровья, перезарядка сохраняется, павшие не возвращаются. Каждая пятая глубина, кроме 100-й, позволяет выбрать одно из трёх благословений прямо в бою.</p><p>Заражение Бездны: в конце каждого полного раунда, пока бой продолжается, живые герои теряют напрямую 5% максимального здоровья на глубинах 1–50 и 10% на глубинах 51–100. Щиты не защищают от заражения, оно может убить героя.</p><p>Одна бесплатная попытка в сутки. После неё до 10 повторных забегов за 20 изумрудов каждый. Лимиты обновляются в 00:00 UTC. При закрытии или вылете можно продолжить сохранённый забег без расхода попытки. При поражении или добровольном завершении забег заканчивается. Каждый новый забег, бесплатный или платный, начинается с глубины 1 с полным здоровьем и без благословений. Титул «Покоритель Бездны» — только за прохождение всех 100 глубин за один забег. Награды за ранее пройденные глубины не повторяются.</p><p>За час до завершения месяца (23:00 UTC последнего дня) новые забеги блокируются; активный забег можно продолжать до полуночи. Первого числа каждого месяца в 00:00 UTC прогресс и благословения обнуляются. Награды за первое прохождение снова доступны; уже полученные ресурсы, предметы и титул сохраняются. Рейтинг информационный.</p></div><div class="foot"><button class="btn" data-act="abyssrewardsback">К наградам</button><button class="btn green" data-act="close">Закрыть</button></div></div>');
+  }
+  setInterval(()=>{
+    if(typeof BV!=='undefined'&&BV?.ctx.type==='abyss'&&!BV.abyssFinished&&AB.season()!==BV.ctx.season){const bv=BV;bv.skipping=true;if(bv.waiting)bv.waiting.cancel();abyssFinish(bv);return;}
+    const portal=ui?.querySelector('.abyss-portal');if(portal&&portal.classList.contains('launch-locked')!==!gate.available())portal.outerHTML=abyssPortal();
+    const el=$('#abyss-time');if(!el)return;
+    const page=ui.querySelector('.abyss-page');if(!page)return;
+    if($('.abyss-comic')||$('.abyss-chest-opening')||$('.abyss-chest-reveal'))return;
+    if(Number(page.dataset.season)!==AB.season()||Number(page.dataset.locked)!==Number(AB.startLocked())||page.dataset.day!==AB.dayKey()){showAbyss(true);return;}
+    el.textContent='До сброса Бездны '+abyssTime(AB.end()-AB.nowUtc());
+    const at=$('#abyss-attempt'),time=$('#abyss-attempt-time');if(at){const n=AB.attempts(save);if(at.textContent!=='Попыток: '+n+'/1'){showAbyss(true);return;}if(time&&!n&&!AB.recoverable(save)&&!AB.startLocked())time.textContent='Следующая попытка через '+abyssTime(AB.nextAttempt()-AB.nowUtc());}
+  },1000);
+
   function showHub() {
     if (skipVkPlayTutorial() && !save.seenIntro) save.seenIntro = true;
     scene = { mode: 'hub', bg: 'fon_menu' };
@@ -1911,11 +2347,11 @@
     const av = save.avatar && save.unlocked.indexOf(save.avatar) >= 0 ? save.avatar : save.unlocked[0];
     ui.innerHTML = topbar('', null) +
       '<div class="hubtitle imgtitle"><span class="title-shimmer-wrap" style="--logo-url:url(\x27assets/ui/title_logo.png\x27)">' +'<img src="assets/ui/title_logo.png" alt="Heroes of Astoria: Magic Battle">' +'<span class="title-shimmer-beam" aria-hidden="true"></span>' +'</span></div>' +
-      '<button class="pava" data-act="profile" title="' + t('profile') + '">' + pt(av, '', '<b>' + MB.accountLevel(save) + '</b>', 62) + '<span class="pnick">' + (save.name || '') + '</span></button>' +
-      (Date.now() >= MB.EVENT.start ? evHubBtn() : '') +
+      '<button class="pava" data-act="profile" title="' + t('profile') + '">' + hubAvatarPortrait(av,abyssOwnTitle(),'<b>' + MB.accountLevel(save) + '</b>', 62) + '<span class="pnick">' + (save.name || '') + '</span></button>' +
+      (Date.now() >= MB.EVENT.start ? evHubBtn() : '') + abyssPortal() +
       '<div class="hubmenu'+(forgeEnabled()?' with-forge':'')+'">' +
       '<button class="btn green hb" data-act="campaign" title="' + t('campaign') + '">' + mImg('mnu_swords.png') + '</button>' +
-      (expEnabled()&&guideStage()>=7?expMenuButton():'') +
+      (expEnabled()&&guideStage()>=7?expMenuButton():'') + (save.bosses?.[1]?bestiaryMenuButton():'') +
       '<button class="btn hb pet-menu-btn" data-act="pets" aria-label="'+T('Питомцы','Companions')+'" title="'+T('Питомцы','Companions')+'"><img src="assets/pets/menu.webp" alt="">'+countDot(petAdsLeft())+'</button>' +
       '<button class="btn blue hb" data-act="heroes" title="' + t('heroes') + '">' + mImg('mnu_helm.png') + (freeTotal() ? '<span class="dot">' + freeTotal() + '</span>' : '') + '</button>' +
       '<button class="btn red hb" data-act="lair" title="' + t('lair') + '">' + mImg('mnu_skull.png') + (save.bosses[1] ? '' : '<span class="lk">' + ic('lock') + '</span>') + '</button>' +
@@ -1926,6 +2362,7 @@
       '<button class="btn blue hb" data-act="clans" title="' + esc(clanNotificationTitle(clanNotices)) + '">' + mImg('mnu_shield_herald.png') + (save.bosses[4] ? countDot(clanNotices.total) : '<span class="lk">' + ic('lock') + '</span>') + '</button>' +
       '</div>'+guideHint("hub");
     applyUILang();
+    if(save.bosses?.[1])refreshPortal();
     if (!save.name) showNamePrompt(); else if (!save.seenIntro && !window.MBTutorial?.isDone()) { if (window.__startTutorialIfNeeded) window.__startTutorialIfNeeded(); } else if (guideStage()>=3 && d.canClaim && !showHub.shown) { showHub.shown = true; showDaily(); }
   }
   function refreshHubAvatar() {
@@ -1934,7 +2371,7 @@
     const av = save.avatar && save.unlocked.indexOf(save.avatar) >= 0 ? save.avatar : save.unlocked[0];
     const nick = btn.querySelector('.pnick');
     const nickHtml = nick ? nick.outerHTML : '<span class="pnick">' + (save.name || '') + '</span>';
-    btn.innerHTML = pt(av, '', '<b>' + MB.accountLevel(save) + '</b>', 62) + nickHtml;
+    btn.innerHTML = hubAvatarPortrait(av,abyssOwnTitle(),'<b>' + MB.accountLevel(save) + '</b>',62) + nickHtml;
   }
   // Никнейм при первом входе: выбирается один раз и не меняется
   function showNamePrompt() {
@@ -1956,9 +2393,9 @@
       ? '<span style="color:#3f9a24">✓ Аккаунт площадки</span>'
       : '<span class="note">Локальный профиль (гостевой)</span>';
     openModal('<div class="panel win" style="position:relative;width:560px"><button class="x" data-act="close">✕</button><h2 class="out">' + t('profile') + '</h2>' +
-      '<div class="paper pinfo" style="display:flex;gap:16px;align-items:center">' + pt(av, 'sel', '<b>' + lvl + '</b>', 92) +
-      '<div style="text-align:left;font-weight:700"><div style="font-size:24px">' + (save.name || t('no_name')) + '</div>' +
-      '<div style="font-size:13px;margin:2px 0 6px">' + authLabel + '</div>' +
+      '<div class="paper pinfo" style="display:flex;gap:16px;align-items:center">' + abyssPortrait(av,abyssOwnTitle(),'<b>'+lvl+'</b>',92,undefined,'sel') +
+      '<div style="text-align:left;font-weight:700"><div style="font-size:24px">' + abyssTitleName(save.name || t('no_name'),abyssOwnTitle()) + '</div>' +
+      '<div style="font-size:13px;margin:2px 0 6px">' + authLabel + '</div>' + (abyssOwnTitle()?'<div style="color:#8551a1;font-size:15px;font-weight:800">'+AB.TITLE+'</div>':'') +
       '<div>' + t('player_level') + ': ' + lvl + '</div><div>' + ic('power') + ' ' + t('power') + ': ' + pw + '</div>' +
       '<div>' + t('heroes_unlocked') + ': ' + save.unlocked.length + ' / ' + MB.HERO_ORDER.length + '</div>' +
       (save.clan ? '<div style="display:flex;align-items:center;gap:6px;margin-top:4px">' + ART.clanEmblem(save.clan.emblem, 26) + '<span>' + t('clan') + ': <b>' + save.clan.name + '</b> (' + t('lvl_short') + ' ' + save.clan.lvl + ')</span></div>' : '<div class="note">' + t('no_clan') + '</div>') +
@@ -2291,7 +2728,7 @@
   const BOSSPOS = { boss: [0.79, 0.765, 1], m: [[0.60, 0.65, 0.9], [0.915, 0.885, 1]] };   // расстановка в бою с боссом
   function isBattleCleared(ctx) {
     if (!ctx) return false;
-    if (ctx.type === 'clan' || ctx.type === 'ev') return true;
+    if (ctx.type === 'abyss' || ctx.type === 'clan' || ctx.type === 'ev') return true;
     if (ctx.type === 'stage') return (save.progress[ctx.ch] || 0) >= ctx.st;
     if (ctx.type === 'boss') return !!save.bosses[ctx.ch];
     if (ctx.type === 'col') return !!(save.col && save.col.best >= ctx.f);
@@ -2385,19 +2822,22 @@
       lair.used = (lair.used || 0) + 1;
     }
     persist();
-    const fighters = ctx.type === 'col' ? [ctx.hero || save.unlocked[0]] : save.team.slice(0, 3);
-    const C = MB.CHAPTERS[ctx.ch - 1], b = ctx.type === 'ev' ? MB.createEventBattle(save, ctx.run) : ctx.session ? MB.clanSessionBattle(ctx.session) : MB.createBattle(save, fighters, ctx.enemies);
+    const fighters = ctx.type === 'abyss' ? ctx.fighters : ctx.type === 'col' ? [ctx.hero || save.unlocked[0]] : save.team.slice(0, 3);
+    const recovered=ctx.type==='abyss'?AB.restore(save):null;
+    const C = MB.CHAPTERS[ctx.ch - 1], b = recovered?recovered.b:ctx.type === 'ev' ? MB.createEventBattle(save, ctx.run) : ctx.session ? MB.clanSessionBattle(ctx.session) : MB.createBattle(save, fighters, ctx.enemies);
+    if(ctx.type==='abyss')ctx=recovered.ctx;
     if(ctx.training)b.pet=null; // keep first tutorial flow unchanged
     ui.innerHTML = '<div class="loading"><img class="loading-bg" src="assets/ui/loading_screen.webp" alt=""><div class="bar"><i style="width:30%"></i><div class="load-label">' + T('Подготовка боя...', 'Preparing battle...') + '</div></div></div>';
     return preloadSkillIcons(b.units).then(() => {
       if (ctx.training && (!trainingStarting || trainingOwner !== ctx || save._tutorialAttempt?.id !== ctx.trainingId)) { if (trainingOwner === ctx) { trainingStarting = false; trainingOwner = null; } return; }
       const BGS = MB.CHAPTERS.map(c => c.bg);
       const cleared = isBattleCleared(ctx);
-      const bv = { actions: [], b: b, ctx: ctx, units: {}, fx: [], sfx: [], floats: [], projs: [], current: null, pick: null, sel: 0, shake: 0, dim: 0, waiting: null, cleared: cleared, auto: cleared ? !!save.auto : false, startMs: Date.now(), resultReady: false, skipping: false };
+      const bv = { actions: [], b: b, ctx: ctx, units: {}, fx: [], sfx: [], floats: [], projs: [], current: null, pick: null, sel: 0, shake: 0, dim: 0, waiting: null, cleared: cleared, auto: ctx.type==='abyss'?true:cleared ? !!save.auto : false, startMs: Date.now(), resultReady: false, skipping: false };
+      if(recovered){bv.abyssTurn=recovered.turn;bv.abyssCleared=recovered.summary?.cleared||0;bv.abyssLoot=recovered.summary;}
       const bossFight = b.units.some(u => u.boss); let mi = 0;
       SFX.play('battle_start', 0.78);
       if (bossFight) setTimeout(() => SFX.play('boss_intro', 0.82), 260);
-      const layKey = (ctx.type === 'col' ? 'fon_coliseum' : ctx.type === 'clan' ? 'fon_lich' : C.bg) + (bossFight ? '#boss' : '');
+      const layKey = (ctx.type === 'col' ? 'fon_coliseum' : ctx.type === 'clan' ? 'fon_lich' : ctx.type === 'abyss' ? 'fon_abyss' : C.bg) + (bossFight ? '#boss' : '');
       b.units.forEach(u => {
         const idle = ART.sprite(u.key, 'idle'), hero = u.side === 'hero';
         let px = (hero ? HX[u.slot] : 1 - HX[u.slot]), py = HY[u.slot], ds = DS[u.slot];
@@ -2406,10 +2846,11 @@
         const own = (LAYOUT[layKey] || {})[slotKey]; if (own) { px = own[0]; py = own[1]; }
         u.slotKey = slotKey;
         const th = (hero ? 185 * ART.skinScale(u.key) : u.boss ? 280 * (u.def0.size || 1) : (u.elite ? 190 : 170) * (u.def0.size || 1)) * ds;
-        bv.units[u.id] = { u: u, x: px * W, y: py * H, k: th / idle.h, h: th, w: idle.w * th / idle.h, pose: 'idle', ox: 0, oy: 0, alpha: 1, shakeT: -999, ph: Math.random() * 6,
-          hp: u.hp, maxHp: u.maxHp, shield: 0, st: [], alive: true, turnN: 0 };
+        bv.units[u.id] = { u: u, x: px * W, y: py * H, ...ART.idleLayout(u.key, idle, th), pose: 'idle', ox: 0, oy: 0, alpha: 1, shakeT: -999, ph: Math.random() * 6,
+          hp: u.hp, maxHp: u.maxHp, shield: recovered?Math.max(u.shield||0,u.petShield||0):0, st: recovered?Object.keys(u.st||{}):[], alive: recovered?u.alive:true, reviveUsed:!!u.reviveUsed, turnN: 0 };
+        if(recovered){const d=bv.units[u.id];if(!u.alive){d.pose='defeat';if(u.side==='enemy')d.alpha=0;}if(u.st?.burn)d.burn={stacks:u.st.burn.stacks,dur:u.st.burn.dur};}
       });
-      bv.layKey = layKey; BV = bv; scene = { mode: 'battle', bg: ctx.type === 'col' ? 'fon_coliseum' : ctx.type === 'clan' ? 'fon_lich' : C.bg }; clock.speed = save.speed || 1;
+      bv.layKey = layKey; BV = bv; scene = { mode: 'battle', bg: ctx.type === 'col' ? 'fon_coliseum' : ctx.type === 'clan' ? 'fon_lich' : ctx.type === 'abyss' ? 'fon_abyss' : C.bg }; clock.speed = save.speed || 1;
       MUSIC.sync('battle');
       if (ctx.training) {
         bv.training = true; clock.speed = Number(save.speed) === 2 ? 2 : 1; trainingStarting = false; bv.trainingIdle = 0;
@@ -2420,20 +2861,23 @@
           if (++bv.trainingIdle >= 30) recoverTraining(ctx, new Error('training turn watchdog'), bv);
         }, 1000);
       }
-      renderHud(); return battleLoop(bv);
+      renderHud();
+      if(ctx.type==='abyss')return abyssLoop(bv).catch(e=>{console.error(e);if(BV===bv)abyssPause(bv);});
+      return battleLoop(bv);
     });
   }
   function renderHud() {
     const c = BV.ctx;
     let title;
     if (c.type === 'ev') { const run = BV.b.ev; title = (run.test ? T('ТЕСТ Бурум · волна ', 'TEST Burum · wave ') : T('Ледяной штурм · волна ', 'Ice Assault · wave ')) + run.wave + '/' + MB.EVENT.waves + ' · ' + T('очки ', 'pts ') + MB.eventPoints(run.cleared) + (MB.eventReserve(run) ? ' · ' + T('запас: ', 'reserve: ') + MB.eventReserve(run) : ''); }
+    else if (c.type === 'abyss') title = 'Бездна · глубина '+c.depth+'/100'+(c.depth%10===0?' · Босс':'');
     else if (c.type === 'clan') title = T('Клановый босс: ', 'Clan boss: ') + c.bossName;
     else if (c.type === 'col') title = T('Колизей · арена ', 'Coliseum · arena ') + c.f;
     else if (c.type === 'stage') title = T('Глава ', 'Chapter ') + c.ch + T(' · уровень ', ' · stage ') + c.st;
     else if (c.type === 'boss') title = T('Босс главы ', 'Chapter boss ') + c.ch;
     else title = T('Логово · ', 'Lair · ') + (I18N.lang === 'en' ? (LAIR_EN[c.diff] || MB.LAIR[c.diff].name) : MB.LAIR[c.diff].name);
     const autoDis = BV.cleared ? '' : ' disabled title="' + t('after_clear') + '"';
-    const resDis = c.type === 'clan' ? ' disabled title="' + T('Недоступно в бою с Личем', 'Unavailable in Lich battle') + '"' : c.type === 'ev' ? ' disabled title="' + T('Недоступно в событии', 'Unavailable in event') + '"' : (BV.cleared && BV.resultReady) ? '' : ' disabled title="' + (BV.cleared ? T('Станет доступно через 5 сек. боя', 'Available after 5 sec of battle') : t('after_clear')) + '"';
+    const resDis = c.type === 'abyss' ? ' disabled title="Завершите бой"' : c.type === 'clan' ? ' disabled title="' + T('Недоступно в бою с Личем', 'Unavailable in Lich battle') + '"' : c.type === 'ev' ? ' disabled title="' + T('Недоступно в событии', 'Unavailable in event') + '"' : (BV.cleared && BV.resultReady) ? '' : ' disabled title="' + (BV.cleared ? T('Станет доступно через 5 сек. боя', 'Available after 5 sec of battle') : t('after_clear')) + '"';
     ui.innerHTML = '<div class="bhud' + (BV.training ? ' training-battle' : '') + '"><div class="bleft"><button class="btn small red" data-act="flee">' + t('flee') + '</button><b class="out">' + title + '</b></div>' +
       '<div class="queue" id="queue"></div><div class="bright"><button class="settings-gear" data-act="settings" title="' + t('settings') + '"><img src="assets/ui/set_gear.png" alt=""></button><button class="btn small tog ' + (BV.auto ? 'on' : '') + '" data-act="auto"' + autoDis + '>' + T('АВТО', 'AUTO') + '</button><button class="btn small tog ' + (clock.speed > 1 ? 'on' : '') + '" data-act="speed">×2</button><button class="btn small gold" id="btn-result" data-act="skipresult"' + resDis + '>' + T('Результат', 'Result') + '</button></div>' +
       '<div class="hint" id="hint" style="display:none"></div><div class="actions" id="actions"></div></div>';
@@ -2477,9 +2921,10 @@
     const s = u.skills[BV.sel] || u.skills[0];
     h.style.display = BV.training && !skipVkPlayTutorial() ? 'flex' : 'block';
     const uname = unitName(u);
-    const instruction = uname + ': ' + (s.target === 'enemy' ? T('нажмите на врага', 'tap an enemy') : s.target === 'ally' ? T('нажмите на союзника', 'tap an ally') : T('нажмите кнопку ещё раз', 'tap the button again'));
+    const instruction = uname + ': ' + (s.target === 'enemy' ? T('нажмите на врага', 'tap an enemy') : s.target === 'ally' ? T('нажмите на союзника', 'tap an ally') : s.target==='fallen'?T('выберите павшего союзника','select a fallen ally'):T('нажмите кнопку ещё раз', 'tap the button again'));
     h.textContent = instruction;
-    if (BV.training && !skipVkPlayTutorial()) {
+    if(s.target==='fallen')MB.fallenAllies(BV.b,u).forEach(t=>{const btn=document.createElement('button');btn.className='btn small revive-target';btn.dataset.act='revivetarget';btn.dataset.id=t.id;btn.textContent=unitName(t);h.appendChild(btn);});
+    if (BV.training) {
       const help = document.createElement('button'); help.className = 'btn small green training-move'; help.dataset.act = 'trainingmove'; help.type = 'button';
       help.textContent = T('Помочь с ходом','Help with turn');
       h.appendChild(help);
@@ -2490,7 +2935,14 @@
   }
 
   /* ---------- Бой: цикл ---------- */
-  function applySnap(d, s) { d.hp = s.hp; d.shield = s.shield; d.st = s.st; d.burn = s.burn || null; if (!s.alive && d.alive) { d.alive = false; d.pose = 'defeat'; if (d.u.boss) SFX.play('boss_defeat', 0.86); else if (d.u.side === 'enemy') SFX.play('enemy_defeat', 0.74); else SFX.play('unit_defeat', 0.76); if (d.u.side === 'enemy') { sleep(700).then(() => tween(d, 'alpha', 0, 600)); } } }
+  function applySnap(d, s) { const reborn=!!s.reviveUsed&&!d.reviveUsed&&s.alive;d.reviveUsed=!!s.reviveUsed; d.hp = s.hp; d.shield = s.shield; d.st = s.st; d.burn = s.burn || null; if(s.alive&&!d.alive){d.alive=true;d.pose='idle';d.alpha=1;d.ox=0;d.oy=0;} if (!s.alive && d.alive) { d.alive = false; d.pose = 'defeat'; if (d.u.boss) SFX.play('boss_defeat', 0.86); else if (d.u.side === 'enemy') SFX.play('enemy_defeat', 0.74); else SFX.play('unit_defeat', 0.76); if (d.u.side === 'enemy') { sleep(700).then(() => {if(!d.alive)tween(d, 'alpha', 0, 600);}); } } if(reborn){
+    d.alive=true;d.alpha=1;d.pose='defeat';
+    floatText(d,'Возрождение Бездны','#f3b4ff',30,-25);
+    SFX.play('cast_magic',.8);burst(d.x,d.y-d.h*.45,'#c664ff',30,true);
+    sfx('warcry',d.x,d.y+10,d.w*1.25,850,{bottom:true,glow:'#d88aff',sy:.65});
+    sleep(420).then(()=>{if(d.alive&&d.pose==='defeat'){d.pose='idle';floatText(d,'+'+s.hp+' HP','#e2a2ff',28);}});
+  }return reborn; }
+  function abyssDamagePose(d) { if (!d.alive||d.pose==='defeat' || !(d.u?.def0?.abyssSkill || d.u?.def0?.abyssOnly)) return; d.pose = 'hit'; sleep(380).then(() => { if (d.alive && d.pose === 'hit') d.pose = 'idle'; }); }
   function floatText(d, text, color, size, dy) { if (!BV) return; BV.floats.push({ x: d.x + (Math.random() * 30 - 15), y: d.y - d.h - 10 + (dy || 0), text: text, color: color, size: size || 30, t0: clock.t }); }
   // картинка-эффект: o.bottom — привязка к ногам, o.glow — цвет ореола, o.rise — всплывает вверх
   function sfx(name, x, y, w, ms, o) { if (!BV || !ART.fx(name)) return false; BV.sfx.push(Object.assign({ name: name, x: x, y: y, w: w, ms: ms, t0: clock.t }, o || {})); return true; }
@@ -2515,16 +2967,26 @@
       if(r.kind==='expire')continue;
       const col=def.color,text=r.kind==='hit'?'-'+r.amt+(r.absorbed?' · '+T('щит ','shield ')+r.absorbed:''):(r.kind==='shield'?'🛡 +':'+')+r.amt;
       floatText(d,text,col,e.mass?26:30);
-      if(r.kind==='hit')d.shakeT=clock.t;
+      if(r.kind==='hit'){d.shakeT=clock.t;abyssDamagePose(d);}
       sfx(r.kind==='heal'?'heal':r.kind==='shield'?'shield':'firehammer',d.x,d.y-d.h*.5,120,600,{glow:col});burst(d.x,d.y-d.h*.55,col,e.mass?12:7,e.mass);
     }
     await sleep(e.mass?620:400);
+  }
+  async function playAbyssInfection(bv,events){
+    bv.banner={text:'',sub:'−'+Math.round(bv.b.abyssInfection*100)+'% максимального здоровья',color:'#e4a8ff',t0:clock.t,ms:720};
+    for(const e of events){
+      const d=bv.units[e.id];if(!d)continue;
+      applySnap(d,e.snap);floatText(d,'−'+e.dmg,'#e6a1ff',30);
+      if(d.alive){d.shakeT=clock.t;d.pose='hit';sleep(350).then(()=>{if(d.alive&&d.pose==='hit')d.pose='idle';});}
+      burst(d.x,d.y-d.h*.48,'#bb5cff',12,true);
+    }
+    await sleep(740);
   }
   async function playTurnEvents(bv, evs) {
     for (const e of evs) {
       const d = bv.units[e.id];
       if (e.t === 'tick') {
-        applySnap(d, e.snap);
+        applySnap(d, e.snap); abyssDamagePose(d);
         if(e.effect==='burn'){
           floatText(d,'-'+e.dmg,'#ff9b43',30);
           if(e.absorbed)floatText(d,T('щит ','shield ')+e.absorbed,'#7fd6ff',18,26);
@@ -2539,8 +3001,16 @@
       else if (e.t === 'skip') { applySnap(d, e.snap); const fz = e.why !== 'stun'; floatText(d, fz ? T('Заморожен!', 'Frozen!') : T('Оглушён!', 'Stunned!'), fz ? '#9fe4ff' : '#ffe066', 24); if (fz || !sfx('stun', d.x, d.y - d.h * 0.92, Math.max(90, d.w * 0.55), 900, { glow: '#ffe066' })) burst(d.x, d.y - d.h / 2, fz ? '#9fe4ff' : '#ffe066', 10); await sleep(520); }
     }
   }
-  const PROJ_COLOR = { orb: '#b06cff', wave: '#ffd45e', arrow: '#ff7a2a', ice: '#9fe4ff', snowball: '#9fe4ff', flask: '#6fe36a', spore: '#9be86a', orbg: '#7dff7a', web: '#e8e8e8', firehammer: '#ff8a2a', axe_gold: '#ffd23a', lich_orb: '#7dff5a', lich_vortex: '#7dff5a' };
-  const FX_COLOR = { slam: '#ffd45e', buff: '#ff9d3c', shield: '#7fd6ff', heal: '#8dff8a', poison: '#5fd35f', curse: '#b06cff' };
+  const PROJ_COLOR = {celestia_light:'#ffe4a0', abyss_rock:'#dd70ff', orb: '#b06cff', wave: '#ffd45e', arrow: '#ff7a2a', ice: '#9fe4ff', snowball: '#9fe4ff', flask: '#6fe36a', spore: '#9be86a', orbg: '#7dff7a', web: '#e8e8e8', firehammer: '#ff8a2a', axe_gold: '#ffd23a', lich_orb: '#7dff5a', lich_vortex: '#7dff5a' };
+  const FX_COLOR = { abyss_meteor: '#bd6afa', abyss_ray: '#d086ff', slam: '#ffd45e', buff: '#ff9d3c', shield: '#7fd6ff', heal: '#8dff8a', poison: '#5fd35f', curse: '#b06cff' };
+  // Unique Abyss attacks share the live renderer and the offline effect preview.
+  const AVFX = window.MBAbyssVfx;
+  // Луч небес — точка на наконечнике посоха в геометрии текущей позы, а не в центре героя.
+  function celestiaBeamOrigin(a) {
+    const s = ART.sprite(a.u.key, a.pose, a.turnN), r = ART.spriteRect(s, a.k, 1);
+    return {x: a.x + (a.ox || 0) + r.x + r.w * s.muzzleX,
+      y: a.y + (a.oy || 0) + r.y + r.h * s.muzzleY};
+  }
   async function playCast(bv, ev) {
     const a = bv.units[ev.id], sk = ev.skill, hero = a.u.side === 'hero', dir = hero ? 1 : -1;
     a.turnN++; a.pose = hero ? (sk.pose || 'throw') : (sk.pose || 'attack');
@@ -2554,14 +3024,39 @@
       floatText(a, sn, '#ffe9a8', 24, -26);
     }
     await sleep(260); if (BV !== bv) return;
-    const targets = ev.targets.map(id => bv.units[id]);
-    if (sk.breath && targets[0]) {
+    const targets = ev.targets.map(id => bv.units[id]).filter(Boolean);
+    const abyssSpecial = AVFX.isSpecial(sk.fx);
+    if (sk.fx === 'abyss_meteor' && targets.length) {
+      // Jump, then the rocks enter from above; impact and actual damage coincide.
+      await tween(a, 'oy', -AVFX.timing.jumpHeight, AVFX.timing.jumpUp);
+      if(BV!==bv||bv.skipping)return;
+      bv.sfx.push(...AVFX.launch(sk.fx,a,targets,clock.t));
+      await Promise.all([tween(a, 'oy', 0, AVFX.timing.jumpDown),sleep(AVFX.timing.meteorFlight)]);
+      if(BV!==bv||bv.skipping)return;
+      bv.shake=clock.t;
+    }
+    else if (sk.fx === 'abyss_ray' && targets.length) {
+      bv.sfx.push(...AVFX.launch(sk.fx,a,targets,clock.t));
+      SFX.play('cast_magic',.68);
+      await sleep(AVFX.timing.rayHit);
+      if(BV!==bv||bv.skipping)return;
+    }
+    else if (sk.breath && targets[0]) {
       const t = targets[0], lunge = Math.max(60, (Math.abs(t.x - a.x) - a.w * 0.4 - t.w * 0.5) * 0.35);
       await tween(a, 'ox', a.ox + dir * lunge, 240); if (BV !== bv) return;
       sfx('dragon_breath', a.x + a.ox + dir * a.w * 0.42, a.y - a.h * 0.62, Math.min(a.h * 0.85, 250), 640, { beam: true, x1: t.x - dir * t.w * 0.05, y1: t.y - t.h * 0.5, glow: '#9fe4ff', a: 0.97 });
       await sleep(430);
     }
     else if (sk.melee && targets[0]) { const t = targets[0]; await tween(a, 'ox', t.x - a.x - dir * (t.w * 0.35 + a.w * 0.3), 230); if (a.u && a.u.key === 'minotaur' && a.alive) a.pose = 'idle'; }
+    else if (hero && a.u.key === 'celestia' && sk.proj === 'celestia_light' && a.pose === 'throw' && targets.length) {
+      // Та же задержка урона, что у обычного снаряда; хвост луча затухает после попадания.
+      if (bv.skipping) return;
+      const o = celestiaBeamOrigin(a);
+      targets.forEach(t => bv.projs.push({type:'celestia_beam',x0:o.x,y0:o.y,
+        x1:t.x+(t.ox||0),y1:t.y+(t.oy||0)-t.h*.5,t0:clock.t,ms:520,hitAt:360}));
+      await sleep(360);
+      if (BV !== bv || bv.skipping) return;
+    }
     else if (sk.proj) {
       const pr = sk.proj === 'axe' && a.u.key === 'viking' && ART.heroArt && ART.heroArt.viking ? 'axe_gold' : sk.proj;   // золотая секира при золотом облике Торвальда
       targets.forEach(t => bv.projs.push({ type: pr, big: sk.big, x0: a.x + dir * a.w * 0.3, y0: a.y - a.h * 0.6, x1: t.x, y1: t.y - t.h * 0.5, t0: clock.t, ms: 360, dir: dir }));
@@ -2572,6 +3067,7 @@
     ev.results.forEach(r => {
       const d = bv.units[r.id]; if (!d) return;
       if (r.kind === 'hit') {
+        if(abyssSpecial)bv.sfx.push(AVFX.impact(d,sk.fx,clock.t,r.dodge));
         if (r.dodge) { floatText(d, 'Уворот!', '#bfe6ff', 24); SFX.play('hit_miss', 0.72); }
         else {
           floatText(d, (r.crit ? r.dmg + '!' : '' + r.dmg), r.crit ? '#ffcf3a' : '#ffffff', r.crit ? 44 : 30);
@@ -2582,15 +3078,16 @@
           if (r.extra) floatText(a, 'Доп. атака!', '#ffb86b', 22, -26);
           const big = r.crit || sk.big || sk.fx === 'slam';
           if (sk.fx === 'slam') sfx('slam', d.x, d.y + 8, Math.min(d.w * 1.1, 260), 650, { bottom: true });
-          if (!sfx(r.crit ? 'crit' : 'hit', d.x + (Math.random() * 20 - 10), d.y - d.h * 0.5, r.crit ? 175 : big ? 135 : 105, r.crit ? 520 : 380, r.crit ? { glow: '#ffd23a' } : {}))
+          if (abyssSpecial) burst(d.x, d.y-d.h*.48, '#c46bff', r.crit?11:7, false);
+          else if (!sfx(r.crit ? 'crit' : 'hit', d.x + (Math.random() * 20 - 10), d.y - d.h * 0.5, r.crit ? 175 : big ? 135 : 105, r.crit ? 520 : 380, r.crit ? { glow: '#ffd23a' } : {}))
             burst(d.x, d.y - d.h / 2, r.crit ? '#ffcf3a' : (PROJ_COLOR[sk.proj] || FX_COLOR[sk.fx] || '#ffffff'), r.crit ? 16 : 9, big);
           else burst(d.x, d.y - d.h / 2, r.crit ? '#ffcf3a' : (PROJ_COLOR[sk.proj] || FX_COLOR[sk.fx] || '#ffffff'), r.crit ? 8 : 4, false);
           d.shakeT = clock.t; if (r.crit || sk.big) bv.shake = clock.t;
           if (r.status) { floatText(d, statusName(r.status)+(r.status==='burn'&&r.snap.burn?' ×'+r.snap.burn.stacks:''), MB.STATUS[r.status].color, 20, 30); statusFx(d, r.status); }
           if (r.steal) { const s = bv.units[r.steal.id]; applySnap(s, r.steal.snap); floatText(s, '+' + r.steal.amt, '#8dff8a', 22); }
         }
-        const wasAlive = d.alive; applySnap(d, r.snap);
-        if (d.alive && !r.dodge) { d.pose = 'hit'; sleep(380).then(() => { if (d.alive && d.pose === 'hit') d.pose = 'idle'; }); }
+        const wasAlive = d.alive; const reborn=applySnap(d, r.snap);
+        if (d.alive && !r.dodge && !reborn) { d.pose = 'hit'; sleep(380).then(() => { if (d.alive && d.pose === 'hit') d.pose = 'idle'; }); }
         if (wasAlive && !d.alive) burst(d.x, d.y - d.h / 2, '#ffffff', 14, true);
       } else if (r.kind === 'heal' && r.blocked) {
         applySnap(d, r.snap); floatText(d, T('Лечение запрещено', 'Healing blocked'), '#c9a0ff', 22); burst(d.x, d.y - d.h / 2, '#c9a0ff', 6);
@@ -2598,12 +3095,14 @@
         applySnap(d, r.snap);
         const col = r.kind === 'heal' ? FX_COLOR.heal : r.kind === 'shield' ? FX_COLOR.shield : FX_COLOR[sk.fx] || '#ffd45e';
         let shown = false;
-        if (r.kind === 'heal') { shown = sfx('heal', d.x, d.y + 6, Math.min(d.w * 0.5, 110), 900, { bottom: true, glow: '#8dff8a', rise: 30, a: 0.7 }); SFX.play('heal', 0.74); }
+        if(r.kind==='revive'){shown=sfx('heal',d.x,d.y+6,150,950,{bottom:true,glow:'#ffe8a3',rise:55});SFX.play('heal',0.8);burst(d.x,d.y-d.h*.45,'#ffe8a3',22,true);}
+        else if (r.kind === 'heal') { shown = sfx('heal', d.x, d.y + 6, Math.min(d.w * 0.5, 110), 900, { bottom: true, glow: '#8dff8a', rise: 30, a: 0.7 }); SFX.play('heal', 0.74); }
         else if (r.kind === 'shield') shown = sfx('shield', d.x, d.y - d.h * 0.48, d.h * 1.05, 800, { glow: '#ffd45e' });
         else if (r.status === 'poison' || r.status === 'burn' || r.status === 'curse' || r.status === 'freeze') { statusFx(d, r.status); shown = true; }
         else if (r.status === 'warcry') shown = sfx('warcry', d.x, d.y + 14, Math.max(160, d.w * 1.2), 900, { bottom: true, sy: 0.45, glow: '#ff9d3c' });
         burst(d.x, d.y - d.h / 2, col, shown ? 4 : 10);
-        if (r.kind === 'heal') floatText(d, '+' + r.amt, '#8dff8a', 28);
+        if(r.kind==='revive')floatText(d,'Воскрешение +'+r.amt,'#ffe8a3',28);
+        else if (r.kind === 'heal') floatText(d, '+' + r.amt, '#8dff8a', 28);
         else if (r.kind === 'shield') floatText(d, 'Щит +' + r.amt, '#7fd6ff', 22);
         else if (r.status) floatText(d, statusName(r.status), MB.STATUS[r.status].color, 22);
         else floatText(d, 'Не подействовало', '#cccccc', 18);
@@ -2618,16 +3117,16 @@
     return new Promise(res => {
       bv.sel = 0; bv.current = u.id;
       let doneOnce = false, timer = 0, seconds = 20;
-      const setPick = () => { const s = u.skills[bv.sel]; bv.pick = s.target === 'enemy' ? 'enemy' : s.target === 'ally' ? 'hero' : null; renderActions(u); };
+      const setPick = () => { const s = u.skills[bv.sel]; bv.pick = s.target === 'enemy' ? 'enemy' : s.target === 'ally' ? 'hero' : s.target==='fallen'?'fallen':null; renderActions(u); };
       function basic() {
         const enemy = MB.alive(bv.b, 'enemy')[0];
         if (enemy && u.skills[0].target === 'enemy' && !u.cds[0]) return done({si:0,target:enemy.id});
         return done(MB.autoChoose(bv.b,u));
       }
       bv.waiting = {
-        skill: i => { if ((bv.training&&!skipVkPlayTutorial()&&save._guideV2===true&&!(save.progress[1]>0)&&i!==0)||!u.skills[i] || u.cds[i] > 0) return; seconds = 20; const s = u.skills[i]; if (bv.sel === i && s.target !== 'enemy' && s.target !== 'ally') return done({ si: i }); bv.sel = i;
+        skill: i => { if ((bv.training&&!skipVkPlayTutorial()&&save._guideV2===true&&!(save.progress[1]>0)&&i!==0)||!u.skills[i] || u.cds[i] > 0) return; seconds = 20; const s = u.skills[i]; if(s.revive&&!MB.fallenAllies(bv.b,u).length)return; if (bv.sel === i && s.target !== 'enemy' && s.target !== 'ally' && s.target!=='fallen') return done({ si: i }); bv.sel = i;
           if (s.target === 'enemy' && MB.alive(bv.b, 'enemy').length === 1 && i > 0) return done({ si: i, target: MB.alive(bv.b, 'enemy')[0].id }); setPick(); },
-        unit: id => { const t = MB.unit(bv.b, id); if (!t || !t.alive) return; if (bv.pick === 'enemy' && t.side === 'enemy' || bv.pick === 'hero' && t.side === 'hero') done({ si: bv.sel, target: id }); },
+        unit: id => { const t = MB.unit(bv.b, id); if(bv.pick==='fallen'){if(MB.fallenAllies(bv.b,u).includes(t))done({si:bv.sel,target:id});return;} if (!t || !t.alive) return; if (bv.pick === 'enemy' && t.side === 'enemy' || bv.pick === 'hero' && t.side === 'hero') done({ si: bv.sel, target: id }); },
         auto: () => done(MB.autoChoose(bv.b, u)),
         help: basic,
         cancel: () => done(null)
@@ -2667,6 +3166,7 @@
       } else { await playCast(bv, ev); if (BV !== bv || bv.skipping) return; }
     }
     if (BV !== bv || bv.skipping) return;
+    bestiaryTrack(bv);
     if (bv.ctx.type === 'ev' && await evAdvance(bv)) continue;     // следующая волна или запасная тройка
     break;
     }
@@ -3000,10 +3500,16 @@
     const title = heroLoc(k, 'bioTitle');
     const role = heroLoc(k, 'role');
     const paragraphs = heroBio(k);
-    openModal('<div class="panel win" style="position:relative;width:880px"><button class="x" data-act="close">✕</button><div class="paper biobox"><img class="bio-' + k + '" src="' + ART.url(k, 'idle') + '" alt="">' +
-      '<div><h2 style="text-align:left;margin:0">' + full + '</h2><div class="biosub">' + title + ' · ' + role + '</div>' +
+    const skills = D.skills.map((s,i) => {
+      // The biography uses the same canonical descriptions, icons and cooldowns as combat.
+      const desc = skillLoc(k,i,'desc').replace(/\s*(?:Без перезарядки\.|Перезарядка:\s*\d+\s*ход(?:а|ов)?\.|No cooldown\.|Cooldown:\s*\d+\s*turns?\.)$/iu,'');
+      const cd = s.cd ? T('Перезарядка: ', 'Cooldown: ') + s.cd + T(s.cd===1?' ход':s.cd>=2&&s.cd<=4?' хода':' ходов',s.cd===1?' turn':' turns') : T('Без перезарядки','No cooldown');
+      return '<div class="hero-bioskill"><img src="assets/fx/sk_'+k+'_'+(i+1)+'.webp" alt=""><span><b>'+skillLoc(k,i,'name')+'</b><small>'+desc+'</small><em>'+cd+'</em></span></div>';
+    }).join('');
+    openModal('<div class="panel win hero-bio-modal" style="position:relative;width:880px"><button class="x" data-act="close">✕</button><div class="paper biobox"><img class="bio-' + k + '" src="' + ART.url(k, 'idle') + '" alt="">' +
+      '<div class="hero-bio-content"><h2 style="text-align:left;margin:0">' + full + '</h2><div class="biosub">' + title + ' · ' + role + '</div>' +
       paragraphs.map(p => '<p>' + p + '</p>').join('') +
-      '<div class="biotag">' + T('Врождённый талант:', 'Innate talent:') + ' ' + (talentNames[base] || base) + ' ' + D.base[base] + '%</div></div></div></div>');
+      '<div class="biotag">' + T('Врождённый талант:', 'Innate talent:') + ' ' + (talentNames[base] || base) + ' ' + D.base[base] + '%'+(k==='celestia'?T(' · +30% базового здоровья и атаки',' · +30% base HP and attack'):'')+'</div><div class="hero-bioskills">'+skills+'</div></div></div></div>');
   }
 
   /* ---------- Логово ---------- */
@@ -4171,7 +4677,7 @@
       clearTimeout(deferredDraw); deferredDraw = 0;
       const others = (serverList || []).filter(p => p && p.id && p.id !== me.id).map(p => ({
         id: p.id, name: p.name || 'Игрок', power: p.power || 0, level: p.level || 0, me: false, verified: true,
-        avatar: p.avatar || 'viking', unlocked: p.unlocked || ['viking']
+        abyssTitle:p.abyssTitle===true,avatarSkin:p.avatarSkin,avatar: p.avatar || 'viking', unlocked: p.unlocked || ['viking']
       }));
       const bots = (MB.ratingBots() || []).filter(p => p && p.id && !others.some(o => o.id === p.id));
       const list = others.concat(bots).concat([me]).sort((a, b) => b[key] - a[key] || (a.me ? -1 : 1));
@@ -4182,7 +4688,7 @@
       const posText = pos > 0 && pos <= 100 ? ('Вы на ' + pos + '-м месте из ' + list.length) : 'Вы вне топ-100';
       const row = (p, i) => '<div class="rrow ' + (p.me ? 'me' : '') + '" data-act="viewprofile" data-id="' + p.id + '" style="cursor:pointer">' +
         '<span class="rn">' + (i < 3 ? '<img src="assets/ui/medal_' + ['gold','silver','bronze'][i] + '.png" style="width:44px;height:44px;vertical-align:middle">' : i + 1) + '</span>' +
-        pt(p.avatar || 'viking', '', '', 36, p.me ? undefined : null) +
+        abyssPortrait(MB.publicAvatarHero(p),p.me?abyssOwnTitle():p.abyssTitle===true,'',36,p.me?undefined:MB.publicAvatarSkin(p)) +
         '<div class="rating-name"><b>' + esc(p.name) + '</b>' + ratingClanLabel(p.me ? save.clan : (ratingClanCache.get(p.id) || {}).clan) + '</div><span>' + ic('power') + p.power + '</span><span>Ур. ' + p.level + '</span></div>';
       const rowsHTML = HT(list.slice(0, 100).map((p, i) => row(p, i)).join(''));
       const infoHTML = HT('<p class="note out" style="margin-top:8px">Сила аккаунта — сумма силы всех ваших героев, уровень — сумма их уровней. ' + posText + '.</p>' + statusNote);
@@ -4385,7 +4891,7 @@
     const own = (LAYOUT[bv.layKey] || {})[slotKey]; if (own) { px = own[0]; py = own[1]; }
     u.slotKey = slotKey;
     const th = (hero ? 185 * ART.skinScale(u.key) : u.boss ? 280 * (u.def0.size || 1) : (u.elite ? 190 : 170) * (u.def0.size || 1)) * ds;
-    bv.units[u.id] = { u: u, x: px * W, y: py * H, k: th / idle.h, h: th, w: idle.w * th / idle.h, pose: 'idle', ox: 0, oy: 0, alpha: 1, shakeT: -999, ph: Math.random() * 6, hp: u.hp, maxHp: u.maxHp, shield: 0, st: [], alive: true, turnN: 0 };
+    bv.units[u.id] = { u: u, x: px * W, y: py * H, ...ART.idleLayout(u.key, idle, th), pose: 'idle', ox: 0, oy: 0, alpha: 1, shakeT: -999, ph: Math.random() * 6, hp: u.hp, maxHp: u.maxHp, shield: 0, st: [], alive: true, reviveUsed:!!u.reviveUsed, turnN: 0 };
   }
   async function evAdvance(bv) {
     const b = bv.b, run = b.ev, C = MB.CHAPTERS[bv.ctx.ch - 1];
@@ -4473,6 +4979,17 @@
     openPrep({ type: 'stage', ch: c.ch, st: c.st + 1 });
   }
   const ACT = {
+    abyss:enterAbyss,abysscomic:()=>abyssComicOpen(false),abysscomicprev:()=>abyssComicMove(-1),abysscomicnext:()=>abyssComicMove(1),abysscomicfinish:abyssComicFinish,abysshub:()=>{closeModal();showHub();},abysschestnext:d=>abyssChestNext(d.id),
+    abyssenemy:d=>abyssEnemy(+d.i),
+    abysscurrent:()=>showAbyss(true),
+    abysspick:d=>{if(AB.recoverable(save)){toast('Состав сохранённого забега изменить нельзя');return;}const k=d.k;if(!AB.available(save,k))return;const ks=AB.team(save);if(ks.includes(k)){if(ks.length===1){toast('Оставьте хотя бы одного героя');return;}ks.splice(ks.indexOf(k),1);}else if(ks.length<3)ks.push(k);else{toast('Сначала уберите одного героя');return;}AB.chooseTeam(save,ks);showAbyss();},
+    abyssfight:()=>abyssFight(false),abyssbuy:abyssBuy,abyssbuyok:()=>abyssFight(true),abyssoffer:abyssOffer,
+    abyssafterbless:abyssOffer,
+    abysschoose:async d=>{if(BV?.ctx.type==='abyss'&&AB.season()===BV.ctx.season&&await abyssRequest('blessing',{choice:d.k,runId:BV.ctx.runId}))closeModal(true);},
+    celestiarescue:celestiaConfirm,celestiarescueok:celestiaRescue,celestiabio:()=>showBio('celestia'),
+    abyssrank:abyssRanking,abyssrewards:()=>abyssSeasonRewards(),abyssrewardsback:()=>abyssSeasonRewards(true),abyssrewardcurrent:abyssRewardCurrent,abyssrules:abyssRules,abyssblessings:abyssBlessings,
+    bestiary:()=>showBestiary(),bestiarytab:d=>showBestiary(d.k),
+
     expedition:()=>{if(!expEnabled())return;expSelected=[];expViewSlot=EX.slots(save).findIndex(x=>x?.route===expRoute);showExpedition();},
     exproute:d=>expSelectRoute(d.r), exphero:d=>expPickHero(d.k), expstart:()=>expStart(), expclaim:d=>expClaim(Number(d.i)), expcancel:d=>expCancelAsk(Number(d.i)), expcancelconfirm:d=>expCancelConfirm(Number(d.i),d.id), expretry:()=>expCommit(null,true),
     expslot:d=>{const i=Number(d.i),x=EX.slots(save)[i];if(x){expRoute=x.route;expViewSlot=i;expSelected=[];showExpedition();}},
@@ -4617,7 +5134,7 @@
       }
       showLair();
     },
-    daily: showDaily, close: closeModal,
+    daily: showDaily, close: ()=>{if(BV?.ctx.type==="abyss"&&!BV.abyssFinished&&AB.pendingBlessing(AB.state(save))&&AB.season()===BV.ctx.season)abyssOffer();else closeModal();},
     profile: () => showProfile(),
     setavatar: d => { if (save.unlocked.indexOf(d.k) < 0) return; save.avatar = d.k; persist(); refreshHubAvatar(); showProfile(); },
     setname: () => {
@@ -4662,17 +5179,17 @@
         if (!p) { toast('Профиль не найден'); return; }
         const heroes = (p.unlocked || []).map(k => {
           const heroLvl = (p.heroLevels && p.heroLevels[k]) || 1;
-          return '<div style="display:inline-block;margin:6px;text-align:center;vertical-align:top">' + pt(k, '', '<b>' + heroLvl + '</b>', 56, id === save.playerId ? undefined : null) + '<br><span style="font-size:12px">' + heroLoc(k, 'name') + '</span></div>';
+          return '<div style="display:inline-block;margin:6px;text-align:center;vertical-align:top">' + pt(k, '', '<b>' + heroLvl + '</b>', 56, id === save.playerId ? undefined : MB.publicAvatarSkin(p,k)) + '<br><span style="font-size:12px">' + heroLoc(k, 'name') + '</span></div>';
         }).join('');
         openModal('<div class="panel win" style="width:420px;position:relative"><button class="x" data-act="close">✕</button><h2 class="out">' + esc(p.name || 'Игрок') + '</h2><div class="paper" style="text-align:center">' +
-          '<div style="margin-bottom:8px">' + pt(p.avatar || 'viking', '', '<b>' + (p.level || 1) + '</b>', 64, id === save.playerId ? undefined : null) + '</div>' +
+          '<div style="margin-bottom:8px">' + abyssPortrait(MB.publicAvatarHero(p),p.abyssTitle===true,'<b>'+(p.level||1)+'</b>',p.abyssTitle===true?92:64,MB.publicAvatarSkin(p)) + '</div>'+(p.abyssTitle===true?'<p class="abyss-profile-title">'+abyssTitleIcon()+AB.TITLE+'</p>':'') +
           '<p style="margin:6px 0;font-size:15px"><b>Уровень:</b> ' + (p.level || 1) + '</p>' +
           '<p style="margin:6px 0;font-size:15px">⭐ ' + (p.power || 0) + '</p>' +
           '<p style="font-weight:700;margin:10px 0 6px">Герои (' + (p.unlocked || []).length + ')</p>' +
           '<div style="line-height:1.2">' + (heroes || '<span class="note">Нет данных</span>') + '</div></div></div>');
       };
       if (id === save.playerId) {
-        showProf({ name: save.name, level: MB.accountLevel(save), power: MB.accountPower(save), avatar: save.avatar, unlocked: save.unlocked, heroLevels: Object.fromEntries(MB.HERO_ORDER.filter(k => (save.unlocked || []).includes(k)).map(k => {
+        showProf({ name: save.name, abyssTitle:abyssOwnTitle(), level: MB.accountLevel(save), power: MB.accountPower(save), ...MB.avatarAppearance(save), unlocked: save.unlocked, heroLevels: Object.fromEntries(MB.HERO_ORDER.filter(k => (save.unlocked || []).includes(k)).map(k => {
         const lvl = (save.heroes[k] && save.heroes[k].lvl) || 1;
         return [k, Math.max(1, Math.min(999, Math.floor(lvl)))];
       })) });
@@ -5138,12 +5655,21 @@
     flee: () => {
       if (!BV) return;
       openModal('<div class="panel win" style="width:480px"><h2 class="out">' + t('flee') + '</h2><div class="paper" style="text-align:center;font-weight:700">' +
-        T('Вы точно уверены?', 'Are you sure?') + (BV.ctx.type === 'ev' ? '<p class="note" style="margin-top:8px">' + T('Забег закончится, очки за пройденные волны сохранятся. Попытка не возвращается.', 'The run ends; points for cleared waves are kept. The attempt is not refunded.') + '</p>' : '') + '</div>' +
+        T('Вы точно уверены?', 'Are you sure?') + (BV.ctx.type === 'abyss' ? '<p class="note">Забег завершится. Пройденные глубины сохраняются, попытка не возвращается.</p>' : BV.ctx.type === 'ev' ? '<p class="note" style="margin-top:8px">' + T('Забег закончится, очки за пройденные волны сохранятся. Попытка не возвращается.', 'The run ends; points for cleared waves are kept. The attempt is not refunded.') + '</p>' : '') + '</div>' +
         '<div class="foot"><button class="btn red" data-act="fleeok">' + T('Да', 'Yes') + '</button><button class="btn" data-act="close">' + T('Нет', 'No') + '</button></div></div>');
     },
     fleeok: async () => {
       if (!BV) { closeModal(); return; }
       const c = BV.ctx;
+      if(c.type==='abyss'){
+        const bv=BV;bv.skipping=true;if(bv.waiting)bv.waiting.cancel();
+        if(!bv.b.result||AB.recoverable(save)){
+          const r=await abyssRequest('finish',{runId:c.runId});
+          if(!r)return abyssPause(bv);
+          bv.abyssLoot=r.summary||bv.abyssLoot;bv.abyssCleared=bv.abyssLoot?.cleared||0;bv.b.result='lose';
+        }
+        closeModal(true);abyssFinish(bv);return;
+      }
       if (BV.training && !BV.trainingCommitted) {
         const bv = BV, snapshot = JSON.stringify(save);
         try { settleTraining(c); bv.trainingCommitted = true; clearInterval(bv.trainingWatch); }
@@ -5156,7 +5682,7 @@
     },
     auto: () => { if (!BV) return; if (!BV.cleared && isBattleCleared(BV.ctx)) BV.cleared = true; if (!BV.cleared) { toast('Доступно после прохождения уровня'); return; } BV.auto = !BV.auto; save.auto = BV.auto; persist(); renderHudToggles(); if (BV.auto && BV.waiting) BV.waiting.auto(); },
     skipresult: () => {
-      if (!BV || BV.ctx.type === 'ev' || BV.ctx.type === 'clan' || !BV.cleared || !BV.resultReady || BV.skipping) return;
+      if (!BV || BV.ctx.type === 'abyss' || BV.ctx.type === 'ev' || BV.ctx.type === 'clan' || !BV.cleared || !BV.resultReady || BV.skipping) return;
       const bv = BV, b = bv.b;
       bv.skipping = true;
       bv.waiting = null; bv.pick = null; bv.current = null;
@@ -5181,6 +5707,7 @@
       try { navigator.clipboard.writeText(txt); } catch (e) { /* нет буфера */ }
       openModal('<div class="panel win" style="position:relative;width:640px"><button class="x" data-act="close">✕</button><h2 class="out">Позиции бойцов</h2><p>Текст уже скопирован. Если нет — выделите его и скопируйте вручную, потом пришлите мне, и я сделаю эти позиции стандартными для всех.</p><textarea style="width:100%;height:140px;font:13px monospace" readonly onclick="this.select()">' + txt + '</textarea></div>'); },
     speed: () => { if (!BV) return; clock.speed = clock.speed > 1 ? 1 : 2; save.speed = clock.speed; persist(); renderHudToggles(); },
+    revivetarget:d=>{if(BV&&BV.waiting&&BV.pick==='fallen')BV.waiting.unit(d.id);},
     skill: d => { if (BV && BV.waiting) BV.waiting.skill(+d.i); },
     trainingmove: () => { if (!skipVkPlayTutorial() && BV && BV.training && BV.waiting) BV.waiting.help(); },
     openchest: () => {
@@ -5197,7 +5724,7 @@
     team: () => { showTeam.back = 'heroes'; showTeam(); },
     teampick: d => { if(expBusy(d.k)){toast('Герой в экспедиции');return;} const i = save.team.indexOf(d.k); if (i >= 0) { if (save.team.length > 1) save.team.splice(i, 1); } else if (save.team.length < 3) save.team.push(d.k); else toast('В отряде уже 3 героя — сначала уберите одного'); persist(); showTeam(); },
     closeteam: () => { closeModal(); if (showTeam.back === 'campaign') showCampaign(); else showHeroes(); },
-    lockedhero: d => { const C = MB.CHAPTERS.find(c => c.unlock === d.k), H = MB.HEROES[d.k]; showBio(d.k); toast(C ? heroLoc(d.k, 'name') + T(' присоединится после победы над боссом главы ', ' joins after beating chapter boss ') + C.n : d.k === 'burum' ? T('Бурум — награда за прохождение события «Ледяной штурм»', 'Burum — Ice Assault event reward') : H.shop ? heroLoc(d.k, 'name') + T(' продаётся в магазине', ' is sold in the shop') : heroLoc(d.k, 'name') + T(' — награда за прохождение Колизея', ' — Coliseum clear reward')); },
+    lockedhero: d => { const C = MB.CHAPTERS.find(c => c.unlock === d.k), H = MB.HEROES[d.k]; showBio(d.k); toast(C ? heroLoc(d.k, 'name') + T(' присоединится после победы над боссом главы ', ' joins after beating chapter boss ') + C.n : d.k==='celestia'?'Спасите Селестию у Врат Бездны за 1600 изумрудов':d.k === 'burum' ? T('Бурум — награда за прохождение события «Ледяной штурм»', 'Burum — Ice Assault event reward') : H.shop ? heroLoc(d.k, 'name') + T(' продаётся в магазине', ' is sold in the shop') : heroLoc(d.k, 'name') + T(' — награда за прохождение Колизея', ' — Coliseum clear reward')); },
     filter: d => { bagFilter = d.f; showHeroes(); }, slotfilter: d => { bagFilter = d.sl; showHeroes(); },
     item: d => showItem(+d.id),
     equip: d => { const id = +d.id, it = MB.findItem(save, id), own = MB.ownerOf(save, id);
@@ -5281,12 +5808,12 @@
     ptreset: () => { delete ART.PT[ptSel]; ART.savePT(); showPtEditor(); },
     ptdone: () => { ART.savePT(); closeModal(); }
   };
-  function leave(c) { if (c.type === 'ev') showEvent(); else if (c.type === 'clan') showClanHall(); else if (c.type === 'lair') showLair(); else if (c.type === 'col') showColiseum(); else showCampaign(c.ch); }
+  function leave(c) { if(c.type==='abyss')showAbyss(true); else if (c.type === 'ev') showEvent(); else if (c.type === 'clan') showClanHall(); else if (c.type === 'lair') showLair(); else if (c.type === 'col') showColiseum(); else showCampaign(c.ch); }
   function refreshTop() { const t = $('.top'); if (t && scene.mode !== 'battle') { const back = t.querySelector('[data-act]'); const h = t.querySelector('h1'); t.outerHTML = topbar(t.querySelector('.evcount') ? evTopTitle() : (h ? h.textContent : ''), back && back.textContent.indexOf('Назад') >= 0 ? back.dataset.act : null); } }
   function renderHudToggles() { const t = document.querySelectorAll('.bright .tog'); if (t.length) { t[0].classList.toggle('on', !!(BV && BV.auto)); t[1].classList.toggle('on', clock.speed > 1); } }
   function onClick(e) {
     const el = e.target.closest('[data-act]');
-    if (!el || el.disabled || petBusy || forgeBusy || expeditionPending || !ACT[el.dataset.act]) return;
+    if (!el || el.disabled || abyssBusy || petBusy || forgeBusy || expeditionPending || !ACT[el.dataset.act]) return;
     const a = el.dataset.act;
     if(!MBExperience.allowed(save,a,el.dataset)){toast(T('Откроется после следующих побед в кампании','Unlocks after more campaign victories'));return;}
     const isTab = /^(herotab|filter|clantab|ratetab|treetab|shoptab|fgloc|fgsel|ptpick)$/.test(a);
@@ -5323,7 +5850,7 @@
       try { cv.setPointerCapture(e.pointerId); } catch (er) { /* */ } e.preventDefault(); return;
     }
     if (!BV || !BV.edit) return; const p = cvPt(e); let best = null;
-    Object.values(BV.units).forEach(d => { if (p.x > d.x - d.w / 2 && p.x < d.x + d.w / 2 && p.y > d.y - d.h && p.y < d.y + 16) { if (!best || d.y > best.y) best = d; } });
+    Object.values(BV.units).forEach(d => { if (ART.hitSprite(d,p.x,p.y,0,0,16)) { if (!best || d.y > best.y) best = d; } });
     if (best) { drag = { d: best, dx: best.x - p.x, dy: best.y - p.y }; try { cv.setPointerCapture(e.pointerId); } catch (er) { /* */ } e.preventDefault(); }
   }
   function onMove(e) {
@@ -5347,26 +5874,53 @@
     if (!BV || !BV.waiting || !BV.pick) return;
     const r = cv.getBoundingClientRect(), x = (e.clientX - r.left) * W / r.width, y = (e.clientY - r.top) * H / r.height;
     let best = null;
-    Object.values(BV.units).forEach(d => { if (!d.alive || d.u.side !== BV.pick) return; if (x > d.x - d.w / 2 - 10 && x < d.x + d.w / 2 + 10 && y > d.y - d.h - 30 && y < d.y + 14) { if (!best || d.y > best.y) best = d; } });
+    Object.values(BV.units).forEach(d => { if(BV.pick==='fallen'?d.alive||d.u.side!=='hero':!d.alive||d.u.side!==BV.pick)return; if (ART.hitSprite(d,x,y,10,30,14)) { if (!best || d.y > best.y) best = d; } });
     if (best) BV.waiting.unit(best.u.id);
   }
 
   /* ---------- Отрисовка ---------- */
   function drawSprite(key, pose, x, y, k, flip, alpha, turnN, breathe, elite) {
     const s = ART.sprite(key, pose, turnN); if (!s || !s.img) return;
-    const sk = k * (s.s || 1), br = breathe || 1, dw = s.w * sk, dh = s.h * sk * br, ay = s.ay == null ? s.h : s.ay;
+    const r = ART.spriteRect(s, k, breathe);
     g.save(); g.globalAlpha = alpha; g.translate(x, y); if (flip) g.scale(-1, 1);
-    if (elite) { g.shadowColor = 'rgba(255,205,70,.95)'; g.shadowBlur = 26 + 10 * Math.sin(clock.t / 280); }
-    try { g.drawImage(s.img, -s.ax * sk, -ay * sk * br, dw, dh); } catch (e) { /* картинка не загрузилась */ }
+    if (elite) { g.shadowColor = 'rgba(255,205,70,.95)'; g.shadowBlur = (26 + 10 * Math.sin(clock.t / 280)) * renderQuality.ratio; }
+    try { g.drawImage(s.img, r.x, r.y, r.w, r.h); } catch (e) { /* картинка не загрузилась */ }
+    g.restore();
+  }
+  // Procedural effect in logical battle coordinates, so it remains sharp on HD displays.
+  function drawCelestiaBeam(p, k) {
+    const dx=p.x1-p.x0, dy=p.y1-p.y0, len=Math.hypot(dx,dy);
+    if(k<0||k>=1||!Number.isFinite(len))return;
+    const hit=p.hitAt/p.ms, grow=Math.max(0,Math.min(1,(k-.09)/(hit-.09))),
+      fade=k>hit?1-(k-hit)/(1-hit):1, power=Math.min(1,k/.09)*Math.max(0,fade);
+    const reach=len*(grow*grow*(3-2*grow)), pulse=.9+.1*Math.sin(k*27);
+    const glow=(x,y,r,a)=>{if(r<=0||a<=0)return;const gr=g.createRadialGradient(x,y,0,x,y,r);gr.addColorStop(0,'rgba(255,255,243,'+a+')');gr.addColorStop(.24,'rgba(255,226,137,'+(a*.85)+')');gr.addColorStop(.6,'rgba(255,170,45,'+(a*.31)+')');gr.addColorStop(1,'rgba(255,174,55,0)');g.fillStyle=gr;g.beginPath();g.arc(x,y,r,0,Math.PI*2);g.fill();};
+    g.save();g.translate(p.x0,p.y0);g.rotate(Math.atan2(dy,dx));g.globalCompositeOperation='lighter';
+    if(reach>0.5){
+      const width=21*pulse*(.65+.35*power);
+      const gr=g.createLinearGradient(0,-width,0,width);
+      gr.addColorStop(0,'rgba(255,174,55,0)');gr.addColorStop(.22,'rgba(255,184,56,.20)');gr.addColorStop(.42,'rgba(255,220,117,.72)');gr.addColorStop(.5,'rgba(255,253,215,.94)');gr.addColorStop(.58,'rgba(255,220,117,.72)');gr.addColorStop(.78,'rgba(255,184,56,.20)');gr.addColorStop(1,'rgba(255,174,55,0)');
+      g.globalAlpha=power;g.fillStyle=gr;g.beginPath();g.moveTo(0,-width*.78);g.lineTo(reach,-width);g.lineTo(reach,width);g.lineTo(0,width*.78);g.closePath();g.fill();
+      g.lineWidth=5*pulse;g.strokeStyle='rgba(255,255,235,.98)';g.beginPath();g.moveTo(0,0);g.lineTo(reach,0);g.stroke();
+      // Движущиеся золотые искры не выходят за дальность луча.
+      for(let i=0;i<9;i++){
+        const f=(i/9+k*2.7)%1,x=reach*f,y=Math.sin(i*2.399+k*20)*width*.72,r=1.2+(i%3)*.65;
+        g.globalAlpha=power*(.35+.65*Math.sin(Math.PI*f));g.fillStyle=i%3?'#ffe9a7':'#ffffff';
+        g.beginPath();g.moveTo(x-r*2.7,y);g.lineTo(x,y-r*.6);g.lineTo(x+r*2.7,y);g.lineTo(x,y+r*.6);g.closePath();g.fill();
+      }
+      g.globalAlpha=1;glow(reach,0,(k>=hit?34:16)*pulse,power*(k>=hit?.92:.65));
+    }
+    g.globalAlpha=1;glow(0,0,19+7*pulse,power*.85);
     g.restore();
   }
   function drawProj(p, k) {
+    if(p.type === 'celestia_beam'){drawCelestiaBeam(p,k);return;}
     const x = p.x0 + (p.x1 - p.x0) * k, arc = /axe|hammer|flask|rock|cone|bomb|pick/.test(p.type) ? 70 : 0, y = p.y0 + (p.y1 - p.y0) * k - Math.sin(k * Math.PI) * arc, sc = p.big ? 1.6 : 1;
-    const PI = { axe: ['axe', 84, 14], axe_gold: ['axe_gold', 95, 14], pick: ['pick', 70, 14], hammer: ['hammer', 84, 12], firehammer: ['hammer', 84, 12], flask: ['flask', 52, 9], rock: ['rock', 66, 8], orb: ['orb', 96, 0], arrow: ['arrow', 112, 0], shuriken: ['shuriken', 54, 22], web: ['web', 70, 0], cone: ['cone', 44, 10], bomb: ['bomb', 54, 8], ice: ['ice', 104, 0, 1], snowball: ['snowball', 110, 0], wave: ['wave', 100, 0, 1], spore: ['spore', 64, 3], orbg: ['orbg', 64, 6], quill: ['quill', 110, 0, 1], wisp_orb: ['wisp_orb', 120, 0], lich_orb: ['lich_orb', 120, 0, 1], lich_vortex: ['lich_vortex', 170, 2, 1] }[p.type];
+    const PI = { axe: ['axe', 84, 14], axe_gold: ['axe_gold', 95, 14], pick: ['pick', 70, 14], hammer: ['hammer', 84, 12], firehammer: ['hammer', 84, 12], flask: ['flask', 52, 9], rock: ['rock', 66, 8], abyss_rock: ['abyss_meteor', 42, 8], orb: ['orb', 96, 0], arrow: ['arrow', 112, 0], shuriken: ['shuriken', 54, 22], web: ['web', 70, 0], cone: ['cone', 44, 10], bomb: ['bomb', 54, 8], ice: ['ice', 104, 0, 1], snowball: ['snowball', 110, 0], wave: ['wave', 100, 0, 1], spore: ['spore', 64, 3], orbg: ['orbg', 64, 6], quill: ['quill', 110, 0, 1], wisp_orb: ['wisp_orb', 120, 0], lich_orb: ['lich_orb', 120, 0, 1], lich_vortex: ['lich_vortex', 170, 2, 1] }[p.type];
     const im = PI && ART.fx(PI[0]);
     if (im) {
       g.save(); g.translate(x, y); g.scale(sc * p.dir * (PI[3] ? -1 : 1), sc); g.rotate(k * PI[2]);
-      if (p.type === 'firehammer') { g.shadowColor = '#ff7a1a'; g.shadowBlur = 30; } else if (PROJ_COLOR[p.type] && p.type !== 'web' && p.type !== 'flask') { g.shadowColor = p.type === 'orb' ? '#c27bff' : PROJ_COLOR[p.type]; g.shadowBlur = 24; }
+      if (p.type === 'firehammer') { g.shadowColor = '#ff7a1a'; g.shadowBlur = (30) * renderQuality.ratio; } else if (PROJ_COLOR[p.type] && p.type !== 'web' && p.type !== 'flask') { g.shadowColor = p.type === 'orb' ? '#c27bff' : PROJ_COLOR[p.type]; g.shadowBlur = (24) * renderQuality.ratio; }
       const w = PI[1], h = w * im.naturalHeight / im.naturalWidth; g.drawImage(im, -w / 2 - (p.type === 'orb' ? w * 0.18 : 0), -h / 2, w, h);
       if (p.type === 'firehammer') { g.globalCompositeOperation = 'lighter'; g.globalAlpha = 0.45; g.drawImage(im, -w / 2, -h / 2, w, h); }
       g.restore(); return;
@@ -5377,15 +5931,15 @@
       case 'axe': case 'axe_gold': case 'pick': spin(); g.fillStyle = '#8a5a2b'; g.fillRect(-4, -24, 8, 48); g.strokeRect(-4, -24, 8, 48); g.fillStyle = '#cfd6dd'; g.beginPath();
         if (p.type !== 'pick') { g.moveTo(4, -24); g.quadraticCurveTo(28, -22, 26, -2); g.lineTo(4, -8); } else { g.moveTo(-26, -14); g.quadraticCurveTo(0, -34, 26, -14); g.lineTo(0, -20); }
         g.closePath(); g.fill(); g.stroke(); break;
-      case 'hammer': case 'firehammer': spin(); if (p.type === 'firehammer') { g.shadowColor = '#ff7a1a'; g.shadowBlur = 24; } g.fillStyle = '#8a5a2b'; g.fillRect(-4, -8, 8, 34); g.strokeRect(-4, -8, 8, 34);
+      case 'hammer': case 'firehammer': spin(); if (p.type === 'firehammer') { g.shadowColor = '#ff7a1a'; g.shadowBlur = (24) * renderQuality.ratio; } g.fillStyle = '#8a5a2b'; g.fillRect(-4, -8, 8, 34); g.strokeRect(-4, -8, 8, 34);
         g.fillStyle = p.type === 'firehammer' ? '#ff9a3a' : '#6b7480'; g.fillRect(-18, -24, 36, 18); g.strokeRect(-18, -24, 36, 18); break;
       case 'flask': spin(); g.fillStyle = '#6fe36a'; g.beginPath(); g.arc(0, 4, 14, 0, 7); g.fill(); g.stroke(); g.fillStyle = '#c9a45c'; g.fillRect(-5, -20, 10, 12); g.strokeRect(-5, -20, 10, 12); break;
       case 'rock': case 'cone': case 'bomb': spin(); g.fillStyle = p.type === 'rock' ? '#8a8f98' : p.type === 'cone' ? '#8a5a2b' : '#2b2b33'; g.beginPath(); g.ellipse(0, 0, 13, p.type === 'cone' ? 17 : 13, 0, 0, 7); g.fill(); g.stroke(); break;
-      case 'arrow': g.shadowColor = '#ff7a2a'; g.shadowBlur = 18; g.fillStyle = '#8a5a2b'; g.fillRect(-34, -3, 56, 6); g.strokeRect(-34, -3, 56, 6); g.fillStyle = '#ff9a3a'; g.beginPath(); g.moveTo(34, 0); g.lineTo(18, -10); g.lineTo(18, 10); g.closePath(); g.fill(); g.stroke();
+      case 'arrow': g.shadowColor = '#ff7a2a'; g.shadowBlur = (18) * renderQuality.ratio; g.fillStyle = '#8a5a2b'; g.fillRect(-34, -3, 56, 6); g.strokeRect(-34, -3, 56, 6); g.fillStyle = '#ff9a3a'; g.beginPath(); g.moveTo(34, 0); g.lineTo(18, -10); g.lineTo(18, 10); g.closePath(); g.fill(); g.stroke();
         g.fillStyle = '#e8edf2'; g.beginPath(); g.moveTo(-34, 0); g.lineTo(-44, -10); g.lineTo(-26, -3); g.lineTo(-26, 3); g.lineTo(-44, 10); g.closePath(); g.fill(); g.stroke(); break;
       case 'shuriken': g.rotate(k * 20); g.fillStyle = '#cfd6dd'; g.beginPath(); for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4, r = i % 2 ? 6 : 20; g.lineTo(Math.cos(a) * r, Math.sin(a) * r); } g.closePath(); g.fill(); g.stroke(); g.fillStyle = '#2b2b38'; g.beginPath(); g.arc(0, 0, 3, 0, 7); g.fill(); break;
-      case 'wave': g.shadowColor = '#7fe3ff'; g.shadowBlur = 20; g.strokeStyle = '#bff3ff'; g.lineWidth = 9; g.beginPath(); g.arc(-26, 0, 40, -0.9, 0.9); g.stroke(); break;
-      default: { const c = PROJ_COLOR[p.type] || '#ffffff'; g.shadowColor = c; g.shadowBlur = 22; g.fillStyle = c; g.beginPath(); g.arc(0, 0, 13, 0, 7); g.fill(); g.fillStyle = '#fff'; g.beginPath(); g.arc(0, 0, 6, 0, 7); g.fill();
+      case 'wave': g.shadowColor = '#7fe3ff'; g.shadowBlur = (20) * renderQuality.ratio; g.strokeStyle = '#bff3ff'; g.lineWidth = 9; g.beginPath(); g.arc(-26, 0, 40, -0.9, 0.9); g.stroke(); break;
+      default: { const c = PROJ_COLOR[p.type] || '#ffffff'; g.shadowColor = c; g.shadowBlur = (22) * renderQuality.ratio; g.fillStyle = c; g.beginPath(); g.arc(0, 0, 13, 0, 7); g.fill(); g.fillStyle = '#fff'; g.beginPath(); g.arc(0, 0, 6, 0, 7); g.fill();
         g.globalAlpha = 0.5; g.fillStyle = c; g.beginPath(); g.moveTo(-10, -9); g.lineTo(-52, 0); g.lineTo(-10, 9); g.fill(); }
     }
     g.restore();
@@ -5431,7 +5985,11 @@
     g.font = '800 13px ' + UIFONT; g.textAlign = 'center'; g.lineWidth = 3; g.strokeStyle = '#1b120b'; g.fillStyle = '#fff';
     const label = (u.boss ? u.name + ' · ' : '') + 'ур.' + (u.displayLvl || u.lvl) + '  ' + Math.ceil(d.hp) + '/' + d.maxHp + (u.elite ? ' ★' : '');
     g.strokeText(label, d.x, y - 7); g.fillText(label, d.x, y - 7);
-    d.st.forEach((s, i) => { const S = s === 'stance' && kiraSmoke(d) ? {color:'#c6a0ed',ch:'Д'} : MB.STATUS[s]; if (!S) return; const sx = x + 9 + i * 22, sy = y + 26; g.fillStyle = S.color; g.beginPath(); g.arc(sx, sy, 9, 0, 7); g.fill(); g.lineWidth = 2; g.strokeStyle = '#1b120b'; g.stroke(); g.fillStyle = '#1b120b'; g.font = '800 12px ' + UIFONT; if(s==='burn'){
+    if(u.def0.reviveOnce){
+      g.fillStyle=d.reviveUsed?'#51455c':'#7938a5';g.beginPath();g.roundRect(x+bw-32,y-1,31,14,5);g.fill();
+      g.font='900 11px '+UIFONT;g.fillStyle=d.reviveUsed?'#bfb2c9':'#fff0ff';g.fillText(d.reviveUsed?'↻ 0':'↻ 1',x+bw-16,y+10);
+    }
+    d.st.forEach((s, i) => { const S = MB.STATUS[s]; if (!S) return; const sx = x + 9 + i * 22, sy = y + 26; g.fillStyle = S.color; g.beginPath(); g.arc(sx, sy, 9, 0, 7); g.fill(); g.lineWidth = 2; g.strokeStyle = '#1b120b'; g.stroke(); g.fillStyle = '#1b120b'; g.font = '800 12px ' + UIFONT; if(s==='burn'){
       const stacks=d.burn?.stacks||1, dur=d.burn?.dur||0;
       g.font='800 10px '+UIFONT;g.fillText('О'+stacks,sx,sy+3);
       // Три маленьких уголька показывают оставшиеся тики горения.
@@ -5449,7 +6007,7 @@
     if(level>=30){g.strokeStyle=color;g.globalAlpha=.35+flash*.45;g.lineWidth=level===60?3:1.5;g.beginPath();g.ellipse(x,cy+size*.28,size*.40,size*.14,0,0,Math.PI*2);g.stroke();g.globalAlpha=1;}
     if(level>=20){const n=Math.min(10,Math.floor(level/6));g.fillStyle=color;for(let i=0;i<n;i++){const a=i*6.283/n+t/1300;g.globalAlpha=.35+.35*Math.sin(a*2)**2;g.beginPath();g.arc(x+Math.cos(a)*size*.48,cy+Math.sin(a)*size*.4,level>=50?3:2,0,6.283);g.fill();}g.globalAlpha=1;}
     const scale=1+flash*.12,w=size*scale;g.drawImage(im,x-w/2,cy-w/2,w,w);
-    if(level===60){g.shadowColor=color;g.shadowBlur=15;g.fillStyle='#ffdf8a';g.font='800 16px '+UIFONT;g.textAlign='center';g.fillText('✦ 60 ✦',x,cy+size*.55);}
+    if(level===60){g.shadowColor=color;g.shadowBlur = (15) * renderQuality.ratio;g.fillStyle='#ffdf8a';g.font='800 16px '+UIFONT;g.textAlign='center';g.fillText('✦ 60 ✦',x,cy+size*.55);}
     g.restore();
   }
   // The parchment and compass are rendered once, then reused by every camp hero.
@@ -5492,13 +6050,13 @@
     if(scene.bg!==ambientBg&&/^fon_[a-zA-Z0-9_]+$/.test(scene.bg||'')){
       ambientBg=scene.bg;document.body.style.setProperty('--mb-ambient-bg','url("assets/bg/'+ambientBg+'.jpg")');
     }
-    g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, W, H);
+    renderQuality.beginFrame();
     const bg = ART.bg(scene.bg);
     let shx = 0, shy = 0;
     if (BV && clock.t - BV.shake < 260) { const a = 8 * (1 - (clock.t - BV.shake) / 260); shx = (Math.random() - 0.5) * a * 2; shy = (Math.random() - 0.5) * a * 2; }
     g.translate(shx, shy);
     if (bg && bg.complete && bg.naturalWidth) g.drawImage(bg, -10, -10, W + 20, H + 20); else { g.fillStyle = '#2c4a24'; g.fillRect(0, 0, W, H); }
-    if (scene.mode === 'menu') { g.fillStyle = 'rgba(15,9,5,.55)'; g.fillRect(-10, -10, W + 20, H + 20); }
+    if (scene.mode === 'menu') { g.fillStyle = scene.bg==='fon_abyss'?'rgba(15,9,24,.10)':'rgba(15,9,5,.55)'; g.fillRect(-10, -10, W + 20, H + 20); }
     if (scene.mode === 'fg') { g.fillStyle = 'rgba(0,0,0,.12)'; g.fillRect(-10, -10, W + 20, H + 20); drawFgParts(g, true); }
     if (scene.mode === 'hub') {
       g.fillStyle = 'rgba(15,9,5,.2)'; g.fillRect(-10, -10, W + 20, H + 20);
@@ -5523,7 +6081,7 @@
           const fade = Math.max(0, Math.min(1, (age - 350) / 850));
           d.alpha = fade * fade * (3 - 2 * fade);
           const glow = Math.min(1, age / 220) * (1 - k);
-          g.save(); g.globalAlpha = glow; g.shadowColor = d.u.side === 'enemy' ? '#ff4949' : '#66dfff'; g.shadowBlur = 24;
+          g.save(); g.globalAlpha = glow; g.shadowColor = d.u.side === 'enemy' ? '#ff4949' : '#66dfff'; g.shadowBlur = (24) * renderQuality.ratio;
           g.strokeStyle = d.u.side === 'enemy' ? '#ffb0a0' : '#b6f5ff'; g.lineWidth = 5; g.beginPath(); g.ellipse(d.x, d.y + 2, Math.max(12, d.w * .48), 20, 0, 0, 7); g.stroke();
           const cy = d.y - d.h * .4, r = Math.max(d.h, d.w) * .65;
           const gr = g.createRadialGradient(d.x, cy, 0, d.x, cy, r); gr.addColorStop(0, d.u.side === 'enemy' ? 'rgba(255,85,65,.65)' : 'rgba(125,230,255,.65)'); gr.addColorStop(1, d.u.side === 'enemy' ? 'rgba(255,40,40,0)' : 'rgba(70,170,255,0)'); g.fillStyle = gr; g.fillRect(d.x-r, cy-r, r*2, r*2); g.restore();
@@ -5533,7 +6091,7 @@
         const hero = d.u.side === 'hero';
         g.globalAlpha = d.alpha; g.fillStyle = 'rgba(0,0,0,.32)'; g.beginPath(); g.ellipse(d.x + d.ox, d.y + 2, d.w * 0.42, 15, 0, 0, 7); g.fill(); g.globalAlpha = 1;
         if (BV.current === d.u.id && d.alive) { g.strokeStyle = '#ffd45e'; g.lineWidth = 5; g.beginPath(); g.ellipse(d.x, d.y + 2, d.w * 0.5, 19, 0, 0, 7); g.stroke(); }
-        if (BV.pick === d.u.side && d.alive) { g.strokeStyle = hero ? 'rgba(125,255,122,' + (0.5 + pulse * 0.5) + ')' : 'rgba(255,90,70,' + (0.5 + pulse * 0.5) + ')'; g.lineWidth = 5; g.beginPath(); g.ellipse(d.x, d.y + 2, d.w * 0.5 + pulse * 6, 19 + pulse * 3, 0, 0, 7); g.stroke(); }
+        if ((BV.pick === d.u.side && d.alive)||(BV.pick==='fallen'&&hero&&!d.alive)) { g.strokeStyle = hero ? 'rgba(125,255,122,' + (0.5 + pulse * 0.5) + ')' : 'rgba(255,90,70,' + (0.5 + pulse * 0.5) + ')'; g.lineWidth = 5; g.beginPath(); g.ellipse(d.x, d.y + 2, d.w * 0.5 + pulse * 6, 19 + pulse * 3, 0, 0, 7); g.stroke(); }
         let sx = 0; if (clock.t - d.shakeT < 220) sx = Math.sin((clock.t - d.shakeT) / 18) * 7;
         const br = d.pose === 'idle' && d.alive ? 1 + 0.007 * Math.sin(clock.t / 420 + d.ph) : 1;
         const hasPoison = d.alive && d.st && d.st.indexOf('poison') >= 0;
@@ -5572,11 +6130,12 @@
         if (hasPoison || hasFreeze || hasBurn) {
           const s = ART.sprite(d.u.key, d.pose, d.turnN);
           if (s && s.img) {
-            const sk = d.k * (s.s || 1), dw = s.w * sk, dh = s.h * sk * br, ay = s.ay == null ? s.h : s.ay, ax = s.ax == null ? s.w / 2 : s.ax;
+            const r = ART.spriteRect(s, d.k, br), dw = r.w, dh = r.h;
             const ux = d.x + d.ox + sx, uy = d.y + d.oy;
             const tintColor = hasBurn ? 'rgba(255,104,28,0.32)' : (hasPoison && hasFreeze) ? 'rgba(90, 235, 190, 0.34)' : hasPoison ? 'rgba(80, 235, 75, 0.32)' : 'rgba(75, 180, 255, 0.34)';
             const glowColor = hasBurn ? '#ff8b38' : (hasPoison && hasFreeze) ? '#70ffd6' : hasPoison ? '#6dff5a' : '#7fd6ff';
-            const tw = Math.max(1, Math.ceil(dw)), th = Math.max(1, Math.ceil(dh));
+            const tintScale=Math.min(renderQuality.ratio,2,Math.sqrt(393216/Math.max(1,dw*dh)));
+            const tw = Math.max(1, Math.ceil(dw*tintScale)), th = Math.max(1, Math.ceil(dh*tintScale));
             const tkey = (s.img.src || d.u.key) + '|' + tw + 'x' + th + '|' + tintColor;
             let oc = tintCache[tkey];
             if (!oc) {
@@ -5584,6 +6143,7 @@
               oc.width = tw; oc.height = th;
               const octx = oc.getContext('2d');
               if (octx) {
+                octx.imageSmoothingEnabled=true; if('imageSmoothingQuality' in octx)octx.imageSmoothingQuality='high';
                 octx.drawImage(s.img, 0, 0, tw, th);
                 octx.globalCompositeOperation = 'source-atop';
                 octx.fillStyle = tintColor;
@@ -5599,8 +6159,8 @@
                 g.globalAlpha = d.alpha;
                 g.translate(ux, uy);
                 g.shadowColor = glowColor;
-                g.shadowBlur = 22 + 6 * Math.sin(clock.t / 240);
-                g.drawImage(oc, -ax * sk, -ay * sk * br, dw, dh);
+                g.shadowBlur = (22 + 6 * Math.sin(clock.t / 240)) * renderQuality.ratio;
+                g.drawImage(oc, r.x, r.y, dw, dh);
                 g.restore();
               } catch (e) { /* */ }
             }
@@ -5614,7 +6174,7 @@
             const ex=cx+Math.sin(i*2.399+phase*2)*d.w*.38,ey=cy-d.h*(.05+phase*.85);
             const r=2+2*(1-phase);
             g.globalAlpha=Math.sin(phase*Math.PI)*.9;g.fillStyle=i%3===0?'#ffe38b':'#ff7935';
-            g.shadowColor='#ff6a1a';g.shadowBlur=7;g.beginPath();g.ellipse(ex,ey,r*.65,r*1.35,0,0,Math.PI*2);g.fill();
+            g.shadowColor='#ff6a1a';g.shadowBlur = (7) * renderQuality.ratio;g.beginPath();g.ellipse(ex,ey,r*.65,r*1.35,0,0,Math.PI*2);g.fill();
           }
           g.restore();
         }
@@ -5623,6 +6183,7 @@
         if (d.alive && d.shield > 0 && ART.fx('shield')) { const im = ART.fx('shield'), s2 = d.h * (1 + 0.02 * Math.sin(clock.t / 300)); g.globalAlpha = 0.28; g.drawImage(im, d.x - s2 / 2, d.y - d.h * 0.48 - s2 / 2, s2, s2); g.globalAlpha = 1; }
       });
       BV.sfx = BV.sfx.filter(f => {
+        if (f.abyss) return AVFX.draw(g,f,ART.fx(f.name),clock.t);
         const k = (clock.t - f.t0) / f.ms; if (k >= 1) return false;
         const im = ART.fx(f.name); if (!im) return false;
         if (f.beam) { /* луч-дыхание: из точки (x,y) в точку (x1,y1), узкий конец у источника */
@@ -5630,14 +6191,14 @@
           const grow = k < 0.22 ? k / 0.22 : 1, w = Math.max(1, len * grow), h = f.w * (1 + 0.07 * Math.sin(clock.t / 65));
           g.save(); g.translate(f.x, f.y); g.rotate(ang); g.scale(-1, 1);
           g.globalAlpha = (f.a || 1) * (k > 0.72 ? 1 - (k - 0.72) / 0.28 : Math.min(1, k / 0.08));
-          if (f.glow) { g.shadowColor = f.glow; g.shadowBlur = 30; }
+          if (f.glow) { g.shadowColor = f.glow; g.shadowBlur = (30) * renderQuality.ratio; }
           try { g.drawImage(im, -w, -h / 2, w, h); } catch (e) { /* */ }
           g.restore(); return true;
         }
         const sc = k < 0.18 ? 0.55 + k / 0.18 * 0.53 : k < 0.3 ? 1.08 - (k - 0.18) / 0.12 * 0.08 : 1;
         const w = f.w * sc, h = w * im.naturalHeight / im.naturalWidth * (f.sy || 1), y = f.y - (f.rise || 0) * k;
         g.save(); g.globalAlpha = (f.a || 1) * (k > 0.7 ? 1 - (k - 0.7) / 0.3 : 1);
-        if (f.glow) { g.shadowColor = f.glow; g.shadowBlur = 26; }
+        if (f.glow) { g.shadowColor = f.glow; g.shadowBlur = (26) * renderQuality.ratio; }
         g.drawImage(im, f.x - w / 2, f.bottom ? y - h : y - h / 2, w, h); g.restore(); return true;
       });
       BV.projs = BV.projs.filter(p => { const k = (clock.t - p.t0) / p.ms; if (k >= 1) return false; drawProj(p, k); return true; });
@@ -5671,6 +6232,7 @@
 
   /* ---------- Запуск ---------- */
   let zoom = 1, panX = 0, panY = 0;
+  let renderQuality = null;
   function viewBox() {
     const vv = window.visualViewport;
     return {
@@ -5687,6 +6249,15 @@
     const viewW = v.w, viewH = v.h;
     const baseK = Math.min(viewW / W, viewH / H);
     const k = baseK * zoom;
+    if(renderQuality&&Number.isFinite(k)&&k>0){
+      const nav=window.navigator;
+      renderQuality.request({
+        screenScale:k,dpr:window.devicePixelRatio,viewportScale:window.visualViewport?.scale,
+        mobile:!!(window.Capacitor?.isNativePlatform?.()||window.matchMedia?.('(pointer: coarse)')?.matches),
+        memory:nav?.deviceMemory,cores:nav?.hardwareConcurrency
+      });
+    }
+
     if (!window.MBVkUi || !MBVkUi.fitStage(st, v, W, H, k, panX, panY)) {
       st.style.zoom = '';
       st.style.transformOrigin = 'center center';
@@ -5781,6 +6352,7 @@
   }
   window.addEventListener('load', async function () {
     cv = $('#cv'); g = cv.getContext('2d'); ui = $('#ui'); modal = $('#modal');
+    renderQuality = window.MBCanvasQuality.create(cv,g);
     setupPinch();
     fit();
     let fitTimer = 0;

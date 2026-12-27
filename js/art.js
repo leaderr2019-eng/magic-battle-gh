@@ -4,6 +4,9 @@
   const MB = window.MB, ART = {}, cache = {};
   MB.ART = ART;
   const OUT = '#3a2414';
+  const SG = window.MB_SPRITE_GEOMETRY;
+  const ABYSS_TUNE = SG.clean(window.MB_ABYSS_SPRITE_SETTINGS, window.MB_SPRITES);
+  ART.spriteRect = SG.rect; ART.idleLayout = SG.idleLayout; ART.hitSprite = SG.hit;
 
   /* ---------- Загрузка готовых спрайтов (2 фазы: старт → фон) ---------- */
   let POSE_OVR = {};
@@ -14,7 +17,9 @@
     const im = new Image();
     im.decoding = 'async';
     const m = window.MB_SPRITES[k], o = POSE_OVR[k] || {};
-    cache[k] = { img: im, w: m.w, h: m.h, ax: o.ax != null ? o.ax : m.ax, ay: o.ay != null ? o.ay : m.ay, s: o.s != null ? o.s : m.s };
+    const base = { ...m, ax: o.ax != null ? o.ax : m.ax, ay: o.ay != null ? o.ay : m.ay, s: o.s != null ? o.s : m.s };
+    const tuned = SG.resolve({[k]:base}, k, ABYSS_TUNE);
+    cache[k] = { img: im, ...tuned };
     im.src = 'assets/sprites/' + k + '.webp';
     return im;
   }
@@ -74,7 +79,7 @@
   // Префиксы спрайтов для старта: стартовые герои + глава 1 + босс
   const STARTER_HERO_ART = ['viking', 'knight'];
   const CH1_ENEMY_ART = ['mini_goblin', 'mini_wolf', 'mini_penek', 'en_hedgehog', 'golem'];
-  const ESSENTIAL_FX = ['hit', 'crit', 'heal', 'shield', 'coins', 'slam', 'rock', 'axe', 'wave', 'warcry', 'stun', 'cone', 'quill', 'quill_feather', 'hammer', 'orb'];
+  const ESSENTIAL_FX = ['celestia_light','sk_celestia_1','sk_celestia_2','sk_celestia_3','abyss_meteor', 'abyss_beam', 'abyss_impact', 'hit', 'crit', 'heal', 'shield', 'coins', 'slam', 'rock', 'axe', 'wave', 'warcry', 'stun', 'cone', 'quill', 'quill_feather', 'hammer', 'orb'];
   const POSES = ['idle', 'hit', 'defeat', 'attack', 'throw', 'special', 'victory', 'attack1', 'attack2'];
 
   function spriteKeysForArt(prefix) {
@@ -103,6 +108,7 @@
     }
     // глава 1 всегда
     CH1_ENEMY_ART.forEach(a => enemyArts.push(a));
+    Object.values(MB.ENEMIES).concat(Object.values(MB.BOSSES)).filter(d=>d.abyssSkill||d.abyssOnly).forEach(d=>enemyArts.push(d.art));
 
     const spriteKeys = [];
     const seen = {};
@@ -112,7 +118,7 @@
       });
     });
 
-    const bgs = ['fon_menu', 'fon_polyana'];
+    const bgs = ['fon_menu', 'fon_polyana', 'fon_abyss'];
     for (let i = 0; i < chMax; i++) {
       const bg = MB.CHAPTERS[i] && MB.CHAPTERS[i].bg;
       if (bg && bgs.indexOf(bg) < 0) bgs.push(bg);
@@ -176,12 +182,12 @@
   };
   ART.bg = k => cache['bg:' + k];
   // эффекты и снаряды из папки VFX
-  ART.FX_NAMES = ['axe', 'hammer', 'orb', 'pick', 'flask', 'rock', 'freeze', 'poison', 'curse', 'hit', 'slam', 'crit', 'heal', 'shield', 'coins', 'wave', 'ice', 'snowball', 'dragon_breath', 'spore', 'orbg', 'warcry', 'stun', 'arrow', 'shuriken', 'web', 'cone', 'bomb', 'quill', 'quill_feather', 'wisp_orb', 'wisp_orb_plain',
+  ART.FX_NAMES = ['celestia_light','sk_celestia_1','sk_celestia_2','sk_celestia_3','axe', 'hammer', 'orb', 'pick', 'flask', 'rock', 'freeze', 'poison', 'curse', 'hit', 'slam', 'crit', 'heal', 'shield', 'coins', 'wave', 'ice', 'snowball', 'dragon_breath', 'spore', 'orbg', 'warcry', 'stun', 'arrow', 'shuriken', 'web', 'cone', 'bomb', 'quill', 'quill_feather', 'wisp_orb', 'wisp_orb_plain',
     'sk_viking_1', 'sk_viking_2', 'sk_viking_3', 'sk_knight_1', 'sk_knight_2', 'sk_knight_3', 'sk_gnome_1', 'sk_gnome_2', 'sk_gnome_3', 'sk_witch_1', 'sk_witch_2', 'sk_witch_3',
-    'sk_wizard_1', 'sk_wizard_2', 'sk_wizard_3', 'sk_archer_1', 'sk_archer_2', 'sk_archer_3', 'sk_boar_1', 'sk_boar_2', 'sk_boar_3', 'sk_ninja_1', 'sk_ninja_2', 'sk_ninja_3', 'sk_burum_1', 'sk_burum_2', 'sk_burum_3', 'axe_gold', 'lich_orb', 'lich_vortex'];
+    'sk_wizard_1', 'sk_wizard_2', 'sk_wizard_3', 'sk_archer_1', 'sk_archer_2', 'sk_archer_3', 'sk_boar_1', 'sk_boar_2', 'sk_boar_3', 'sk_ninja_1', 'sk_ninja_2', 'sk_ninja_3', 'sk_burum_1', 'sk_burum_2', 'sk_burum_3', 'axe_gold', 'lich_orb', 'lich_vortex', 'abyss_meteor', 'abyss_beam', 'abyss_impact'];
   ART.fx = k => { const im = cache['fx:' + k]; return im && im.complete && im.naturalWidth ? im : null; };
   // передний план локации (прозрачный оверлей, рисуется поверх бойцов)
-  ART.FG_FILES = ['fon_polyana_fg_l', 'fon_polyana_fg_r', 'fon_shahta_fg_l', 'fon_shahta_fg_r', 'fon_mashroom_fg_l', 'fon_mashroom_fg_r', 'fon_cavetroll_fg_l', 'fon_cavetroll_fg_r', 'fon_crystaallsnow_fg_l', 'fon_crystaallsnow_fg_r', 'fon_lich_fg_b'];
+  ART.FG_FILES = ['fon_polyana_fg_l', 'fon_polyana_fg_r', 'fon_shahta_fg_l', 'fon_shahta_fg_r', 'fon_mashroom_fg_l', 'fon_mashroom_fg_r', 'fon_cavetroll_fg_l', 'fon_cavetroll_fg_r', 'fon_crystaallsnow_fg_l', 'fon_crystaallsnow_fg_r', 'fon_lich_fg_b', 'fon_abyss_fg_b'];
   ART.fg = k => cache['fg:' + k];
 
   // Canvas roundRect is unavailable in some older WebViews (including VK Play clients).
@@ -320,7 +326,7 @@
   // круглый портрет: стиль для блока .pt (обрезка спрайта через background)
   // ART.PT[key] = [sx, sy, zoom] — положение и масштаб рамки портрета (правится в редакторе «Портреты»)
   // зафиксированные вручную положения портретов (подобраны для видимости лиц) — значения по умолчанию, localStorage их может перекрывать
-  ART.PT_DEF = {viking:[64.57, 0, 0.94], viking_leg:[104, 84, 0.94], knight:[13.39, 14.63, 0.94], gnome:[46.95, 0, 0.94], witch:[0, 0, 0.7807], wizard:[0, 0, 0.8306], archer:[23.87, 0, 0.6899], boar:[68.76, 0, 0.8306], burum:[69, 19, 1.15], ninja:[64.41, 1.2, 0.7339], goblin:[37.45, 0, 0.7339], wolf:[0, 5.46, 0.7807], penek:[21.16, 26.99, 0.6899], kobold:[47.67, 0, 0.8306], bat:[145.03, 1.11, 0.8306], beetle:[17.61, 29.4, 0.7807], frog:[45.99, 0, 0.8306], mosquito:[0, 66.82, 0.8836], sporeling:[29.22, 60.26, 0.7339], trollkid:[19.77, 0, 0.7807], spider:[128.79, 70.7, 0.8306], shaman:[35.55, 0, 0.7807], imp:[18.48, 0, 0.7807], yeti:[31.77, 0, 0.8306], guard:[259.58, 0, 0.8276], hedgehog:[64.6, 90.05, 0.8836], rat:[9.62, 0, 0.7807], wisp:[36.57, 96.89, 0.7807], bear:[0, 0, 0.7339], shard:[18.32, 0, 0.7339], golem:[83.86, 0, 0.8836], kirka:[66.85, 5.4, 0.8306], king:[28.28, 0, 0.7807], troll:[162.54, 0, 0.8836], dragon:[12.22, 0, 0.8306], minotaur:[78, 14, 1.25], andoor:[75, 22, 1.25]};
+  ART.PT_DEF = {"viking":[64.57,0,0.94],"knight":[13.39,14.63,0.94],"gnome":[49.21108907320592,0,0.94],"witch":[0,0,0.7807],"wizard":[0,0,0.8306],"archer":[23.87,0,0.6899],"boar":[68.76,0,0.8306],"ninja":[58.424,6.455,0.719],"burum":[28.036,2.443,0.919],"celestia":[115.51868568044681,21.53635505193577,1.059],"goblin":[37.45,0,0.7339],"wolf":[0,5.46,0.7807],"penek":[21.16,26.99,0.6899],"kobold":[47.67,0,0.8306],"bat":[145.03,1.11,0.8306],"beetle":[17.61,29.4,0.7807],"frog":[45.99,0,0.8306],"mosquito":[0,66.82,0.8836],"sporeling":[29.22,60.26,0.7339],"trollkid":[19.77,0,0.7807],"spider":[128.79,70.7,0.8306],"shaman":[35.55,0,0.7807],"imp":[18.48,0,0.7807],"yeti":[31.77,0,0.8306],"guard":[259.58,0,0.8276],"hedgehog":[64.6,90.05,0.8836],"rat":[9.62,0,0.7807],"wisp":[36.57,96.89,0.7807],"bear":[0,0,0.7339],"shard":[18.32,0,0.7339],"abyss_goblin":[57.68,4.965,0.94],"abyss_imp":[35.522,0.436,0.94],"abyss_kobold":[72.009,18.468,0.94],"abyss_mosquito":[24.102,85.326,0.94],"abyss_rat":[44.006,0,0.884],"abyss_shard":[37.067,16.458,0.94],"abyss_spider":[157.425,70.567,0.831],"abyss_trollkid":[41.333,0,0.884],"abyss_yeti":[38.716,0,0.884],"abyss_bear":[0,62.275,1],"abyss_beetle":[44.999,69.112,0.884],"abyss_frog":[52.839,0,0.884],"abyss_hedgehog":[78.519,69.265,0.884],"abyss_hound":[0,76.63,1],"abyss_guardian":[60.98,68.96,1],"abyss_whisper":[86.11,1.015,1],"abyss_eater":[72.453,64.668,0.831],"golem":[83.86,0,0.8836],"kirka":[66.85,5.4,0.8306],"king":[28.28,0,0.7807],"troll":[162.54,0,0.8836],"dragon":[12.22,0,0.8306],"minotaur":[57.654,24.309,1.175],"andoor":[81.44,22.92,1.25],"abyss_archon":[175.912,34.017,1.418],"abyss_rift":[83.653,4.324,1.191],"viking_leg":[144.59651159749626,41.85579756936785,0.979]};
   ART.PT = {};
   try { ART.PT = JSON.parse(localStorage.getItem('magicbattle_pt_v1')) || {}; } catch (e) { ART.PT = {}; }
   ART.savePT = function () { try { localStorage.setItem('magicbattle_pt_v1', JSON.stringify(ART.PT)); } catch (e) { /* хранилище недоступно */ } };

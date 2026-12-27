@@ -1,0 +1,32 @@
+name: Release 1.8.7 isolated QA
+on:
+  push:
+    branches:
+      - release/1.8.7-abyss-launch-prep
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  isolated-qa:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - run: |
+          for f in js/*.js; do node --check "$f" || exit 1; done
+          node test/abyss-launch.test.js
+          node test/clan-limit.js
+          node test/tutorial-recovery.js
+          node TEST_BATTLE_MUSIC.js
+          node TEST_EXPEDITION_CANCEL.js
+          node test/release-187-compat.js
+          node --test tests/vkplay-ui.test.cjs
+      - run: npm install --no-save --package-lock=false playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/release-187-browser.cjs
+      - run: node tests/vkplay-ui-browser.cjs
+      - run: node tests/vkplay-canvas-browser.cjs
+      - run: node tests/equipment-dialog-browser.cjs

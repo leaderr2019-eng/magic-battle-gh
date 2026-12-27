@@ -20,7 +20,7 @@ class FakeAudio{
 const ctx={
   MB,Audio:FakeAudio,save:MB.newSave(),scene:{mode:'menu',bg:'fon_menu'},BV:null,campCh:1,
   clock:{speed:1},ui:{innerHTML:''},modal:{innerHTML:'',classList:{contains:()=>modalOn,remove:()=>{modalOn=false;}}},
-  SFX:{play(){}},ART:{url:k=>k,sprite:()=>({w:100,h:100}),skinScale:()=>1},
+  SFX:{play(){}},ART:{url:k=>k,sprite:()=>({w:100,h:100}),skinScale:()=>1,idleLayout:require('./js/sprite-geometry').idleLayout},
   T:a=>a,t:a=>a,chapterLoc:n=>MB.CHAPTERS[n-1].name,topbar:()=>'',pt:()=>'',freeTotal:()=>0,guideHint:()=>'',applyUILang(){},heroLoc:k=>k,I18N:{lang:'ru'},
   prep:null,openPrep(p){ctx.prep=p;p.enemies=p.type==='col'?MB.coliseumFloor(p.f):MB.stageEnemies(p.ch,p.st);modalOn=true;},
   persist(){},now:()=>new Date(),preloadSkillIcons:()=>Promise.resolve(),isBattleCleared:()=>true,

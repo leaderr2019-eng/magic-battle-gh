@@ -188,7 +188,34 @@
       ]
     }
   };
-  MB.HERO_ORDER = ['viking', 'knight', 'gnome', 'witch', 'wizard', 'archer', 'boar', 'ninja', 'burum'];
+  MB.HEROES.celestia = {
+    name:'Селестия', full:'Селестия', bioTitle:'Падшая звезда', role:'Божественный маг · урон и воскрешение', art:'celestia',
+    bio:['О её прошлом ничего не известно. Однажды над Асторией вспыхнул свет ярче солнца. С небес упала крылатая незнакомка, и удар расколол землю, открыв проход в Бездну.',
+      'У самого разлома путешественники обнаружили её без сознания. Откуда она пришла и почему оказалась здесь, никто не знает. Свет её посоха способен вернуть к жизни павших.'],
+    hp:156, atk:18.2, def:8, spd:10, crit:10, dodge:5, base:{ctrl:10},
+    skills:[
+      {name:'Луч небес',target:'enemy',mult:1,pose:'throw',proj:'celestia_light',desc:'100% Атаки по одной цели. Без перезарядки.'},
+      {name:'Небесный суд',target:'all',mult:1,teamHealRange:[5,10],pose:'special',proj:'celestia_light',big:true,cd:3,special:true,desc:'100% Атаки по всем врагам и лечение всех живых союзников на 5–10% их максимального здоровья (включая Селестию). Перезарядка: 3 хода.'},
+      {name:'Воскрешение',target:'fallen',revive:0.30,pose:'special',fx:'heal',cd:6,special:true,desc:'Возвращает одного павшего союзника с 30% максимального здоровья. Перезарядка: 6 ходов.'}
+    ]
+  };
+  MB.CELESTIA_PRICE=1600;
+  MB.fallenAllies=(b,u)=>b.units.filter(t=>t!==u&&t.side===u.side&&!t.alive&&t.hp===0);
+  MB.HERO_ORDER = ['viking', 'knight', 'gnome', 'witch', 'wizard', 'archer', 'boar', 'ninja', 'burum', 'celestia'];
+  // Public identity is a hero plus an explicit skin ID, never a URL.
+  MB.validAvatarSkin = (hero, skin) => MB.SKIN_PACKS.some(p => p.hero === hero && p.id === skin) ? skin : null;
+  MB.avatarHero = s => {
+    const unlocked = Array.isArray(s?.unlocked) ? s.unlocked : [];
+    return MB.HERO_ORDER.includes(s?.avatar) && unlocked.includes(s.avatar) ? s.avatar : unlocked.find(k => MB.HERO_ORDER.includes(k)) || 'viking';
+  };
+  MB.ownedActiveSkin = (s, hero) => {
+    const skin = s?.skinUse?.[hero];
+    return s?.unlocked?.includes(hero) && skin && s?.skins?.[hero] === skin ? MB.validAvatarSkin(hero, skin) : null;
+  };
+  MB.publicAvatarHero = p => MB.HERO_ORDER.includes(p?.avatar) ? p.avatar : 'viking';
+  MB.publicAvatarSkin = (p, hero = p?.avatar) => hero === p?.avatar ? MB.validAvatarSkin(hero, p?.avatarSkin) : null;
+  MB.avatarAppearance = s => { const avatar = MB.avatarHero(s); return { avatar, avatarSkin: MB.ownedActiveSkin(s, avatar) }; };
+
 
   /* ---------- Враги ---------- */
   // art: имя спрайтов (если есть), ph: параметры заглушки
@@ -223,6 +250,30 @@
     minotaur: { name: 'Минотавр Арены', art: 'minotaur', boss: true, hp: 300, atk: 16, def: 8, spd: 9, crit: 10, dodge: 5, melee: true, onHit: { stun: 0.15 }, mech: 'enrage', mechText: 'Слепая ярость: при здоровье ниже 50% ходит дважды за раунд, удары топором оглушают (15%).' },
     andoor: { name: 'Король Лич Андоор', art: 'lich', attackArt: ['attack1', 'attack2'], boss: true, size: 1.35, hp: 380, atk: 22, def: 12, spd: 10, crit: 12, dodge: 5, proj: 'lich_orb', proj2: 'lich_vortex', onHit: { curse: 0.3 }, skill: { type: 'shieldSelf', pct: 0.12, every: 4, name: 'Пелена тлена', poisonImmune: 2 }, mechText: 'Две атаки: шар тлена бьёт одного героя, вихрь душ — второй. Атаки проклинают (30%), каждые 4 хода ставит себе щит и получает иммунитет к яду на 2 хода.' }
   };
+  // Exclusive Abyss enemies: never used by existing campaign, event or clan compositions.
+  Object.assign(MB.ENEMIES,{
+    abyss_goblin:{...MB.ENEMIES.goblin,name:'Гоблин Бездны',art:'abyss_goblin',proj:'abyss_rock',abyssOnly:true,mechText:'Кристальная рогатка: выстрел по одному герою.'},
+    abyss_imp:{...MB.ENEMIES.imp,name:"Бесёнок Бездны",art:"abyss_imp",abyssOnly:true,mechText:"Пурпурный холод: дальняя атака, 20% шанс заморозить цель."},
+    abyss_kobold:{...MB.ENEMIES.kobold,name:"Кобольд Бездны",art:"abyss_kobold",abyssOnly:true,mechText:"Кристальная бомба: удар по всему отряду на 60% силы атаки."},
+    abyss_mosquito:{...MB.ENEMIES.mosquito,name:"Кровопийца Бездны",art:"abyss_mosquito",abyssOnly:true,mechText:"Поглощение крови: восстанавливает здоровье от атаки (50%)."},
+    abyss_rat:{...MB.ENEMIES.rat,name:"Рудная крыса Бездны",art:"abyss_rat",abyssOnly:true,mechText:"Вампирический укус: восстанавливает здоровье от атаки (40%)."},
+    abyss_shard:{...MB.ENEMIES.shard,name:"Аметистовый элементаль",art:"abyss_shard",abyssOnly:true,mechText:"Кристальный щит: каждые 4 хода щит на 15% здоровья; атаки могут заморозить цель (20%)."},
+    abyss_spider:{...MB.ENEMIES.spider,name:"Паук Бездны",art:"abyss_spider",abyssOnly:true,mechText:"Пурпурная паутина: дальняя атака, 20% шанс заморозить цель."},
+    abyss_trollkid:{...MB.ENEMIES.trollkid,name:"Троллёнок Бездны",art:"abyss_trollkid",abyssOnly:true,mechText:"Сокрушительная дубина: ближняя атака по одному герою."},
+    abyss_yeti:{...MB.ENEMIES.yeti,name:"Йети Бездны",art:"abyss_yeti",abyssOnly:true,mechText:"Удар кулаком: ближняя атака по одному герою."},
+    abyss_bear:{...MB.ENEMIES.bear,name:"Медведь Бездны",art:"abyss_bear",abyssOnly:true,mechText:"Сокрушительный удар: 12% шанс оглушить цель."},
+    abyss_beetle:{...MB.ENEMIES.beetle,name:"Обсидиановый жук",art:"abyss_beetle",abyssOnly:true,mechText:"Удар жвалами: ближняя атака по одному герою."},
+    abyss_frog:{...MB.ENEMIES.frog,name:"Лягушка-копейщик Бездны",art:"abyss_frog",abyssOnly:true,mechText:"Кристальное копьё: ближняя атака по одному герою."},
+    abyss_hedgehog:{...MB.ENEMIES.hedgehog,name:"Кристальный ёж",art:"abyss_hedgehog",abyssOnly:true,mechText:"Кристальные иглы: дальняя атака по одному герою."},
+    abyss_hound:{name:'Теневая гончая',art:'abyss_hound',hp:43,atk:12,def:3,spd:15,crit:10,dodge:10,melee:true,size:.80,abyssSkill:'hunt',mechText:'Охота из тени: каждый 3-й ход атакует героя с наименьшим процентом здоровья (145% силы атаки).'},
+    abyss_guardian:{name:'Обсидиановый страж',art:'abyss_guardian',hp:70,atk:11,def:8,spd:7,crit:5,dodge:0,melee:true,size:1.04,abyssSkill:'guard',mechText:'Обсидиановая броня: каждый 4-й ход атакует и получает щит на 12% своего максимального здоровья до следующего хода.'},
+    abyss_whisper:{name:'Шептун Бездны',art:'abyss_whisper',hp:38,atk:10,def:3,spd:11,crit:5,dodge:8,proj:'orb',size:.90,abyssSkill:'whisper',mechText:'Шёпот тьмы: каждый 3-й ход атакует весь отряд (65%) и при попадании проклинает на 2 хода. Проклятые получают на 25% больше урона.'},
+    abyss_eater:{name:'Пожиратель искр',art:'abyss_eater',hp:49,atk:11,def:4,spd:12,crit:7,dodge:5,proj:'orb',size:.82,abyssSkill:'drain',mechText:'Поглощение искр: каждый 3-й ход усиленный удар (120%) восстанавливает 30% фактического урона здоровью, не более 8% своего максимального здоровья.'}
+  });
+  Object.assign(MB.BOSSES,{
+    abyss_archon:{name:'Архонт Бездны',art:'abyss_archon',boss:true,hp:245,atk:16,def:9,spd:9,crit:8,dodge:2,melee:true,size:1.10,abyssSkill:'archon',reviveOnce:.15,mechText:'Казнь глубин: каждый 3-й ход удар по всему отряду (95%). Каждый 4-й ход после атаки щит на 10% здоровья до следующего хода. Возрождение Бездны: один раз за бой после смертельного урона возвращается с 15% максимального здоровья.'},
+    abyss_rift:{name:'Владыка Разлома',art:'abyss_rift',boss:true,hp:310,atk:18,def:8,spd:10,crit:10,dodge:3,proj:'orb',size:1.24,abyssSkill:'rift',reviveOnce:.15,mechText:'Разлом: каждый 3-й ход удар по всему отряду (90%) и запрет лечения на 1 ход при попадании. Ниже 50% здоровья сила всех атак повышается на 30%. Щитов нет. Возрождение Бездны: один раз за бой после смертельного урона возвращается с 15% максимального здоровья.'}
+  });
   MB.CHAPTERS = [
     { n: 1, name: 'Волшебная поляна', bg: 'fon_polyana', enemies: ['goblin', 'wolf', 'penek', 'hedgehog'], boss: 'golem', ore: 20, unlock: 'gnome' },
     { n: 2, name: 'Заброшенная шахта', bg: 'fon_shahta', enemies: ['kobold', 'bat', 'beetle', 'rat'], boss: 'kirka', ore: 30, unlock: 'witch' },
@@ -552,7 +603,7 @@
     if (it.customName) return it.customName;
     if (it.slot === 'amulet') return MB.AMULETS[it.amu].name;
     if (it.slot === 'weapon') {
-      const w = { viking: 'Топоры', knight: 'Меч', gnome: 'Молот', witch: 'Черпак', wizard: 'Посох', archer: 'Лук', boar: 'Булава', ninja: 'Кинжалы', burum: 'Посох' };
+      const w = { viking: 'Топоры', knight: 'Меч', gnome: 'Молот', witch: 'Черпак', wizard: 'Посох', archer: 'Лук', boar: 'Булава', ninja: 'Кинжалы', burum: 'Посох', celestia:'Небесный посох' };
       return w[heroKey] || 'Оружие';
     }
     return MB.SLOT_NAME[it.slot];
@@ -654,7 +705,7 @@
   };
   MB.findItem = function (save, id) { return save.bag.find(i => i.id === id); };
   MB.ownerOf = function (save, id) {
-    for (const k of MB.HERO_ORDER) for (const sl of MB.SLOTS) if (save.heroes[k].equip[sl] === id) return k;
+    for (const k of MB.HERO_ORDER) for (const sl of MB.SLOTS) if (save.heroes[k]?.equip?.[sl] === id) return k;
     return null;
   };
   MB.usedPts = function (h) { let u = 0; for (const k in h.tr) u += h.tr[k][0] + h.tr[k][1] + h.tr[k][2]; return u; };
@@ -781,7 +832,7 @@
       const a = actions[i++], u = t.unit;
       if (!a || a[0] !== u.id || !Number.isInteger(a[1]) || a[1] < 0 || a[1] > 2 || u.cds[a[1]] > 0) throw Error('illegal_action');
       const sk = u.skills[a[1]], id = a[2], target = MB.unit(b, id);
-      if (id != null && (!target || !target.alive || (sk.target === 'enemy' && target.side !== 'enemy') || (sk.target === 'ally' && target.side !== 'hero'))) throw Error('illegal_target');
+      if(sk.target==='fallen'){if(!MB.fallenAllies(b,u).includes(target))throw Error('illegal_target');} else if (id != null && (!target || !target.alive || (sk.target === 'enemy' && target.side !== 'enemy') || (sk.target === 'ally' && target.side !== 'hero'))) throw Error('illegal_target');
       MB.act(b, u, a[1], id);
     }
     if (i !== actions.length || (!fled && !b.result) || guard >= 1000) throw Error('incomplete_or_extra_actions');
@@ -795,6 +846,7 @@
   MB.alive = alive;
   function snap(u) {
     const out = { hp: u.hp, shield: Math.max(u.shield||0,u.petShield||0), alive: u.alive, st: Object.keys(u.st).filter(k => u.st[k].dur > 0 || k === 'enrage' || k === 'rage' || k === 'freeze' || k === 'stun') };
+    if(u.reviveUsed)out.reviveUsed=true;
     if (u.st.burn?.dur > 0) out.burn = {stacks:u.st.burn.stacks,dur:u.st.burn.dur};
     return out;
   }
@@ -825,7 +877,13 @@
       dmg-=absorbed;if(!t.shield)t.shieldDur=0;
     }
     t.hp = Math.max(0, t.hp - dmg);
-    if (t.hp <= 0) { t.alive = false; t.st = {}; t.shield = 0; delete t.petShield; }
+    if (t.hp <= 0) {
+      t.alive=false;t.st={};t.shield=0;t.shieldDur=0;delete t.petShield;
+      // Central lethal-damage path: strikes, DoT and pet hits all obey the same one-use rule.
+      if(t.side==='enemy'&&t.boss&&t.def0.reviveOnce&&!t.reviveUsed){
+        t.reviveUsed=true;t.hp=Math.max(1,Math.round(t.maxHp*t.def0.reviveOnce));t.alive=true;t.freezeImmune=0;t.nextCrit=false;
+      }
+    }
     else if (t.def0.mech === 'enrage' && !t.st.enrage && t.hp < t.maxHp / 2) t.st.enrage = { dur: 99 };
     if (t.alive && t.rageCap && !t.rageUsed && !t.st.rage && t.hp <= t.maxHp * MB.EVENT.rageHp) t.st.rage = { dur: 99 };
     return absorbed;
@@ -833,12 +891,12 @@
   function poisonParameters(t, src) {
     return {
       pct: Math.min((t.boss ? 0.03 : 0.08) * (src ? src.supPow : 1), t.boss ? 0.05 : 0.12),
-      cap: src && src.side === 'hero' ? Math.max(1, Math.round(src.atk * 10)) : 0
+      cap: src && src.side === 'hero' ? Math.max(1, Math.round(src.atk * 10)) : 0, abyssDot: src?.abyssDot || 1
     };
   }
   function periodBase(t, st) {
     const raw = Math.max(1, Math.round(t.maxHp * st.pct));
-    return st.cap > 0 ? Math.min(raw, st.cap) : raw;
+    return Math.max(1,Math.round((st.cap > 0 ? Math.min(raw, st.cap) : raw)*(st.abyssDot||1)));
   }
   function applyStatus(b, t, type, dur, src) {
     if (!t.alive) return false;
@@ -867,7 +925,7 @@
     // Ярость усиливает удар ДО вычитания брони, а не умножает уже сведённый к единице урон.
     // Высокая броня по-прежнему даёт пользу. Минимум — 25% базового удара ДО уклонения/блока.
     let dmg = raw - t.def * (1 - a.pierce / 100) / 2;
-    dmg = Math.max(newLich ? raw * MB.CLAN_LICH.minDamagePct : 1, dmg) * (0.9 + b.rng() * 0.2);
+    dmg = Math.max(newLich ? raw * MB.CLAN_LICH.minDamagePct : a.def0.abyssSkill ? raw * .12 : 1, dmg) * (0.9 + b.rng() * 0.2);
     if (crit) dmg *= a.perks.critMult || 2;
     if (lich && !newLich) dmg *= MB.clanRageMultiplier(b.round);
     if ((!b.clanBoss || b.clanProtocol >= 6) && a.key === 'ninja' && a.st.stance?.dur > 0) dmg *= 2;
@@ -877,11 +935,11 @@
     if (t.boss && a.bossDmg) dmg *= 1 + a.bossDmg / 100;
     if (t.block && !t.st.freeze && !t.st.stun && b.rng() * 100 < t.block) { dmg *= 0.5; r.block = true; }
     dmg = Math.max(1, Math.round(dmg));
-    r.absorbed = dealDamage(b, t, dmg); r.dmg = dmg; r.crit = crit; r.dead = !t.alive;
+    const usedBefore=!!t.reviveUsed; r.absorbed = dealDamage(b, t, dmg); r.reborn=!usedBefore&&!!t.reviveUsed; r.dmg = dmg; r.crit = crit; r.dead = !t.alive;
     if (a.def0.lifesteal && a.alive) { const h = Math.min(a.maxHp - a.hp, Math.round(dmg * a.def0.lifesteal)); if (h > 0) { a.hp += h; r.steal = { id: a.id, amt: h, snap: snap(a) }; } }
-    if (t.alive && o.status && applyStatus(b, t, o.status.type, o.status.dur, a)) r.status = o.status.type;
-    if (t.alive && !r.status && a.stun && b.rng() * 100 < a.stun && applyStatus(b, t, 'stun', 1, a)) r.status = 'stun';
-    if (t.alive && !r.status && a.anti && applyStatus(b, t, 'noheal', MB.EVENT.noHealTurns, a)) r.status = 'noheal';
+    if (t.alive && !r.reborn && o.status && applyStatus(b, t, o.status.type, o.status.dur, a)) r.status = o.status.type;
+    if (t.alive && !r.reborn && !r.status && a.stun && b.rng() * 100 < a.stun && applyStatus(b, t, 'stun', 1, a)) r.status = 'stun';
+    if (t.alive && !r.reborn && !r.status && a.anti && applyStatus(b, t, 'noheal', MB.EVENT.noHealTurns, a)) r.status = 'noheal';
     r.snap = snap(t);
     return r;
   }
@@ -891,7 +949,7 @@
     if(!MB.validPetSnapshot(b.pet)||b.result||!b.round||b.petRoundDone===b.round)return null;
     b.petRoundDone=b.round;
     if(!alive(b,'hero').length||!alive(b,'enemy').length)return null;
-    const def=MB.PETS[b.pet.key], mass=(++b.petTurns%3===0), amount=MB.petValue(b.pet.key,b.pet.level,mass);
+    const def=MB.PETS[b.pet.key], mass=(++b.petTurns%3===0), amount=Math.round(MB.petValue(b.pet.key,b.pet.level,mass)*(b.abyssPet||1));
     const results=[];
     // Expire the previous pet barrier before applying a fresh barrier (not the ordinary hero shield).
     for(const u of b.units)if(u.petShield){u.petShield=0;results.push({id:u.id,kind:'expire',snap:snap(u)});}
@@ -905,13 +963,27 @@
       else if(def.role==='shield'){t.petShield=n;}
       else {
         n=Math.max(1,Math.round(n-Math.max(0,t.def||0)*0.25));
-        const hp=t.hp,absorbed=dealDamage(b,t,n);
-        results.push({id:t.id,kind:'hit',amt:hp-t.hp,absorbed,snap:snap(t)});continue;
+        const hp=t.hp,used=!!t.reviveUsed,absorbed=dealDamage(b,t,n),reborn=!used&&!!t.reviveUsed;
+        results.push({id:t.id,kind:'hit',amt:reborn?hp:hp-t.hp,absorbed,reborn,snap:snap(t)});continue;
       }
       results.push({id:t.id,kind:def.role,amt:n,snap:snap(t)});
     }
     checkEnd(b);
     return {t:'pet',key:b.pet.key,level:b.pet.level,mass,results};
+  }
+  // Abyss environmental damage: direct loss of current HP, never absorbed by shields.
+  function abyssInfectionTurn(b){
+    const rate=b.abyssInfection;
+    if((rate!==.05&&rate!==.10)||b.result||!b.round||b.abyssInfectionRoundDone===b.round)return null;
+    b.abyssInfectionRoundDone=b.round;
+    if(!alive(b,'hero').length||!alive(b,'enemy').length)return null;
+    const results=[];
+    for(const u of alive(b,'hero')){
+      const dmg=Math.min(u.hp,Math.max(1,Math.round(u.maxHp*rate)));
+      u.hp-=dmg;if(u.hp<=0){u.hp=0;u.alive=false;}
+      results.push({t:'tick',effect:'abyss_infection',id:u.id,dmg,dead:!u.alive,snap:snap(u)});
+    }
+    checkEnd(b);return {unit:null,events:results,skip:true,infection:true};
   }
   // Начало хода: возвращает {unit, events, skip}; питомец является отдельным авто-событием.
 
@@ -922,6 +994,8 @@
       if (!b.queue.length) {
         const pet=petTurn(b);
         if(pet)return {unit:null,events:[pet],skip:true,pet:true};
+        const infection=abyssInfectionTurn(b);if(infection)return infection;
+        if(b.abyssPet && b.round>=150){b.result='lose';return null;}
         if (b.clanBoss && b.round >= MB.CLAN_ROUND_LIMIT) { b.result = 'limit'; return null; }
         buildQueue(b);
       }
@@ -974,17 +1048,19 @@
     const foes = alive(b, u.side === 'hero' ? 'enemy' : 'hero'), mates = alive(b, u.side);
     let targets = [];
     if (sk.target === 'enemy') { const t = U(b, targetId); targets = [t && t.alive ? t : foes[0]]; }
+    else if (sk.target === 'fallen') { const t=U(b,targetId); if(!u.alive||b.result||u.cds[si]>0||!MB.fallenAllies(b,u).includes(t))throw Error('illegal_resurrection'); targets=[t]; }
     else if (sk.target === 'all') targets = foes;
     else if (sk.target === 'ally') { const t = U(b, targetId); targets = [t && t.alive ? t : u]; }
     else if (sk.target === 'team') targets = mates;
     else targets = [u];
     ev.targets = targets.map(t => t.id);
-    ev.friendly = sk.target === 'ally' || sk.target === 'team' || sk.target === 'self';
+    ev.friendly = sk.target === 'ally' || sk.target === 'team' || sk.target === 'self' || sk.target === 'fallen';
     targets.forEach(t => {
       if (sk.mult) {
         const status = sk.reinforceBurn && t.st.burn?.dur > 0 ? {type:'burn',dur:MB.BURN.duration} : sk.status;
         res.push(strike(b, u, t, sk.mult, {special:sk.special, alwaysCrit:sk.alwaysCrit, status}));
       }
+      else if (sk.revive) { t.hp=Math.max(1,Math.round(t.maxHp*sk.revive));t.alive=true;t.st={};t.shield=0;t.shieldDur=0;delete t.petShield;t.freezeImmune=0;t.nextCrit=false;b.queue=b.queue.filter(id=>id!==t.id);res.push({id:t.id,kind:'revive',amt:t.hp,snap:snap(t)}); }
       else if (sk.heal) { if (t.st.noheal) { res.push({ id: t.id, kind: 'heal', amt: 0, blocked: true, snap: snap(t) }); } else { const h = Math.min(t.maxHp - t.hp, Math.round(t.maxHp * sk.heal * u.supPow)); t.hp += h; res.push({ id: t.id, kind: 'heal', amt: h, snap: snap(t) }); } }
       else if (sk.shield) { const s = Math.round(t.maxHp * sk.shield * u.supPow); t.shield = Math.max(t.shield, s); t.shieldDur = 3; res.push({ id: t.id, kind: 'shield', amt: s, snap: snap(t) }); }
       else if (sk.status) {
@@ -996,6 +1072,17 @@
     if (sk.mult && u.alive && u.extra && b.rng() * 100 < u.extra) {
       const left = alive(b, u.side === 'hero' ? 'enemy' : 'hero');
       if (left.length) { const t = targets[0].alive ? targets[0] : left[0], r = strike(b, u, t, u.skills[0].mult, {}); r.extra = true; res.push(r); ev.extra = true; }
+    }
+    if(sk.teamHealRange&&u.alive){
+      // A single seeded percentage per cast, shared by living allies. No support multiplier.
+      const [lo,hi]=sk.teamHealRange,pct=lo+Math.min(hi-lo,Math.floor(b.rng()*(hi-lo+1)));
+      ev.healPct=pct;
+      for(const t of alive(b,u.side)){
+        if(t.hp>=t.maxHp)continue;
+        if(t.st.noheal){res.push({id:t.id,kind:'heal',amt:0,blocked:true,snap:snap(t)});continue;}
+        const h=Math.min(t.maxHp-t.hp,Math.round(t.maxHp*pct/100));t.hp+=h;
+        if(h>0)res.push({id:t.id,kind:'heal',amt:h,snap:snap(t)});
+      }
     }
     if (sk.cd) u.cds[si] = sk.cd + 1;
     endTurn(b, u); ev.self = snap(u);
@@ -1026,6 +1113,35 @@
         res.push({id:u.id,kind:'shield',amt:u.shield,snap:snap(u)});
       }
       endTurn(b,u); ev.self = snap(u); checkEnd(b); return ev;
+    }
+    if(d.abyssSkill && heroes.length){
+      const type=d.abyssSkill,third=u.turns%3===0,fourth=u.turns%4===0;
+      const weakest=heroes.slice().sort((x,y)=>x.hp/x.maxHp-y.hp/y.maxHp||x.slot-y.slot)[0];
+      let ts=[pick()],mult=1,status=null,shield=0,drain=false;
+      const special=(name,fx)=>{ev.skill.name=name;ev.skill.special=true;ev.skill.big=true;if(fx){ev.skill.fx=fx;ev.skill.melee=false;delete ev.skill.proj;}};
+      if(type==='hunt'&&third){ts=[weakest];mult=1.45;special('Охота из тени');}
+      if(type==='guard'&&fourth){shield=.12;special('Обсидиановая броня');}
+      if(type==='whisper'&&third){ts=heroes.slice();mult=.65;status={type:'curse',dur:2};special('Шёпот тьмы');}
+      if(type==='drain'&&third){mult=1.2;drain=true;special('Поглощение искр');}
+      if(type==='archon'){
+        if(third){ts=heroes.slice();mult=.95;special('Казнь глубин','abyss_meteor');}
+        if(fourth){shield=.10;if(!third)special('Рунная броня');}
+      }
+      if(type==='rift'){
+        if(third){ts=heroes.slice();mult=.90;status={type:'noheal',dur:1};special('Разлом','abyss_ray');}
+        if(u.hp<u.maxHp*.5){mult*=1.30;if(!third)special('Ярость Разлома');}
+      }
+      ev.targets=ts.map(t=>t.id);
+      for(const t of ts){
+        const before=t.hp,r=strike(b,u,t,mult,{special:ev.skill.special,status});
+        if(drain&&!r.dodge&&!u.st.noheal){
+          const h=Math.min(u.maxHp-u.hp,Math.round((before-t.hp)*.3),Math.round(u.maxHp*.08));
+          if(h>0){u.hp+=h;r.steal={id:u.id,amt:h,snap:snap(u)};}
+        }
+        res.push(r);
+      }
+      if(shield){u.shield=Math.round(u.maxHp*shield);u.shieldDur=1;res.push({id:u.id,kind:'shield',amt:u.shield,snap:snap(u)});}
+      endTurn(b,u);ev.self=snap(u);checkEnd(b);return ev;
     }
     if (u.st.rage && !u.rageUsed && heroes.length && b.rng() < MB.EVENT.rageChance) {      // событие: Ярость — 3 удара подряд за ход
       u.rageUsed = true; delete u.st.rage;
@@ -1072,8 +1188,10 @@
     const foes = alive(b, 'enemy'), mates = alive(b, 'hero');
     const weakest = foes.slice().sort((x, y) => x.hp - y.hp)[0];
     const hurt = mates.slice().sort((x, y) => x.hp / x.maxHp - y.hp / y.maxHp)[0];
+    const ri=u.skills.findIndex(sk=>sk.revive); const fallen=MB.fallenAllies(b,u);
+    if(ri>=0&&!u.cds[ri]&&fallen.length)return {si:ri,target:fallen.slice().sort((a,b)=>b.maxHp-a.maxHp)[0].id};
     for (let i = 1; i < 3; i++) {
-      const sk = u.skills[i]; if (u.cds[i] > 0) continue;
+      const sk = u.skills[i]; if(sk.revive)continue; if (u.cds[i] > 0) continue;
       if (sk.heal) { if (hurt.hp / hurt.maxHp < 0.6) return { si: i }; continue; }
       if (sk.shield) { if (hurt.hp / hurt.maxHp < 0.6 && hurt.shield <= 0) return { si: i, target: hurt.id }; continue; }
       if (sk.status && !sk.mult) {
