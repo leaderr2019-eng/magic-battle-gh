@@ -1541,3 +1541,388 @@ html.vkplay-ui-safe .act.cd b { color: #cfcbc2; }
   object-fit: contain;
   flex: none;
 }
+
+/* Seasonal Abyss. Portal matches the existing cave in the camp. */
+.abyss-portal{position:absolute;left:1035px;top:302px;width:144px;height:176px;display:block;background:none;border:0;cursor:pointer;z-index:5;pointer-events:auto;color:#fbeac7;font:800 21px 'Fira Sans', 'PT Sans',sans-serif;outline-offset:3px}
+.abyss-portal-light{position:absolute;inset:12% 0 0;background:radial-gradient(ellipse at 60% 65%,#e466ff3b 0%,#b83fe328 27%,transparent 69%);filter:blur(8px);animation:abyss-glow 3.8s ease-in-out infinite;pointer-events:none}
+.abyss-portal:hover .abyss-portal-light,.abyss-portal:focus-visible .abyss-portal-light{background:radial-gradient(ellipse,#ec9cff87 0%,#9f43eb55 24%,transparent 70%)}
+@keyframes abyss-glow{0%,100%{opacity:.55}50%{opacity:1}}
+.abyss-portal-label{position:absolute;bottom:0;left:3px;right:3px;display:flex;align-items:center;justify-content:center;flex-direction:column;padding:7px 8px 6px;border:2px solid #bc9159;border-radius:9px;background:linear-gradient(180deg,#51314e,#261b32);box-shadow:0 3px 4px #000b, inset 0 1px 2px #e3b57c54;text-shadow:0 2px #241629}
+.abyss-portal-label small{font-size:12px;font-weight:700;color:#e3c2fa;line-height:1.2}
+.abyss-page{position:absolute;inset:66px 20px 20px;display:flex;flex-direction:column;gap:14px;color:#f8eaca;font-family:'Fira Sans','PT Sans',sans-serif}
+.abyss-page *{box-sizing:border-box}
+.abyss-top{display:flex;align-items:center;gap:14px;padding:12px 17px;border-radius:13px;border:2px solid #a68a5e;background:linear-gradient(100deg,#282037ed,#422b46ed 50%,#251e32ed);box-shadow:0 5px 15px #110b1b8c,inset 0 0 0 2px #17131b}
+.abyss-top h2{font-size:32px;line-height:1;margin:0 0 5px;color:#ffdca5;text-shadow:0 2px 2px #180c19}.abyss-top p{font-size:15px;margin:0;color:#d4bdc9}
+.abyss-meter{flex:1;margin:0 10px 0 25px;min-width:0}.abyss-meter>div:first-child{display:flex;justify-content:space-between;font-size:15px;margin-bottom:8px;align-items:center;gap:10px}.abyss-meter b{color:#ffe0a4;font-size:18px}.abyss-meter span{color:#cdb8de;font-variant-numeric:tabular-nums}
+.abyss-meter-track{height:13px;background:#171321;border:1px solid #8e6d9d;border-radius:20px;overflow:hidden}.abyss-meter-track i{height:100%;display:block;background:linear-gradient(90deg,#9e53be,#df9fff);border-radius:20px;box-shadow:0 0 12px #d68bf0}
+.abyss-columns{flex:1;min-height:0;display:grid;grid-template-columns:1.34fr 1fr;gap:15px}
+.abyss-map,.abyss-prep{min-width:0;min-height:0;border:2px solid #ae8c5c;border-radius:15px;overflow:hidden;box-shadow:0 5px 16px #0e0913aa,inset 0 0 0 2px #291b27;display:flex;flex-direction:column;padding:17px}
+.abyss-map{background:linear-gradient(180deg,#231e30e6 0%,#21182b98 43%,#20172de8 80%,#251d30f9),url('assets/bg/fon_cavetroll.jpg') center/cover}
+.abyss-prep{background:linear-gradient(160deg,#413044f7,#211b2bee 68%,#382938f5)}
+.abyss-map-head,.abyss-prep-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.abyss-map-head h3,.abyss-prep-head h3{margin:0 0 3px;font-size:26px;color:#ffddaa;text-shadow:0 2px #22142b}
+.abyss-map-head span,.abyss-prep-head>div>span{font-size:15px;color:#dac4e2}
+.abyss-sectors{display:grid;grid-template-columns:repeat(10,1fr);gap:6px;margin:16px 0 10px}
+.abyss-sector{height:38px;border:1px solid #7d6696;border-radius:7px;background:linear-gradient(#49334f,#292033);color:#e1cce9;font-size:18px;font-weight:800;cursor:pointer}
+.abyss-sector.active{border:2px solid #f9d895;box-shadow:0 0 9px #f4c77876;color:#ffe7b0;background:linear-gradient(#8d536e,#54334b)}
+.abyss-sector.done{color:#a7e8b3;border-color:#629a65}
+.abyss-path{position:relative;display:grid;flex:1;align-content:center;grid-template-columns:repeat(5,1fr);grid-template-rows:repeat(2,minmax(104px,1fr));gap:18px 5px;padding:10px 5px;min-height:245px}
+.abyss-path:before{content:'';position:absolute;inset:25% 7% 25%;border-top:4px dashed #c1a29165;border-bottom:4px dashed #c1a29165;border-right:4px dashed #c1a29165;border-radius:0 24px 24px 0;pointer-events:none}
+.abyss-node{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;text-shadow:0 2px 2px #140b1b;text-align:center;z-index:1}
+.abyss-node:nth-child(n+6){grid-row:2}.abyss-node:nth-child(6){grid-column:5}.abyss-node:nth-child(7){grid-column:4}.abyss-node:nth-child(8){grid-column:3}.abyss-node:nth-child(9){grid-column:2}.abyss-node:nth-child(10){grid-column:1}
+.abyss-node-orb{width:72px;height:72px;display:grid;place-items:center;border:3px solid #7c6e8e;border-radius:50%;background:radial-gradient(circle at 38% 30%,#59506b,#2d2238 73%);box-shadow:0 4px 5px #0d0813ce,inset 0 0 0 3px #20182d;color:#ddc5f3;position:relative}
+.abyss-node-orb svg,.abyss-node-orb .mb-ic{width:35px;height:35px;opacity:.8}.abyss-node .pt{box-shadow:none;margin:0}.abyss-node b{font-size:22px;line-height:1.1}.abyss-node small{font-size:12px;font-weight:800;color:#e1c3e6;line-height:1.1;min-height:14px}
+.abyss-node.locked:not(.boss) .abyss-node-orb{filter:saturate(.6);opacity:.83}.abyss-node.locked b{color:#b4a1bb}
+.abyss-node.boss .abyss-node-orb{border-color:#b38856;background:radial-gradient(#945c69,#40212d);box-shadow:0 4px 6px #000a,inset 0 0 0 3px #2c1729}
+.abyss-node.blessing .abyss-node-orb{border-color:#c49bd8}.abyss-node.next .abyss-node-orb{border-color:#ffe2a2;box-shadow:0 0 20px #ecb5eeaa,inset 0 0 0 3px #6b3b76;background:radial-gradient(#ad68cb,#4e2c6e)}.abyss-node.next b,.abyss-node.next small{color:#ffe1a0}
+.abyss-node.passed .abyss-node-orb{border-color:#80bf84;background:radial-gradient(#4b7f68,#283d3a)}.abyss-node.passed b{color:#b4f0ba}.abyss-rune{font-size:39px;font-weight:800;line-height:1}
+.abyss-map-reward{margin-top:11px;display:flex;align-items:center;gap:10px;padding:12px;border:1px solid #987a58;border-radius:10px;background:#241b2de8;font-size:14px;min-height:76px}.abyss-map-reward>span:first-child{max-width:145px;color:#cdb2d5}
+.abyss-loot{display:flex;align-items:center;gap:9px;min-width:0;line-height:1.25;color:#ffe2ac;text-align:left}.abyss-loot img{width:46px;height:46px;object-fit:contain;flex:none}.abyss-loot b{font-size:16px}.abyss-claimed{color:#a8e6a3;margin-left:auto;font-size:13px}
+.abyss-free{font-size:14px;font-weight:800;color:#b9ecbb;background:#2c62464d;border:1px solid #70ad83;border-radius:20px;padding:5px 9px;white-space:nowrap}
+.abyss-enemies{display:flex;justify-content:center;gap:13px;margin:10px 0 9px;padding:9px 5px;background:#16122174;border:1px solid #67506d;border-radius:10px;min-height:99px}
+.abyss-enemy{width:30%;display:flex;flex-direction:column;align-items:center;gap:4px;text-align:center;font-size:12px;font-weight:800;line-height:1.2}.abyss-enemy .pt{margin:0}
+.abyss-power{font-size:13px;text-align:center;color:#d0bada;margin:0 0 10px;line-height:1.4}.abyss-power b{color:#ffdaa4}
+.abyss-sub{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:15px;line-height:1.25;margin:2px 0 7px}.abyss-sub span{color:#c6a9cf;font-size:12px}
+.abyss-heroes{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px;max-height:160px;overflow:auto;padding:2px;scrollbar-color:#9c7aa9 #2e213b}
+.abyss-hero{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:0;height:74px;padding:3px;background:#231a30;border:1px solid #67516e;border-radius:8px;color:#e7d8ed;font:600 11px 'Fira Sans',sans-serif;cursor:pointer;gap:3px}.abyss-hero.selected{border:2px solid #d5b875;background:#4f3c48}.abyss-hero.unavailable{opacity:.45;cursor:default}.abyss-hero>span:last-child{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.abyss-hero i{position:absolute;top:3px;left:4px;border:1px solid #e8dfb2;background:#438657;border-radius:20px;color:#fff4d0;font-style:normal;width:18px;height:18px;line-height:16px;font-weight:800}
+.abyss-prep .pet-prep{margin:7px 0 0;min-height:32px;height:36px;font-size:12px;background:#433451a1;gap:5px}.abyss-prep .pet-prep img{width:30px;height:30px}
+.abyss-bonuses{margin-top:auto;padding-top:9px}.abyss-link{background:none;border:0;text-decoration:underline;color:#dbc1fa;cursor:pointer;font:600 13px 'Fira Sans',sans-serif}
+.abyss-blessing-row{display:flex;gap:5px;align-items:center;min-height:36px;color:#c3a9d2;font-size:12px;background:#1a14247d;padding:5px;border-radius:6px}
+.abyss-blessing-mini{height:30px;display:flex;align-items:center;gap:3px;background:#45304d;border:1px solid #956da7;border-radius:6px;padding:2px 5px;color:#fce0af;cursor:pointer}.abyss-blessing-mini img,.abyss-blessing-mini svg,.abyss-blessing-mini .mb-ic{width:22px;height:22px;object-fit:contain}
+.abyss-go{width:100%;margin-top:10px;min-height:47px;font-size:22px}
+.abyss-complete{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;text-align:center}.abyss-complete h3{font-size:28px;color:#ffe2ac;margin:0}.abyss-complete img{width:120px;height:120px;object-fit:contain}.abyss-complete b{color:#f4ce81;font-size:22px}.abyss-complete p{font-size:16px;max-width:340px}
+.abyss-modal{width:800px;background:linear-gradient(145deg,#583953,#302239);border-color:#b99765;color:#fbe4bc}.abyss-modal-copy{text-align:center;font-size:18px;margin:8px 0 18px}.abyss-offers{display:grid;grid-template-columns:repeat(3,1fr);gap:13px}
+.abyss-offer{background:radial-gradient(ellipse at 50% 20%,#745180,#35253e 75%);border:2px solid #ae8b61;border-radius:12px;min-height:200px;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:14px;gap:12px;color:#ffdfaa;font-family:'Fira Sans',sans-serif;cursor:pointer;box-shadow:0 4px 5px #171020;transition:filter .15s,transform .15s}.abyss-offer:hover{filter:brightness(1.25);transform:translateY(-3px)}.abyss-offer>span{display:grid;place-items:center;width:78px;height:78px;border:2px solid #bd8ed2;border-radius:50%;background:#34223e;box-shadow:0 0 18px #b96de76b}.abyss-offer img,.abyss-offer svg,.abyss-offer .mb-ic{width:54px;height:54px;object-fit:contain}.abyss-offer b{font-size:20px}.abyss-offer small{font-size:14px;color:#ead6e8}
+.abyss-result{text-align:center}.abyss-result h3{font-size:24px;margin:10px 0}.abyss-result p{font-size:17px}.abyss-result-reward{display:flex;flex-direction:column;align-items:center;gap:10px}.abyss-result-reward .abyss-loot{color:#493026}.abyss-rank-row{display:flex;align-items:center;gap:12px;padding:12px;background:#fff2ca;border:1px solid #927549;border-radius:8px}.abyss-rank-row strong{margin-left:auto;color:#753e8b}.abyss-rules p{font-size:18px;line-height:1.45;margin:10px 0}.abyss-bonus-list>div{display:flex;align-items:center;gap:10px;border-bottom:1px solid #bca181;padding:8px}.abyss-bonus-list>div:last-child{border:0}.abyss-bonus-list img,.abyss-bonus-list svg,.abyss-bonus-list .mb-ic{width:34px;height:34px;object-fit:contain}.abyss-bonus-list span{margin-left:auto}
+
+.abyss-hero{height:68px}.abyss-hero .pt{flex-shrink:0}.abyss-heroes{max-height:146px}.abyss-prep{padding:14px}.abyss-portal{z-index:6}.exp-cancel.btn{min-width:82px;min-height:30px;font-size:12px;padding:3px 8px}
+
+/* Abyss v1.8.1 — open cavern, left party, current enemies, independent vertical depth rail. */
+.abyss-page{inset:66px 16px 16px;gap:12px}
+.abyss-top{padding:10px 16px}
+.abyss-top h2{font-size:27px}
+.abyss-descent{display:grid;grid-template-columns:310px minmax(0,1fr) 318px 116px;gap:12px;flex:1;min-height:0}
+.abyss-ally-panel,.abyss-foe-panel,.abyss-rail{border:2px solid #b49a7a;background:linear-gradient(145deg,#392341f5,#201628ed 58%,#38243bf5);border-radius:13px;box-shadow:0 6px 12px #10071dbb,inset 0 0 0 2px #271731;min-height:0;min-width:0}
+.abyss-ally-panel,.abyss-foe-panel{padding:12px}
+.abyss-prep-head h3{font-size:24px}
+.abyss-ally-panel .abyss-heroes{grid-template-columns:repeat(3,minmax(0,1fr));max-height:236px;flex-shrink:0}
+.abyss-ally-panel .abyss-hero{height:65px;font-size:12px}
+.abyss-party{display:flex;gap:7px;justify-content:center;margin:10px 0 12px;padding:8px 4px;background:#1a1025b3;border:1px solid #876b9b;border-radius:8px}
+.abyss-party-slot{flex:1;display:flex;flex-direction:column;align-items:center;gap:5px;min-width:0;font-size:12px;font-weight:700;color:#e3cce4;text-align:center}
+.abyss-party-slot .pt{margin:0;flex-shrink:0}
+.abyss-party-empty{border:2px dashed #84698e;background:#2c2034;border-radius:50%;width:63px;height:63px;display:grid;place-items:center;color:#aa8db8;font-size:29px;font-weight:400}
+.abyss-ally-panel .abyss-bonuses{padding-top:7px}
+.abyss-ally-panel .abyss-blessing-row{flex-wrap:wrap}
+.abyss-world{position:relative;min-width:0;pointer-events:none}
+.abyss-zone-name{position:absolute;left:0;right:0;top:15px;text-align:center;color:#f5dcff;font-size:24px;font-weight:800;text-shadow:0 2px 3px #1f0c31,0 0 8px #170f23;letter-spacing:.1px}
+.abyss-power{margin:8px 0 10px;text-align:left}
+.abyss-foes{display:flex;flex-direction:column;gap:8px}
+.abyss-foe{display:flex;align-items:center;gap:10px;text-align:left;min-height:83px;background:linear-gradient(115deg,#251b31,#483050);border:1px solid #80608d;border-radius:8px;padding:5px 8px;color:#ffe4b9;cursor:pointer;font:inherit;width:100%}
+.abyss-foe:hover{border-color:#e4b7f9;filter:brightness(1.1)}
+.abyss-foe.boss{border-color:#ddb06a;background:linear-gradient(110deg,#3b203b,#624053)}
+.abyss-foe img{width:77px;height:74px;object-fit:contain;filter:drop-shadow(0 2px 2px #0e0511);flex:none}
+.abyss-foe span{display:flex;flex-direction:column;gap:3px;flex:1;min-width:0}
+.abyss-foe span b{font-size:15px;line-height:1.15}
+.abyss-foe small{font-size:12px;color:#d4bedb}
+.abyss-foe small.abyss-foe-skill{color:#e8a9ff;font-weight:700}
+.abyss-foe i{font-style:normal;color:#e7c7ec;font-size:24px}
+.abyss-foe-panel .abyss-map-reward{margin-top:auto;flex-wrap:wrap;gap:4px;padding:8px;min-height:66px}
+.abyss-foe-panel .abyss-map-reward>span:first-child{max-width:none;width:100%;font-size:12px}
+.abyss-foe-panel .abyss-loot img{width:32px;height:32px}
+.abyss-foe-panel .abyss-loot b{font-size:13px}
+.abyss-foe-panel .abyss-go{flex-shrink:0;margin-top:8px}
+.abyss-rail{display:flex;flex-direction:column;padding:8px 5px 6px;gap:7px;overflow:hidden}
+.abyss-rail h3{font-size:15px;text-align:center;color:#ffddaa;text-shadow:0 2px #150b20;line-height:1.25}
+.abyss-rail-scroll{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#826594 #21152b;touch-action:pan-y}
+.abyss-rail-list{position:relative;padding:6px 1px 14px;display:flex;flex-direction:column;gap:18px}
+.abyss-rail-list:before{content:'';position:absolute;left:50%;top:38px;bottom:45px;border-left:3px dashed #a790b2aa;transform:translateX(-1px)}
+.abyss-depth-node{display:flex;flex-direction:column;align-items:center;gap:3px;position:relative;z-index:1;min-height:91px;text-align:center;color:#cbbbd5;text-shadow:0 2px 2px #150b20}
+.abyss-depth-node .abyss-node-orb{width:65px;height:65px;flex:none}
+.abyss-depth-node .abyss-node-orb img{object-fit:contain;width:53px;height:53px}
+.abyss-depth-node .abyss-node-orb .mb-ic,.abyss-depth-node .abyss-node-orb svg{width:30px;height:30px}
+.abyss-depth-node b{font-size:20px;line-height:1;min-width:30px;padding:2px;background:#271b34;border-radius:6px}
+.abyss-depth-node small{font-size:11px;font-weight:700;background:#2d1f39;border-radius:4px;padding:1px 3px}
+.abyss-depth-node.locked .abyss-node-orb{opacity:.7;filter:saturate(.62)}
+.abyss-depth-node.boss .abyss-node-orb{border-color:#cc995a;background:radial-gradient(#945c69,#40212d)}
+.abyss-depth-node.blessing .abyss-node-orb{border-color:#c49bd8}
+.abyss-depth-node.passed .abyss-node-orb{border-color:#80bf84;background:radial-gradient(#4b7f68,#283d3a)}
+.abyss-depth-node.next .abyss-node-orb{border-color:#ffe2a2;background:radial-gradient(#ad68cb,#4e2c6e);box-shadow:0 0 14px #f0abf5aa,inset 0 0 0 3px #6b3b76}
+.abyss-depth-node.next b,.abyss-depth-node.next small{color:#ffe1a0}
+.abyss-rail-home.btn{font-size:12px;min-height:32px;padding:2px 4px}
+.abyss-enemy-info{display:flex;align-items:center;gap:16px}
+.abyss-enemy-info img{width:170px;height:200px;object-fit:contain;flex-shrink:0}
+.abyss-enemy-info h3{font-size:20px;margin-bottom:8px}
+.abyss-enemy-info p{font-size:16px;line-height:1.4;margin:8px 0}
+.local-tools-grid.abyss-check-grid{grid-template-columns:repeat(4,minmax(0,1fr));max-height:370px;overflow-y:auto}
+.abyss-attempt-info{font-size:13px;text-align:center;color:#e3c9f3;margin:2px 0;font-variant-numeric:tabular-nums}
+.abyss-ranking-list{max-height:340px;overflow-y:auto;display:flex;flex-direction:column;gap:6px}
+.abyss-rank-place{width:26px;flex-shrink:0;text-align:center;font-weight:800;color:#753e8b}
+.abyss-rank-row>b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.abyss-rank-row>strong{flex-shrink:0}
+.abyss-run-loot{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin:12px 0}
+.abyss-run-loot span{display:flex;align-items:center;gap:5px;border:1px solid #bca181;border-radius:8px;background:#fff2ca;padding:6px 9px;font-weight:700;color:#493026}
+.abyss-run-loot img{width:24px;height:24px;object-fit:contain}
+
+/* Permanent Abyss achievement: every pixel of the frame fits its allocated avatar cell. */
+.abyss-title-portrait{display:inline-flex!important;position:relative;align-items:center;justify-content:center;flex:none;vertical-align:middle;overflow:hidden;isolation:isolate;line-height:1}
+.abyss-title-portrait .pt.abyss-title-inner{border:0;box-shadow:none;margin:0;flex:none;position:absolute;inset:auto;z-index:0}
+.abyss-title-frame{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;z-index:1;pointer-events:none}
+.abyss-title-level{position:absolute;right:2px;bottom:2px;z-index:2;background:#351b4a;color:#fff4dc;border:1px solid #dcb4ff;border-radius:12px;padding:2px 5px;font-size:12px;line-height:1}
+.abyss-title-name{display:inline-flex!important;align-items:center;justify-content:flex-start;gap:4px;max-width:100%;min-width:0;vertical-align:middle}
+.abyss-title-name>span{display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.abyss-title-icon{width:24px;height:24px;object-fit:contain;flex:0 0 24px;vertical-align:middle}
+.rrow .abyss-title-portrait{max-width:42px;max-height:42px}
+.rrow .abyss-title-icon,.abyss-rank-row .abyss-title-icon{width:19px;height:19px;flex-basis:19px}
+.abyss-rank-row .abyss-title-portrait{max-width:45px;max-height:45px}
+.abyss-profile-title{color:#8551a1;font-weight:800;display:flex;align-items:center;justify-content:center;gap:5px}
+.abyss-page[data-locked="1"] .abyss-attempt-info{color:#ffd69c}
+
+/* Clickable seasonal heading and the read-only, scrollable 100-depth rewards track. */
+.abyss-season-open{display:flex;align-items:center;gap:22px;flex:1;min-width:0;background:transparent;text-align:left;border-radius:8px;padding:2px 6px 2px 0}
+.abyss-season-open:hover{background:#a879bd14}
+.abyss-season-open:focus-visible{outline:2px solid #e8c5ff;outline-offset:3px}
+.abyss-season-label{display:flex;flex-direction:column;flex:none;gap:5px}
+.abyss-season-label>strong{font-size:27px;line-height:1;color:#ffdca5;text-shadow:0 2px #180c19}
+.abyss-season-label>small{font-size:14px;line-height:1.2;color:#dec4ee}
+.abyss-season-label>small>span{font-size:20px;line-height:.7;color:#ffdca5;vertical-align:-1px}
+.abyss-season-open:hover .abyss-season-label>small{color:#fff1b9}
+.abyss-season-open .abyss-meter{display:block;margin:0 2px 0 0}
+.abyss-meter-head{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:15px;margin-bottom:8px}
+.abyss-season-open .abyss-meter-track{display:block}
+.abyss-season-window{width:930px;height:610px;display:flex;flex-direction:column;gap:8px;overflow:hidden;padding:18px}
+.abyss-season-window-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 4px 5px}
+.abyss-season-window-head h2{text-align:left;margin:0 0 5px;font-size:29px;color:#ffe1a7}
+.abyss-season-window-head p{font-size:14px;color:#e3c9e8}
+.abyss-season-count{font-size:17px;color:#ffe1a7;white-space:nowrap}
+.abyss-season-list-head,.abyss-reward-row{display:grid;grid-template-columns:104px minmax(0,1fr) 126px;align-items:center;gap:9px}
+.abyss-season-list-head{padding:4px 15px 4px 11px;color:#d9bdde;font-size:13px;font-weight:700}
+.abyss-season-list-head>span:last-child{text-align:center}
+.abyss-reward-scroll{flex:1;min-height:0;position:relative;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;touch-action:pan-y;scrollbar-width:thin;scrollbar-color:#ad86bf #24182d;padding:4px 6px 4px 1px;border-radius:8px}
+.abyss-reward-row{min-height:60px;padding:7px 10px;margin-bottom:5px;border:1px solid #886d9a;border-radius:9px;background:linear-gradient(100deg,#362741,#49334d);color:#f5e1c7}
+.abyss-reward-row.reward-done{background:linear-gradient(100deg,#2c413b,#3a5044);border-color:#6e9a80}
+.abyss-reward-row.reward-current{background:linear-gradient(100deg,#5f3971,#69496a);border:2px solid #e5c595;padding:6px 9px;box-shadow:inset 0 0 0 1px #cfb7d44f}
+.abyss-reward-row.reward-boss:not(.reward-done){border-color:#be9561}
+.abyss-reward-row.reward-final{background:linear-gradient(100deg,#4a2864,#654456);border:2px solid #ebc774;padding:8px 9px}
+.abyss-reward-depth{display:flex;flex-direction:column;align-items:flex-start;line-height:1.15;gap:3px}
+.abyss-reward-depth>b{font-size:23px;color:#ffe1a7;font-variant-numeric:tabular-nums}
+.abyss-reward-depth>small{font-size:12px;color:#dcc7e2;white-space:nowrap}
+.abyss-reward-parts{display:flex;align-items:center;flex-wrap:wrap;gap:4px 12px;min-width:0}
+.abyss-reward-part{display:inline-flex;align-items:center;gap:5px;max-width:100%;font-size:14px;line-height:1.15}
+.abyss-reward-part img{width:30px;height:30px;object-fit:contain;flex:none}
+.abyss-reward-part b{font-weight:700}
+.abyss-reward-part.rarity-2{color:#b6d6ff}.abyss-reward-part.rarity-3{color:#e5baff}.abyss-reward-part.rarity-4,.abyss-reward-part.title-prize{color:#ffdc91}
+.abyss-reward-status{text-align:center;font-size:14px;font-weight:700;color:#c5b5cd}
+.reward-done .abyss-reward-status{color:#b8f1b1}.reward-current .abyss-reward-status{color:#ffe3a3}
+.abyss-season-window .foot{margin-top:5px;flex:none;justify-content:center;gap:12px}
+
+/* Abyss reward reveal: same chest art as the reward table, no extra loot roll. */
+.abyss-chest-paper{text-align:center;overflow:hidden}
+.abyss-chest-paper>p{margin:8px 0;font-size:17px}
+/* Three actual complete chest poses, never a clipped copy of the closed image. */
+.abyss-chest-stage{--magic:#79b9ff;position:relative;width:280px;height:260px;margin:6px auto;isolation:isolate;overflow:visible}
+.abyss-chest-stage.tier-legend{--magic:#c675ff}.abyss-chest-stage.tier-gold{--magic:#ffbf48}
+.abyss-chest-model{position:absolute;inset:0;transform-origin:50% 94%;animation:abyssChestAnticipation 1.85s both}
+.abyss-chest-frame{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;filter:drop-shadow(0 5px 5px #34221d66);opacity:0}
+.frame-closed{animation:abyssChestClosed 1.85s both}.frame-half{animation:abyssChestHalf 1.85s both}.frame-open{animation:abyssChestOpen 1.85s both}
+.abyss-chest-rays{position:absolute;inset:0 -16%;background:radial-gradient(ellipse at 50% 62%,#fffad9 0%,var(--magic) 24%,transparent 65%);opacity:0;animation:abyssChestGlow 1.85s both}
+.abyss-chest-flash{position:absolute;inset:0;background:radial-gradient(ellipse at 50% 62%,#fffefa 0%,var(--magic) 14%,transparent 53%);opacity:0;animation:abyssChestFlash 1.85s both;pointer-events:none}
+.abyss-chest-sparks{position:absolute;left:50%;top:60%;pointer-events:none}
+.abyss-chest-sparks i{position:absolute;width:9px;height:9px;opacity:0;background:#fffbd6;box-shadow:0 0 8px 3px var(--magic);transform:rotate(45deg);animation:abyssChestSpark .94s calc(.70s + var(--delay)) both}
+.abyss-chest-open-mini{height:115px;width:144px;object-fit:contain;display:block;margin:0 auto}
+.abyss-chest-item{animation:abyssChestItem .40s cubic-bezier(.15,.75,.3,1.2) both}
+.abyss-chest-reveal .card{margin:9px auto;text-align:left;max-width:100%}
+@keyframes abyssChestAnticipation{0%,100%{transform:none}10%,22%{transform:translateX(-4px) rotate(-2deg)}16%,28%{transform:translateX(4px) rotate(2deg)}36%{transform:scale(.97,1.025)}51%{transform:scale(1.025,.99)}65%{transform:none}}
+@keyframes abyssChestClosed{0%,28%{opacity:1}32%,100%{opacity:0}}
+@keyframes abyssChestHalf{0%,28%{opacity:0}32%,45%{opacity:1}49%,100%{opacity:0}}
+@keyframes abyssChestOpen{0%,45%{opacity:0}49%,100%{opacity:1}}
+@keyframes abyssChestGlow{0%,26%{opacity:0;transform:scale(.65)}49%{opacity:.85;transform:scale(1.05)}100%{opacity:.45;transform:scale(1.16)}}
+@keyframes abyssChestFlash{0%,43%{opacity:0;transform:scale(.5)}50%{opacity:.75;transform:scale(1.1)}72%,100%{opacity:0;transform:scale(1.3)}}
+@keyframes abyssChestSpark{0%{opacity:0;transform:translate(0,0) rotate(45deg) scale(.3)}15%{opacity:1}75%{opacity:.9}100%{opacity:0;transform:translate(var(--dx),var(--dy)) rotate(var(--rot)) scale(.5)}}
+@keyframes abyssChestItem{from{opacity:0;transform:scale(.78) translateY(-12px)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){.abyss-chest-model,.abyss-chest-frame,.abyss-chest-rays,.abyss-chest-flash,.abyss-chest-sparks i,.abyss-chest-item{animation-duration:.01ms!important;animation-delay:0ms!important}}
+
+
+/* Astoria bestiary: same compact side rail as pets and expeditions. */
+.hubmenu.with-forge .btn.bestiary-menu-btn{position:absolute;left:-74px;top:105px;width:48px;height:48px;min-height:48px;padding:0!important;display:grid;place-items:center;background:none!important;border:0!important;box-shadow:none!important}
+.hubmenu.with-forge .bestiary-menu-btn .bestiary-book{position:relative;display:grid;place-items:center;width:37px;height:42px;border:2px solid #e8ba6e;border-radius:4px 6px 6px 4px;background:linear-gradient(135deg,#9f5639,#492439 55%,#6d3548);box-shadow:inset 4px 0 #502a27,inset 0 0 0 2px #6c3e21,0 3px 1px #211209,2px 3px 1px #b69453;transform:rotate(-7deg);padding:0!important}
+.hubmenu.with-forge .bestiary-book:before{content:"";position:absolute;inset:4px 4px 4px 8px;border:1px solid #cc9b58;border-radius:2px;box-shadow:inset 0 0 3px #371822}
+.hubmenu.with-forge .bestiary-book:after{content:"";position:absolute;bottom:-6px;right:7px;width:7px;height:9px;background:#a12e38;clip-path:polygon(0 0,100% 0,100% 100%,50% 70%,0 100%);filter:drop-shadow(0 1px 1px #24130e)}
+.hubmenu.with-forge .bestiary-book img{width:24px;height:25px;object-fit:contain;filter:drop-shadow(0 1px 1px #291711);z-index:1;margin-left:4px}
+.bestiary-page{position:absolute;left:25px;right:25px;top:76px;bottom:18px;display:flex;flex-direction:column;gap:12px;padding:17px;border:2px solid #b88e56;border-radius:14px;background:linear-gradient(145deg,#463329f5,#251c25f7);box-shadow:0 6px 20px #120b10a8;color:#f8e6c2;z-index:4;min-height:0}
+.bestiary-header{display:flex;align-items:center;gap:22px;border-bottom:1px solid #ad8b565e;padding:0 8px 12px}
+.bestiary-header>div:first-child{flex:1;min-width:0}
+.bestiary-header h2{font-size:27px;color:#ffe6ae;margin:0 0 5px}
+.bestiary-header p{margin:0;color:#e5d4b8;font-size:16px;line-height:1.35}
+.bestiary-progress{width:206px;flex-shrink:0;text-align:center;padding:9px 12px;border:1px solid #a77c4a;border-radius:8px;background:#24191d}
+.bestiary-progress b{font-size:26px;display:block;color:#ffdfa0}
+.bestiary-progress span{display:block;color:#e1cba7;font-size:14px;margin:2px 0 7px}
+.bestiary-progress>div{height:8px;border:1px solid #ad885e;border-radius:6px;overflow:hidden;background:#150d19}
+.bestiary-progress i{display:block;height:100%;background:linear-gradient(90deg,#c59a4c,#f7dda4)}
+.bestiary-tabs{display:flex;gap:9px;flex-shrink:0;align-items:center;padding:0 6px}
+.bestiary-tabs .btn{min-width:125px;font-size:16px;white-space:nowrap}
+.bestiary-tabs .btn small{color:#f5dcad;margin-left:5px;font-size:14px}
+.bestiary-scroll{flex:1;min-height:0;overflow:auto;touch-action:pan-y;padding:3px 7px 8px 3px;scrollbar-color:#ad8555 #281c24}
+.bestiary-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:11px;align-items:stretch}
+.bestiary-card{display:flex;gap:11px;align-items:center;min-height:158px;padding:11px;background:linear-gradient(145deg,#fcf0ce,#dfc598);border:2px solid #b59055;border-radius:10px;color:#3a261c;box-shadow:inset 0 0 0 1px #fff3cc}
+.bestiary-creature{width:108px;min-width:108px;align-self:stretch;border-radius:7px;border:1px solid #ac8559;display:grid;place-items:center;background:radial-gradient(ellipse,#f3e7c2,#b59a72);overflow:hidden}
+.bestiary-creature img{width:100%;height:100%;max-height:138px;object-fit:contain;filter:drop-shadow(0 3px 2px #49372166)}
+.bestiary-card-copy{flex:1;min-width:0}
+.bestiary-region{font-size:12px;font-weight:700;color:#79573d;line-height:1.2}
+.bestiary-card h3{font-size:19px;line-height:1.12;margin:4px 0 6px;color:#3c2014}
+.bestiary-card p{font-size:14px;line-height:1.28;margin:0;overflow-wrap:anywhere}
+.bestiary-card.is-boss{border-color:#d6a54b;box-shadow:inset 0 0 0 2px #f4dea0}
+.bestiary-card.from-abyss{background:linear-gradient(145deg,#50415f,#30263b);color:#e9d8ed;border-color:#9473b2;box-shadow:inset 0 0 0 1px #a37bc270}
+.bestiary-card.from-abyss h3{color:#f4d9ff}
+.bestiary-card.from-abyss .bestiary-region{color:#cfaddf}
+.bestiary-card.from-abyss .bestiary-creature{border-color:#8865a2;background:radial-gradient(ellipse,#755191,#211729)}
+.bestiary-card.from-abyss.is-boss{border-color:#dbc07a;box-shadow:inset 0 0 0 1px #ba935d}
+.bestiary-empty{margin:50px auto;text-align:center;color:#e2cfae;padding:22px}
+.bestiary-empty b{font-size:24px;color:#ffe0a6}
+.bestiary-empty p{font-size:17px}
+
+/* Селестия — в центре свободной сцены, вне панелей подготовки. */
+.celestia-altar{position:absolute;bottom:12%;left:0;right:0;display:flex;flex-direction:column;align-items:center;gap:6px;max-height:73%;pointer-events:none}
+.celestia-portrait{display:block;border:0;background:none;padding:0;cursor:pointer;pointer-events:auto;max-width:90%;filter:drop-shadow(0 6px 6px #160b22aa)}
+.celestia-portrait img{display:block;max-width:100%;width:280px;height:auto;object-fit:contain}
+.celestia-altar.rescued .celestia-portrait img{width:205px;max-height:245px;animation:celestia-breathe 3s ease-in-out infinite;transform-origin:50% 100%}
+.celestia-name{font-size:20px;color:#ffe8b6;text-shadow:0 2px 3px #201126}
+.celestia-rescue{pointer-events:auto;min-width:175px;font-size:19px}
+.celestia-owned{color:#fff2c6;font-weight:700;font-size:13px;text-shadow:0 2px 3px #201126}
+.revive-target{margin-left:8px}
+@keyframes celestia-breathe{50%{transform:scaleY(1.006)}}
+/* Hero history: shared skill rows, including long bios in a bounded scroll area. */
+.hero-bio-modal .biobox{max-height:620px;overflow:hidden}
+.hero-bio-content{flex:1;min-width:0;max-height:584px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;padding-right:6px;padding-bottom:3px}
+.hero-bioskills{display:grid;gap:7px;margin-top:10px}
+.hero-bioskill{display:flex;align-items:center;gap:10px;padding:6px 8px;background:rgba(95,58,27,.07);border:1px solid rgba(95,58,27,.17);border-radius:8px}
+.hero-bioskill img{width:50px!important;height:50px;flex-shrink:0;object-fit:contain;filter:none}
+.hero-bioskill>span{display:block;min-width:0;flex:1}
+.hero-bioskill b{display:block;font-size:15px;line-height:1.2}
+.hero-bioskill small{display:block;font-size:13px;line-height:1.3}
+.hero-bioskill em{display:block;font-style:normal;color:#8a4b12;font-weight:800;font-size:12px;margin-top:2px}
+.celestia-rescue svg{width:23px;height:23px;vertical-align:middle}
+.invL .tabs{gap:4px}.invL .tabs>.pt{flex-shrink:0}
+
+/* Abyss round curse & repeat purchases */
+.abyss-infection-label{font-size:12px;font-weight:800;color:#edb3ff;padding:3px 4px;margin:-4px 0 6px;text-align:center;border-radius:5px;background:#64378154;line-height:1.2}
+.abyss-infection-hud{position:absolute;left:16px;top:56px;color:#edb6ff;background:#281a3ae6;border:1px solid #aa72d0;border-radius:6px;padding:4px 9px;font-size:13px;font-weight:800;pointer-events:none!important}
+.abyss-paid-info{font-size:12px;color:#ebd1b3;text-align:center;margin-top:3px}
+.abyss-paid-go.btn{width:100%;margin-top:4px;min-height:36px;font-size:15px;flex-shrink:0}
+.abyss-paid-go .mb-ic,.abyss-paid-go svg{width:19px;height:19px;vertical-align:middle}
+.abyss-foe-panel.has-paid-repeat .abyss-foe{min-height:63px}
+.abyss-foe-panel.has-paid-repeat .abyss-foe img{width:58px;height:55px}
+.abyss-foe-panel.has-paid-repeat .abyss-go{min-height:34px;font-size:16px;margin-top:3px}
+.abyss-foe-panel.has-paid-repeat .abyss-map-reward{min-height:46px;padding:4px}
+
+.abyss-rules{max-height:430px;overflow-y:auto;overscroll-behavior:contain}.abyss-rules p{font-size:16px;line-height:1.35;margin:8px 0}
+
+/* Permanent story comic: framed illustration, readable narration, fixed-stage navigation. */
+.abyss-comic-replay{white-space:nowrap;flex:none}
+.abyss-comic{width:1204px;height:680px;padding:14px 18px 16px;display:grid;grid-template-rows:45px minmax(0,1fr) 54px;gap:12px;overflow:hidden;border:2px solid #b99a66;border-radius:18px;background:radial-gradient(ellipse at 68% 30%,#3e2d4d,#211925 65%,#140f19);box-shadow:0 12px 50px #09060ecf,inset 0 0 0 3px #241b24;color:#f6e5cb}
+.abyss-comic-header{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:0 8px;border-bottom:1px solid #9a795654}
+.abyss-comic-header h2{color:#ffdfa4;font-size:30px;text-shadow:0 2px 3px #120c15}
+.abyss-comic-skip{background:transparent;color:#e0c3e6;font-size:16px;text-decoration:underline;padding:10px 12px}
+.abyss-comic-body{display:grid;grid-template-columns: minmax(0,2.60fr) minmax(0,1fr);gap:18px;min-height:0}
+.abyss-comic-art{position:relative;display:grid;place-items:center;overflow:hidden;background:#100e18;border:2px solid #a48a61;border-radius:10px;box-shadow:0 5px 16px #0e0a14;min-width:0;min-height:0}
+.abyss-comic-art img{width:100%;height:100%;min-width:0;min-height:0;object-fit:contain;animation:abyssComicFade .24s ease-out}
+.abyss-comic-art.impact img{animation:abyssComicImpact .42s ease-out}
+.abyss-comic-story{min-width:0;display:flex;flex-direction:column;justify-content:center;gap:18px;padding:8px 8px 8px 2px}
+.abyss-comic-count{font-size:14px;color:#c6a9d8;letter-spacing:2px;font-weight:700}
+.abyss-comic-story h3{font-size:31px;line-height:1.04;color:#ffdfa4;text-shadow:0 2px 3px #140b1b}
+.abyss-comic-story p{font-size:20px;line-height:1.4;color:#f4e3ec}
+.abyss-comic-story blockquote{border-left:3px solid #c09b65;padding:10px 0 10px 12px;font-style:italic;line-height:1.3;font-size:18px;color:#ffe4ae}
+.abyss-comic-footer{display:flex;align-items:center;justify-content:space-between;gap:16px;border-top:1px solid #9a795654;padding:7px 4px 0}
+.abyss-comic-footer .btn{min-width:150px;min-height:42px}
+.abyss-comic-progress{display:flex;gap:8px;align-items:center}
+.abyss-comic-progress span{width:29px;height:5px;border-radius:5px;background:#604d6a}
+.abyss-comic-progress span.read{background:#a27ccc}
+.abyss-comic-progress span.current{background:#ffdfa4;box-shadow:0 0 9px #ffe4a674}
+.abyss-comic button:focus-visible{outline:2px solid #ffdfa4;outline-offset:3px}
+@keyframes abyssComicFade{from{opacity:.55}to{opacity:1}}
+@keyframes abyssComicImpact{0%{transform:scale(1.015) translateX(-3px);filter:brightness(1.22)}40%{transform:scale(1.015) translateX(3px)}100%{transform:none;filter:none}}
+@media(prefers-reduced-motion:reduce){.abyss-comic-art img,.abyss-comic-art.impact img{animation:none}}
+
+/* Celestia rescue: match the Abyss palette; scope currency dimensions to this dialog. */
+.abyss-modal.celestia-confirm{width:570px;position:relative;padding:17px 19px 19px;border:2px solid #ba9966;border-radius:16px;background:linear-gradient(145deg,#55394f,#2c2237);box-shadow:0 10px 24px #100a1bb3,inset 0 0 0 3px #241a2c}
+.celestia-confirm h2{color:#ffe1ad;font-size:27px;line-height:1.15;margin:1px 0 13px;text-shadow:0 2px 2px #24132b}
+.celestia-confirm .x{z-index:2;right:-10px;top:-10px}
+.celestia-confirm-art{height:218px;position:relative;display:grid;place-items:center;overflow:hidden;border:1px solid #b39566;border-radius:10px 10px 0 0;background:radial-gradient(ellipse at 50% 45%,#966bac75 0%,#57365e 47%,#281c38 100%);box-shadow:inset 0 0 24px #21132b96}
+.celestia-confirm-art img{position:relative;display:block;width:360px;max-width:90%;height:197px;object-fit:contain;filter:drop-shadow(0 7px 5px #1b1024a8)}
+.paper.celestia-confirm-paper{padding:15px 19px 14px;border:1px solid #b39566;border-top:0;border-radius:0 0 10px 10px;background:linear-gradient(#f6e8c7,#eedcb0);color:#39271a}
+.celestia-confirm-copy{margin:0 auto 13px;font-size:17px;line-height:1.35;text-align:center;max-width:450px}
+.celestia-confirm-footer{border-top:1px solid #b99b6f80;padding-top:12px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.celestia-confirm-price{display:flex;flex-direction:column;align-items:flex-start;gap:3px;min-width:0;padding:0 10px}
+.celestia-confirm-price>span{font-size:13px;font-weight:600;color:#88643d}
+.celestia-confirm-price strong{display:flex;align-items:center;gap:7px;line-height:1;font-size:26px;font-variant-numeric:tabular-nums;color:#4b3022;white-space:nowrap}
+.celestia-confirm-gem{display:inline-flex;align-items:center;justify-content:center;flex:0 0 26px;width:26px;height:26px;line-height:0}
+.celestia-confirm-gem svg,.celestia-confirm-gem img{display:block;width:26px;height:26px;max-width:26px;max-height:26px;flex:none}
+.celestia-confirm-action.btn{min-width:205px;min-height:48px;font-size:20px;margin-bottom:4px;padding:5px 20px}
+.celestia-confirm-error{text-align:right;font-size:14px;color:#a52d23;font-weight:700;margin:7px 0 0}
+
+@font-face{font-family:"Astoria Comic";src:url("assets/comic/comic-font.ttf") format("truetype");font-weight:400 700;font-display:swap}
+.abyss-comic{width:100%;height:100%;box-sizing:border-box;border:0;border-radius:0;padding:8px 16px;gap:6px;grid-template-rows:40px minmax(0,1fr) 48px}
+.abyss-comic-body{display:grid;grid-template-columns:minmax(0,1fr);min-height:0}
+.abyss-comic-art{margin:0;border:0;border-radius:0;box-shadow:none;background:#100e18}
+.abyss-comic-art canvas{display:block;width:100%;height:100%;min-width:0;min-height:0;object-fit:contain;animation:abyssComicFade .24s ease-out}
+.abyss-comic-art.impact canvas{animation:abyssComicImpact .42s ease-out}
+@media(prefers-reduced-motion:reduce){.abyss-comic-art canvas,.abyss-comic-art.impact canvas{animation:none}}
+
+/* Abyss menu artwork */
+.abyss-portal-art{position:absolute;left:0;top:0;width:100%;height:calc(100% - 35px);object-fit:contain;pointer-events:none;}
+.abyss-portal .abyss-portal-light{inset:23% 27% 38%;background:radial-gradient(ellipse,#ec75ff66,transparent 70%);mix-blend-mode:screen;filter:blur(5px);}
+@media(prefers-reduced-motion:reduce){.abyss-portal .abyss-portal-light{animation:none}}
+
+/* Icon-only Abyss portal: preserve artwork size and position. */
+.abyss-portal{height:141px}.abyss-portal-art{height:100%}.abyss-portal .abyss-portal-light{inset:29% 27% 23%}
+
+.abyss-portal{width:85.68px;height:83.895px;left:1084.16px;top:330.5525px}.abyss-portal-art{transition:filter .25s ease}.abyss-portal:hover .abyss-portal-art,.abyss-portal:focus-visible .abyss-portal-art{filter:drop-shadow(0 0 3px #ed80ff) drop-shadow(0 0 7px #a92bff)}
+
+.abyss-modal .abyss-repeat-gem{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;vertical-align:middle;line-height:1}.abyss-modal .abyss-repeat-gem svg{display:block;width:18px!important;height:18px!important;max-width:18px;max-height:18px;flex:none}
+
+.abyss-ally-panel .abyss-heroes{flex:1 1 auto;min-height:0;max-height:none;align-content:start;grid-auto-rows:65px}
+.abyss-ally-panel .pet-prep{margin-top:auto;flex-shrink:0}
+
+/* Equipment dialog: keep actions inside the frame. */
+.win.item-detail > .foot { display:flex; flex-wrap:wrap; gap:8px; width:100%; margin-top:14px; padding:0 12px; }
+.win.item-detail > .foot > .btn { flex:0 1 auto; min-width:0; max-width:100%; min-height:48px; padding:5px 10px; font-size:17px; gap:5px; white-space:normal; line-height:1.15; }
+.win.item-detail > .foot > .btn svg, .win.item-detail > .foot > .btn img { width:22px; height:22px; flex:none; object-fit:contain; }
+
+/* Bestiary book must override the generic hidden hub button spans. */
+.hubmenu.with-forge .btn.bestiary-menu-btn > span.bestiary-book{display:grid!important;overflow:visible!important;position:relative;flex:none;line-height:normal;}
+.hubmenu.with-forge .btn.bestiary-menu-btn{overflow:visible!important;z-index:7;}
+
+.hubmenu.with-forge .bestiary-menu-btn img.mb-ic{width:48px;height:48px;object-fit:contain;filter:drop-shadow(0 2px 2px #241204);transition:filter .2s ease;}
+.hubmenu.with-forge .bestiary-menu-btn:hover img.mb-ic,.hubmenu.with-forge .bestiary-menu-btn:focus-visible img.mb-ic{filter:drop-shadow(0 0 4px #ffd36a) drop-shadow(0 0 7px #e6a438);}
+
+/* Hub avatar: preserve the ordinary portrait's dimensions and alignment.
+   Only the decorative frame extends outside its box; the level keeps its original anchor. */
+.pava .pt.hub-abyss-avatar{border-color:transparent;box-shadow:none;background-clip:padding-box;overflow:visible}
+.pava .hub-abyss-frame{position:absolute;left:50%;top:50%;width:calc(100% + 20px);height:calc(100% + 24px);transform:translate(-50%,-50%);object-fit:contain;pointer-events:none;z-index:1}
+.pava .hub-abyss-avatar b{z-index:2;background:#351b4a;border-color:#dcb4ff}
+
+
+/* Abyss squad: reserve a real label row instead of squeezing it in a flex card. */
+.abyss-ally-panel .abyss-prep-head{flex:none}
+.abyss-ally-panel .abyss-prep-head>div{display:flex;flex-direction:column;align-items:flex-start}
+.abyss-ally-panel .abyss-prep-head h3{font-size:19px;line-height:1.15;margin:0 0 3px}
+.abyss-ally-panel .abyss-prep-head>div>span{font-size:13px;line-height:1.2}
+.abyss-ally-panel .abyss-party{flex:none;margin:5px 0 6px;padding:5px 4px;gap:6px}
+.abyss-ally-panel .abyss-party-slot{gap:4px;font-size:11px;line-height:14px}
+.abyss-ally-panel .abyss-party-empty{width:58px;height:58px}
+.abyss-ally-panel .abyss-sub{flex:none;margin:1px 0 4px;font-size:14px;line-height:1.2}
+.abyss-ally-panel .abyss-sub span{font-size:11px;line-height:1.2}
+.abyss-ally-panel .abyss-heroes{grid-auto-rows:minmax(74px,auto);gap:5px;padding:2px;overflow-x:hidden;overflow-y:auto}
+.abyss-ally-panel .abyss-hero{display:grid;grid-template-rows:48px minmax(14px,auto);height:auto;min-height:74px;padding:2px 3px;gap:4px;border-width:2px;align-content:center;justify-content:stretch;justify-items:center;align-items:center;font-size:11px;line-height:14px}
+.abyss-ally-panel .abyss-hero>.pt{grid-row:1;grid-column:1}
+.abyss-ally-panel .abyss-hero>.abyss-hero-name{grid-row:2;grid-column:1;display:block;width:100%;min-width:0;max-width:100%;font-size:11px;line-height:14px;text-align:center;white-space:normal;overflow-wrap:anywhere;overflow:visible;text-overflow:clip}
+.abyss-ally-panel .abyss-hero>.pt>b{right:-4px;bottom:-2px;min-width:20px;height:20px;font-size:12px;line-height:16px;padding:0 3px}
+.abyss-ally-panel .abyss-party-slot>.pt>b{right:-4px;bottom:-2px;min-width:22px;height:22px;line-height:18px;font-size:12px}
+.abyss-ally-panel .abyss-hero i{top:3px;left:4px;width:17px;height:17px;line-height:15px;font-size:11px}
+.abyss-ally-panel .pet-prep{flex:none;margin-top:auto}
+
+
+/* Launch lock: preserve the approved portal position, add a visible padlock. */
+.abyss-portal.launch-locked .abyss-portal-art{filter:saturate(.55) brightness(.77)}
+.abyss-portal.launch-locked .abyss-portal-light{opacity:0}
+.abyss-portal .abyss-launch-lock{position:absolute;right:3px;bottom:3px;z-index:3;display:grid;place-items:center;width:30px;height:30px;border-radius:50%;border:1.5px solid #e2bd76;background:#281a36;box-shadow:0 2px 6px #000b;pointer-events:none}
+.abyss-portal .abyss-launch-lock svg{width:24px;height:24px;display:block}

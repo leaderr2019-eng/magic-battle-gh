@@ -1,5 +1,4 @@
 /* Production readiness client: use server time and fail closed.
- * Not a battle API. Integrate with existing authenticated network client.
  */
 (function(root){
   'use strict';
