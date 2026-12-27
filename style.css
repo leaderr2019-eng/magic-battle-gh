@@ -12,7 +12,7 @@ html, body {
 html { height: 100%; height: 100dvh; }
 body { height: 100%; height: 100dvh; }
 #stage { position: absolute; left: 0; top: 0; width: 1280px; height: 720px; transform-origin: 0 0; overflow: hidden; background: #1b2a17; will-change: transform; }
-#cv { position: absolute; left: 0; top: 0; }
+#cv { position: absolute; left: 0; top: 0; width: 1280px; height: 720px; }
 #ui, #modal { position: absolute; inset: 0; }
 #ui { pointer-events: none; } #ui > * { pointer-events: auto; }
 #modal { display: none; background: rgba(10, 6, 3, .66); align-items: center; justify-content: center; z-index: 20; }
