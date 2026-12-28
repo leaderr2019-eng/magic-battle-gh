@@ -1926,3 +1926,45 @@ html.vkplay-ui-safe .act.cd b { color: #cfcbc2; }
 .abyss-portal.launch-locked .abyss-portal-light{opacity:0}
 .abyss-portal .abyss-launch-lock{position:absolute;right:3px;bottom:3px;z-index:3;display:grid;place-items:center;width:30px;height:30px;border-radius:50%;border:1.5px solid #e2bd76;background:#281a36;box-shadow:0 2px 6px #000b;pointer-events:none}
 .abyss-portal .abyss-launch-lock svg{width:24px;height:24px;display:block}
+
+/* New Year 2027: independent slot immediately before the daily chest. */
+.top .newyear-menu-btn{flex:none;position:relative;width:64px;height:60px;margin-right:-6px;padding:0;display:grid;place-items:center;background:none;border:0;cursor:pointer;z-index:1;transition:transform .15s,filter .15s}
+.newyear-menu-btn>img{width:100%;height:100%;object-fit:contain;pointer-events:none;filter:drop-shadow(0 2px 3px #24100a)}
+.newyear-menu-btn:hover,.newyear-menu-btn:focus-visible{transform:scale(1.09);filter:drop-shadow(0 0 7px #ffd26b)}
+.newyear-menu-btn.newyear-free{filter:drop-shadow(0 0 7px #ffd66c)}
+.newyear-menu-btn .dot{top:0;right:-2px;pointer-events:none}
+.newyear-window{width:560px;max-height:680px;position:relative;display:flex;flex-direction:column;align-items:stretch;gap:7px;padding:13px 15px 17px;border-color:#8e5c27;background:linear-gradient(145deg,#573125,#352219);box-shadow:0 0 0 3px #33200d,inset 0 0 0 2px #e6b45e,0 12px 30px #000b}
+.newyear-window .x{z-index:2;right:9px;top:8px}
+.newyear-window h2{margin:0;color:#ffe1a0;font-size:29px;line-height:1.13}
+.newyear-date{text-align:center;color:#e3c9a0;font-size:14px;font-weight:700}
+.newyear-banner{width:100%;height:332px;object-fit:cover;object-position:center;border:2px solid #d5ab59;border-radius:9px;display:block}
+.newyear-offer{display:flex;align-items:center;justify-content:center;gap:12px;padding:5px 8px;background:linear-gradient(90deg,#271b13,#613e21,#271b13);border:1px solid #a87c40;border-radius:8px}
+.newyear-chests{display:flex;gap:2px;align-items:center;flex:none}
+.newyear-chests img{width:46px;height:46px;object-fit:contain;filter:drop-shadow(0 2px 2px #241303)}
+.newyear-offer h3{font-size:19px;color:#ffd675;font-weight:900;margin:0}
+.newyear-offer span{font-size:13px;color:#f6e1ba}
+.newyear-details{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:14px;color:#edd9ba;padding:0 4px;line-height:1.2}
+.newyear-details b{color:#ffdc91}
+.newyear-price{display:flex;justify-content:center;align-items:center;gap:7px;font-size:15px;color:#ead3ad}
+.newyear-price del{color:#b59e84}.newyear-price b{font-size:19px;color:#fff0a5}
+.newyear-gem{height:23px;width:23px;object-fit:contain;vertical-align:middle;flex:none}
+.newyear-reason{font-size:14px;color:#ffdd97;text-align:center;line-height:1.1}
+.newyear-window .foot{margin-top:0}
+.newyear-window .foot .btn{min-width:250px;min-height:45px;padding:4px 15px;font-size:19px}
+.newyear-window .btn.ny-locked{filter:grayscale(1) brightness(.77);cursor:not-allowed}
+.newyear-confirm{max-width:520px;text-align:center}
+.newyear-confirm .paper{display:grid;gap:8px;font-size:18px;font-weight:700}
+.newyear-result{max-width:570px;text-align:center}
+.newyear-result>p{font-size:19px;color:#ffdeb0;margin:5px 0}
+.newyear-items{display:flex;justify-content:center;gap:14px;padding:16px 8px;margin:12px 0;background:#2c1f16;border-radius:10px;border:2px solid #b3853c}
+.newyear-item{min-width:0;flex:1;display:flex;align-items:center;flex-direction:column;gap:6px;animation:newyear-reveal .38s both;animation-delay:calc(var(--ny-i)*.12s)}
+.newyear-item .slot.big{width:86px;height:86px;flex:none;pointer-events:none;box-shadow:0 0 10px #e7ae4c77}
+.newyear-item b{font-size:16px;color:#ffe5a0}.newyear-item small{font-size:13px;color:#f5b301}
+.newyear-result .note{font-size:15px;color:#e6d3ac}
+@keyframes newyear-reveal{from{opacity:0;transform:translateY(12px) scale(.8)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){.newyear-menu-btn,.newyear-item{animation:none;transition:none}}
+
+/* New Year countdown: placed directly below the gift bag, with no layout shift. */
+.newyear-menu-btn .newyear-timer{position:absolute;left:50%;top:calc(100% - 1px);transform:translateX(-50%);white-space:nowrap;min-width:92px;padding:3px 6px;border:1px solid #d5bb78;border-radius:6px;background:linear-gradient(#2c3d43,#14252d);box-shadow:0 1px 3px #201a13;color:#c5ffad;font-size:12px;font-weight:800;font-variant-numeric:tabular-nums;line-height:1;text-align:center;pointer-events:none}
+.newyear-menu-btn:hover,.newyear-menu-btn:focus-visible{transform:none}
+.newyear-menu-btn:hover>img,.newyear-menu-btn:focus-visible>img{transform:scale(1.06)}

@@ -522,11 +522,11 @@
   }
   function handleCloudRestore(remote) {
     const go = () => {
-      if (Number(remote.data?._bossRev||0)<Number(save._bossRev||0) || Number(remote.data?._petRev||0)<Number(save._petRev||0) || Number(remote.data?._forgeRev||0)<Number(save._forgeRev||0)) return;
-      if (!gameAssetsReady || BV || trainingStarting || petBusy || forgeBusy || expeditionPending) { setTimeout(go, 5000); return; }          // бой не прерываем
+      if (Number(remote.data?._bossRev||0)<Number(save._bossRev||0) || Number(remote.data?._petRev||0)<Number(save._petRev||0) || Number(remote.data?._forgeRev||0)<Number(save._forgeRev||0) || Number(remote.data?._newYear2027||0)<Number(save._newYear2027||0)) return;
+      if (!gameAssetsReady || BV || trainingStarting || petBusy || forgeBusy || expeditionPending || newYearBusy) { setTimeout(go, 5000); return; }          // бой не прерываем
       if (save._tutorialSettled && remote.data?._tutorialAttempt?.id === save._tutorialSettled &&
           Number(remote.data._yooCreditRev||0)<=Number(save._yooCreditRev||0) &&
-          Number(remote.data._bossRev||0)<=Number(save._bossRev||0) && Number(remote.data._petRev||0)<=Number(save._petRev||0) && Number(remote.data._forgeRev||0)<=Number(save._forgeRev||0) &&
+          Number(remote.data._bossRev||0)<=Number(save._bossRev||0) && Number(remote.data._petRev||0)<=Number(save._petRev||0) && Number(remote.data._forgeRev||0)<=Number(save._forgeRev||0) && Number(remote.data._newYear2027||0)<=Number(save._newYear2027||0) &&
           MB.net.cloud.progressScore(remote.data)<=MB.net.cloud.progressScore(save)) { persist(); return; }
       if (applyRemoteSave(remote.data, 'cloud')) {
         persist(); closeModal(); showHub(); resumeTrainingPrep(); pushRating(true);
@@ -984,6 +984,7 @@
     const hasQuestReward = MB.DAILY_QUESTS.some((q, i) => dq.wins >= q.wins && !dq.claimed[i]);
     const glow = dly.canClaim || hasQuestReward;
     return '<div class="top">' + (back ? '<button class="btn small" data-act="' + back + '">' + t('back') + '</button>' : '') + '<h1 class="out">' + title + '</h1>' +
+      (scene.mode==='hub'&&!back?nyMenuButton():'') +
       '<button class="dailychest' + (glow ? ' glow' : '') + '" data-act="daily" title="' + t('daily_reward') + '"><img src="assets/ui/daily_chest.webp" alt=""></button>' +
       '<div class="res energy" data-act="energy" title="' + t('energy') + (e.next ? ' · ' + fmtT(e.next) : '') + '"><img src="assets/ui/energy.webp" alt=""><span class="val" id="en">' + e.val + '/' + (e.max || MB.ENERGY.max) + '</span><img class="pls" src="assets/ui/plus_btn.webp" alt="+"></div>' +
       '<div class="res sparks" data-act="shoptab" data-t="free" title="' + t('sparks') + '"><img src="assets/ui/spark.webp" alt=""><span class="val">' + save.sparks + '</span><img class="pls" src="assets/ui/plus_btn.webp" alt="+"></div>' +
@@ -2341,6 +2342,132 @@
     const at=$('#abyss-attempt'),time=$('#abyss-attempt-time');if(at){const n=AB.attempts(save);if(at.textContent!=='Попыток: '+n+'/1'){showAbyss(true);return;}if(time&&!n&&!AB.recoverable(save)&&!AB.startLocked())time.textContent='Следующая попытка через '+abyssTime(AB.nextAttempt()-AB.nowUtc());}
   },1000);
 
+  /* ---------- New Year 2027: server-side packs ---------- */
+  let newYearBusy=false, newYearConfirmStage=null;
+  const NY=window.MBNewYear;
+  const nyJournalKey=()=> 'mb_new_year_2027_pending_'+save.playerId;
+  function nyJournal(){
+    try{const x=JSON.parse(localStorage.getItem(nyJournalKey()));return Number.isInteger(x?.stage)&&x.stage>=0&&x.stage<NY.MAX?x:null;}catch(e){return null;}
+  }
+  function nySetJournal(x){
+    if(x)localStorage.setItem(nyJournalKey(),JSON.stringify(x));else localStorage.removeItem(nyJournalKey());
+  }
+  function nyVisible(){return NY.active();}
+  const nyCountdown=()=>NY.countdown(NY.now(),T('д','d'));
+  let nyClockPending=false,nyClockRequestedAt=-Infinity;
+  function nyRefreshClock(force=false){
+    if(window.MB_LOCAL_PROMO_TEST||!netOn()||scene.mode!=='hub'||nyClockPending)return;
+    const stamp=performance.now();
+    if(!force&&stamp-nyClockRequestedAt<(NY.now()?60000:15000))return;
+    nyClockPending=true;nyClockRequestedAt=stamp;
+    MB.net.api('GET','/promos/new-year-2027/status',undefined,{timeoutMs:15000,retries:0,key:''}).then(r=>{
+      if(r?.opensAt===NY.START&&r?.closesAt===NY.END&&NY.sync(r.serverTime))nyTick();
+    }).catch(()=>{}).finally(()=>{nyClockPending=false;});
+  }
+  function nyMenuButton(){
+    if(!nyVisible())return '';
+    const n=NY.count(save),free=n===0&&MB.accountLevel(save)>=NY.MIN_LEVEL&&NY.active();
+    return '<button type="button" class="newyear-menu-btn'+(free?' newyear-free':'')+'" data-act="newyear" title="'+T('Новогодняя акция','New Year offer')+'" aria-label="'+T('Новогодняя акция','New Year offer')+'"><img src="assets/promos/new-year-2027-icon.webp" alt="">'+(free?'<span class="dot">1</span>':'')+'<span class="newyear-timer" aria-label="'+T('До конца акции','Offer ends in')+'">'+nyCountdown()+'</span></button>';
+  }
+  const nyLevelMessage=()=>T('Достигните 100 уровня аккаунта, чтобы разблокировать подарок.','Reach account level 100 to unlock your gift.');
+  const nyGem=()=>'<img class="newyear-gem" src="assets/ui/gem.webp" alt="">';
+  function nyError(e){
+    return ({
+      newyear_level:nyLevelMessage(),newyear_gems:T('Недостаточно изумрудов.','Not enough gems.'),
+      newyear_limit:T('Все наборы уже получены.','All packs claimed.'),
+      newyear_closed:T('Новогодняя акция завершилась.','The New Year offer has ended.'),
+      newyear_stale:T('Данные изменились на другом устройстве. Проверьте результат ещё раз.','Your account changed on another device. Check the result again.'),
+      newyear_inventory:T('Не удалось разместить предметы в сумке.','Could not add items to your inventory.'),
+      cloud_sync_required:T('Не удалось синхронизировать прогресс. Повторите попытку.','Could not sync progress. Please retry.')
+    })[e.code||e.message]||T('Не удалось подтвердить выдачу. Повторите проверку результата.','Could not confirm the reward. Please check the result again.');
+  }
+  function showNewYear(){
+    if(scene.mode!=='hub'||BV)return;
+    if(!nyVisible()){if(modal?.querySelector('.newyear-result'))closeModal();return;}
+    const level=MB.accountLevel(save),s=NY.state(save,level),pending=nyJournal();
+    newYearConfirmStage=null;
+    let label,reason='',action='newyearclaim',locked=false;
+    if(newYearBusy){label=T('Проверяем…','Checking…');locked=true;action='';}
+    else if(pending){label=T('Проверить результат','Check result');action='newyearretry';}
+    else if(s.reason==='closed'){label=T('Акция завершена','Offer ended');locked=true;action='';}
+    else if(s.reason==='limit'){label=T('Все наборы получены','All packs claimed');locked=true;action='';}
+    else{
+      label=s.free?T('Забрать бесплатно','Claim free gift'):T('Купить за ','Buy for ')+nyGem()+NY.PRICE;
+      if(s.reason==='level'){locked=true;action='newyearlocked';reason=T('Ваш уровень: ','Your level: ')+level+' / 100';}
+      else if(s.reason==='gems'){locked=true;action='newyearnogems';reason=T('Недостаточно изумрудов','Not enough gems');}
+    }
+    const chests=Array.from({length:3},()=>'<img src="assets/ui/chest_gold.webp" alt="">').join('');
+    openModal('<section class="panel win newyear-window" role="dialog" aria-label="'+T('Новогодняя акция','New Year offer')+'"><button class="x" data-act="close" aria-label="'+T('Закрыть','Close')+'"'+(newYearBusy?' disabled':'')+'>✕</button>'+
+      '<h2 class="out">'+T('Новогодняя акция','New Year offer')+'</h2><div class="newyear-date">'+T('1–14 января 2027 · МСК','January 1–14, 2027 · MSK')+'</div>'+
+      '<img class="newyear-banner" src="assets/promos/new-year-2027-banner.webp" alt="'+T('Торвальд и Ярра с новогодним мешком','Thorvald and Yarra with a holiday sack')+'">'+
+      '<div class="newyear-offer"><div class="newyear-chests">'+chests+'</div><div><h3>'+T('3 легендарных сундука','3 legendary chests')+'</h3><span>'+T('3 случайных легендарных предмета','3 random legendary items')+'</span></div></div>'+
+      '<div class="newyear-details"><span>'+T('Бесплатный подарок: ','Free gift: ')+'<b>'+(!s.free?T('получен','claimed'):T('с 100 уровня','from level 100'))+'</b></span><span>'+T('Платных наборов: ','Paid packs left: ')+'<b>'+s.paidLeft+' / 3</b></span></div>'+
+      '<div class="newyear-price">'+T('Цена дополнительного набора','Extra pack price')+' <del>'+2400+'</del> '+nyGem()+'<b>600</b></div>'+
+      (reason?'<p class="newyear-reason">'+reason+'</p>':'')+
+      '<div class="foot"><button class="btn '+(s.free?'green':'gold')+(locked?' ny-locked':'')+'" '+(action?'data-act="'+action+'"':'disabled')+(locked?' aria-disabled="true"':'')+'>'+label+'</button></div></section>');
+  }
+  function nyAsk(){
+    if(newYearBusy||!nyVisible()||nyJournal())return;
+    const s=NY.state(save,MB.accountLevel(save));
+    if(!s.eligible){toast(nyError(Error('newyear_'+s.reason)));showNewYear();return;}
+    if(s.free){nyClaim(false,s.count);return;}
+    newYearConfirmStage=s.count;
+    openModal('<div class="panel win newyear-confirm" role="dialog" aria-label="'+T('Подтвердите покупку','Confirm purchase')+'"><h2 class="out">'+T('Купить ещё набор?','Buy another pack?')+'</h2><div class="paper"><p>'+T('3 случайных легендарных предмета за 600 изумрудов.','3 random legendary items for 600 gems.')+'</p><p>'+T('Ваши изумруды: ','Your gems: ')+fmtN(save.gems)+' → '+fmtN(save.gems-NY.PRICE)+'</p></div><div class="foot"><button class="btn" data-act="newyear">'+T('Отмена','Cancel')+'</button><button class="btn gold" data-act="newyearbuy">'+T('Купить ','Buy ')+nyGem()+NY.PRICE+'</button></div></div>');
+  }
+  function nyResult(receipt){
+    const hero=save.team[0]||'viking';
+    const items=receipt.items.map((it,i)=>'<div class="newyear-item" style="--ny-i:'+i+'"><div class="slot big" style="'+slotBg(it)+';cursor:default">'+ART.itemIcon(it,hero)+'</div><b>'+esc(slotName(it.slot))+'</b><small>'+T('Легендарное','Legendary')+'</small></div>').join('');
+    openModal('<section class="panel win newyear-result" role="dialog" aria-label="'+T('Подарки получены','Rewards claimed')+'"><h2 class="out">'+T('С Новым годом!','Happy New Year!')+'</h2><p>'+T('Вам выпали 3 легендарных предмета','You received 3 legendary items')+'</p><div class="newyear-items">'+items+'</div><p class="note">'+T('Все предметы добавлены в сумку.','All items were added to your inventory.')+'</p><div class="foot"><button class="btn green" data-act="'+(nyVisible()?'newyear':'close')+'">'+T('Отлично','Great!')+'</button></div></section>');
+    SFX.play('gem_gain',0.7);
+  }
+  async function nyClaim(retry,stage){
+    if(!nyVisible()||newYearBusy||scene.mode!=='hub'||BV||trainingStarting||petBusy||forgeBusy||expeditionPending||normalAdBusy)return;
+    const pending=nyJournal(),s=NY.state(save,MB.accountLevel(save));
+    if(retry){if(!pending)return;stage=pending.stage;}
+    else if(pending||!s.eligible||stage!==s.count){showNewYear();return;}
+    if(!netOn()){toast(nyError(Error('cloud_sync_required')));return;}
+    const pid=save.playerId;newYearBusy=true;showNewYear();
+    let locked=false,receipt=null;
+    try{
+      locked=await MB.net.cloud.lockBoss(!retry);
+      if(!locked||save.playerId!==pid)throw Error('cloud_sync_required');
+      nySetJournal({stage});
+      const r=await MB.net.api('POST','/promos/new-year-2027/claim',{playerId:pid,stage},{timeoutMs:40000,retries:0});
+      if(save.playerId!==pid||r?.receipt?.playerId!==pid||r.receipt.stage!==stage||r.receipt.items?.length!==3||!r.receipt.items.every(i=>i.r===4)||NY.count(r.save?.data)<stage+1)throw Error('newyear_storage');
+      acceptBossResponse(r);
+      nySetJournal(null);receipt=r.receipt;
+    }catch(e){
+      if(save.playerId===pid){
+        if([400,403,422].includes(e.status)||e.code==='newyear_closed')nySetJournal(null);
+        toast(nyError(e));
+      }
+    }finally{
+      if(locked)MB.net.cloud.unlockBoss();
+      newYearBusy=false;
+      if(save.playerId===pid&&scene.mode==='hub'){
+        refreshTop();
+        if(receipt)nyResult(receipt);else if(nyVisible())showNewYear();else closeModal();
+      }
+    }
+  }
+  // Automatically show at the start; hide and close at the end even in a long-lived session.
+  function nyTick(){
+    if(scene.mode!=='hub'||!ui||!modal)return;
+    const visible=nyVisible(),el=ui.querySelector('.newyear-menu-btn');
+    if(!!el!==visible)refreshTop();
+    if(visible){const timer=ui.querySelector('.newyear-timer');if(timer)timer.textContent=nyCountdown();}
+    if(!visible&&!newYearBusy&&modal.querySelector('.newyear-window,.newyear-confirm')){
+      newYearConfirmStage=null;closeModal();
+      if(NY.now()>=NY.END)toast(nyError(Error('newyear_closed')));
+    }
+    if(!visible){
+      const done=modal.querySelector('.newyear-result [data-act="newyear"]');
+      if(done)done.dataset.act='close';
+    }
+  }
+  setInterval(()=>{nyTick();nyRefreshClock();},1000);
+
+
   function showHub() {
     if (skipVkPlayTutorial() && !save.seenIntro) save.seenIntro = true;
     scene = { mode: 'hub', bg: 'fon_menu' };
@@ -2366,6 +2493,7 @@
       '<button class="btn blue hb" data-act="clans" title="' + esc(clanNotificationTitle(clanNotices)) + '">' + mImg('mnu_shield_herald.png') + (save.bosses[4] ? countDot(clanNotices.total) : '<span class="lk">' + ic('lock') + '</span>') + '</button>' +
       '</div>'+guideHint("hub");
     applyUILang();
+    nyRefreshClock();
     if(save.bosses?.[1])refreshPortal();
     if (!save.name) showNamePrompt(); else if (!save.seenIntro && !window.MBTutorial?.isDone()) { if (window.__startTutorialIfNeeded) window.__startTutorialIfNeeded(); } else if (guideStage()>=3 && d.canClaim && !showHub.shown) { showHub.shown = true; showDaily(); }
   }
@@ -4983,6 +5111,13 @@
     openPrep({ type: 'stage', ch: c.ch, st: c.st + 1 });
   }
   const ACT = {
+    newyear:showNewYear,
+    newyearclaim:nyAsk,
+    newyearlocked:()=>toast(nyLevelMessage()),
+    newyearnogems:()=>toast(nyError(Error('newyear_gems'))),
+    newyearbuy:()=>{const stage=newYearConfirmStage;newYearConfirmStage=null;if(stage!==null)nyClaim(false,stage);},
+    newyearretry:()=>nyClaim(true),
+
     abyss:enterAbyss,abysscomic:()=>abyssComicOpen(false),abysscomicprev:()=>abyssComicMove(-1),abysscomicnext:()=>abyssComicMove(1),abysscomicfinish:abyssComicFinish,abysshub:()=>{closeModal();showHub();},abysschestnext:d=>abyssChestNext(d.id),
     abyssenemy:d=>abyssEnemy(+d.i),
     abysscurrent:()=>showAbyss(true),
@@ -5821,7 +5956,7 @@
   }
   function onClick(e) {
     const el = e.target.closest('[data-act]');
-    if (!el || el.disabled || abyssBusy || petBusy || forgeBusy || expeditionPending || !ACT[el.dataset.act]) return;
+    if (!el || el.disabled || abyssBusy || petBusy || forgeBusy || expeditionPending || newYearBusy || !ACT[el.dataset.act]) return;
     const a = el.dataset.act;
     if(!MBExperience.allowed(save,a,el.dataset)){toast(T('Откроется после следующих побед в кампании','Unlocks after more campaign victories'));return;}
     const isTab = /^(herotab|filter|clantab|ratetab|treetab|shoptab|fgloc|fgsel|ptpick)$/.test(a);
@@ -6349,6 +6484,7 @@
   const syncAudioVisibility=()=>audioLifecycle.set('document',!!document.hidden||document.visibilityState==='hidden');
   if(audioLifecycle.isHidden()){MUSIC.setSuspended(true);SFX.setSuspended(true);}
   document.addEventListener('visibilitychange',syncAudioVisibility);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden){nyTick();nyRefreshClock(true);}});
   window.addEventListener('pagehide',()=>audioLifecycle.set('page',true));
   window.addEventListener('pageshow',()=>{syncAudioVisibility();audioLifecycle.set('page',false);});
   document.addEventListener('freeze',()=>audioLifecycle.set('freeze',true));
@@ -6403,7 +6539,7 @@ cv.addEventListener('click', onCanvas); cv.addEventListener('pointerdown', onDow
         if (remote.remote.found) {
           const r=remote.remote.data;
           const pts=x=>x.ev && x.ev.id===MB.EVENT.id ? (+x.ev.pts||0) : 0;
-          if (pts(r)>pts(save) || (pts(r)===pts(save) && (MB.net.cloud.progressScore(r)>MB.net.cloud.progressScore(save) || (MB.net.cloud.progressScore(r)===MB.net.cloud.progressScore(save) && remote.remote.updatedAt >= (save._ts||0))))) {
+          if ((Number(r._newYear2027)||0)>(Number(save._newYear2027)||0) || pts(r)>pts(save) || (pts(r)===pts(save) && (MB.net.cloud.progressScore(r)>MB.net.cloud.progressScore(save) || (MB.net.cloud.progressScore(r)===MB.net.cloud.progressScore(save) && remote.remote.updatedAt >= (save._ts||0))))) {
             try {localStorage.setItem(SAVE_KEY+'_backup',JSON.stringify(save));} catch(e){}
             save=normalizeLoaded(r); save.playerId=pkb.id; save.cloudKey=pkb.key; save.authSource='platform'; save.authVerified=true;
           }
@@ -6414,7 +6550,7 @@ cv.addEventListener('click', onCanvas); cv.addEventListener('pointerdown', onDow
     // SDK-хранилище площадки: подхватываем более продвинутое сохранение (асинхронно, без блокировки запуска)
     if (!(pkb && pkb.key)) cloudSaveGet().then(remote => {
       try {
-        if (remote && remote.v === 1 && MB.net && MB.net.cloud && MB.net.cloud.progressScore(remote) > MB.net.cloud.progressScore(save)) handleCloudRestore({ data: remote });
+        if (remote && remote.v === 1 && Number(remote._newYear2027||0)>=Number(save._newYear2027||0) && MB.net && MB.net.cloud && MB.net.cloud.progressScore(remote) > MB.net.cloud.progressScore(save)) handleCloudRestore({ data: remote });
       } catch (e) { /* */ }
     });
     save._ts = Date.now();
