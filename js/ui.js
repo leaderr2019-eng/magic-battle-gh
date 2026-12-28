@@ -3002,7 +3002,7 @@
     const C = MB.CHAPTERS[ctx.ch - 1], b = recovered?recovered.b:ctx.type === 'ev' ? MB.createEventBattle(save, ctx.run) : ctx.session ? MB.clanSessionBattle(ctx.session) : MB.createBattle(save, fighters, ctx.enemies);
     if(ctx.type==='abyss')ctx=recovered.ctx;
     if(ctx.training)b.pet=null; // keep first tutorial flow unchanged
-    ui.innerHTML = '<div class="loading"><img class="loading-bg" src="assets/ui/loading_screen.webp" alt=""><div class="bar"><i style="width:30%"></i><div class="load-label">' + T('Подготовка боя...', 'Preparing battle...') + '</div></div></div>';
+    ui.innerHTML = '<div class="loading"><img class="loading-bg" src="assets/ui/loading_screen.webp?v=18807" alt=""><div class="bar"><i style="width:30%"></i><div class="load-label">' + T('Подготовка боя...', 'Preparing battle...') + '</div></div><img class="studio-mark" src="assets/ui/alex-leader-games.webp" alt="Alex Leader Games"></div>';
     return preloadSkillIcons(b.units).then(() => {
       if (ctx.training && (!trainingStarting || trainingOwner !== ctx || save._tutorialAttempt?.id !== ctx.trainingId)) { if (trainingOwner === ctx) { trainingStarting = false; trainingOwner = null; } return; }
       const BGS = MB.CHAPTERS.map(c => c.bg);
@@ -6640,7 +6640,7 @@ cv.addEventListener('click', onCanvas); cv.addEventListener('pointerdown', onDow
     ['pointerdown', 'keydown'].forEach(evName => window.addEventListener(evName, () => MUSIC.resumeOnGesture(), { once: true })); if (MB.net && typeof MB.net.attachContext === 'function') MB.net.attachContext(save, persist);
     if (DEV_DEBUG && (['#nointro', '#battle', '#heroes', '#coliseum', '#clans', '#clanhall', '#lair'].indexOf(location.hash) >= 0 || location.hash.indexOf('#fgeditor') === 0)) { save.seenIntro = true; const w = MB.weekInfo(new Date()); save.daily = { week: w.week, claimed: [true, true, true, true, true, true, true] }; }
     // 1) Сначала показываем экран загрузки и ждём его картинку — только потом ART.load
-    ui.innerHTML = '<div class="loading"><img class="loading-bg" src="assets/ui/loading_screen.webp" alt="" fetchpriority="high" decoding="sync"><div class="bar"><i id="ld" style="width:0"></i><div class="load-label">Идёт загрузка</div></div></div>';
+    ui.innerHTML = '<div class="loading"><img class="loading-bg" src="assets/ui/loading_screen.webp?v=18807" alt="" fetchpriority="high" decoding="sync"><div class="bar"><i id="ld" style="width:0"></i><div class="load-label">0%</div></div><img class="studio-mark" src="assets/ui/alex-leader-games.webp" alt="Alex Leader Games"></div>';
     applyUILang();
     const startAssetLoad = () => {
       // аккаунт VK Play (если открыты на платформе) должен быть известен до привязки облака и рейтинга
@@ -6650,7 +6650,11 @@ cv.addEventListener('click', onCanvas); cv.addEventListener('pointerdown', onDow
         vkpClaimPending();
       });
       const topCh = (typeof MB.topChapter === 'function') ? MB.topChapter(save) : 1;
-      ART.load(p => { const b = $('#ld'); if (b) b.style.width = Math.round(p * 100) + '%'; }, { unlocked: save.unlocked || ['viking', 'knight'], topChapter: Math.max(1, topCh || 1) }).then(() => {
+      ART.load(p => { const b = $('#ld'); if (b) {
+          const value = Math.round(p * 100) + '%';
+          b.style.width = value;
+          b.nextElementSibling.textContent = value;
+        } }, { unlocked: save.unlocked || ['viking', 'knight'], topChapter: Math.max(1, topCh || 1) }).then(() => {
         gameAssetsReady = true; showHub(); resumeTrainingPrep(); requestAnimationFrame(frame);
         if (window.PikabuSDK && typeof window.PikabuSDK.gameStarted === 'function') {
           window.PikabuSDK.gameStarted();
