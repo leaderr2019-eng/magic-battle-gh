@@ -6234,7 +6234,7 @@
   let ambientBg='';
   function draw() {
     if(scene.bg!==ambientBg&&/^fon_[a-zA-Z0-9_]+$/.test(scene.bg||'')){
-      ambientBg=scene.bg;document.body.style.setProperty('--mb-ambient-bg','url("assets/bg/'+ambientBg+'.jpg")');
+      ambientBg=scene.bg;document.body.style.setProperty('--mb-ambient-bg','url("'+ART.bgUrl(ambientBg)+'")');
     }
     renderQuality.beginFrame();
     const bg = ART.bg(scene.bg);
