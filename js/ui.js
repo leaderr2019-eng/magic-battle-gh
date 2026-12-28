@@ -3696,10 +3696,10 @@
       const cd = s.cd ? T('Перезарядка: ', 'Cooldown: ') + s.cd + T(s.cd===1?' ход':s.cd>=2&&s.cd<=4?' хода':' ходов',s.cd===1?' turn':' turns') : T('Без перезарядки','No cooldown');
       return '<div class="hero-bioskill"><img src="assets/fx/sk_'+k+'_'+(i+1)+'.webp" alt=""><span><b>'+skillLoc(k,i,'name')+'</b><small>'+desc+'</small><em>'+cd+'</em></span></div>';
     }).join('');
-    openModal('<div class="panel win hero-bio-modal" style="position:relative;width:880px"><button class="x" data-act="close">✕</button><div class="paper biobox"><img class="bio-' + k + '" src="' + ART.url(k, 'idle') + '" alt="">' +
+    openModal('<div class="panel win hero-bio-modal"><button class="x" data-act="close">✕</button><div class="paper biobox"><img class="bio-' + k + '" src="' + ART.url(k, 'idle') + '" alt="">' +
       '<div class="hero-bio-content"><h2 style="text-align:left;margin:0">' + full + '</h2><div class="biosub">' + title + ' · ' + role + '</div>' +
       paragraphs.map(p => '<p>' + p + '</p>').join('') +
-      '<div class="biotag">' + T('Врождённый талант:', 'Innate talent:') + ' ' + (talentNames[base] || base) + ' ' + D.base[base] + '%'+(k==='celestia'?T(' · +30% базового здоровья и атаки',' · +30% base HP and attack'):'')+'</div><div class="hero-bioskills">'+skills+'</div></div></div></div>');
+      '<div class="biotag">' + T('Врождённый талант:', 'Innate talent:') + ' ' + (talentNames[base] || base) + ' ' + D.base[base] + '%'+(k==='celestia'?T(' · +30% базового здоровья и атаки',' · +30% base HP and attack'):'')+'</div></div><div class="hero-bioskills">'+skills+'</div></div></div>');
   }
 
   /* ---------- Логово ---------- */
@@ -6450,6 +6450,7 @@
     const viewW = v.w, viewH = v.h;
     const baseK = Math.min(viewW / W, viewH / H);
     const k = baseK * zoom;
+    st.classList.toggle('compact-bio', k < 0.36);
     if(renderQuality&&Number.isFinite(k)&&k>0){
       const nav=window.navigator;
       renderQuality.request({
