@@ -31,7 +31,7 @@
     im.src = ART.bgUrl(k);
     return im;
   }
-  ART.fxUrl = key => 'assets/fx/' + key + '.webp' + (/^sk_celestia_[123]$/.test(key) ? '?v=18811' : '');
+  ART.fxUrl = key => 'assets/fx/' + key + '.webp' + (/^sk_celestia_[123]$/.test(key) ? '?v=18812' : '');
   function putFx(k) {
     if (cache['fx:' + k]) return null;
     const im = new Image();
