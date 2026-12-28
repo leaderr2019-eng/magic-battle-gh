@@ -3846,7 +3846,7 @@
         if (x.kind === 'sparks') cards += '<div class="shopcard">' + ic('spark') + '<b>' + x.n + ' Искр</b><span>пак за монеты</span><div class="shopcard-btns"><button class="btn small gold" data-act="buygems" data-i="' + i + '" ' + ((save.ccoin || 0) < x.cc ? 'disabled' : '') + '>' + ccImg + x.cc + '</button></div></div>';
         if (x.kind === 'ore') cards += '<div class="shopcard">' + ic('ore') + '<b>' + x.n + ' Руды</b><span>пак за монеты</span><div class="shopcard-btns"><button class="btn small gold" data-act="buygems" data-i="' + i + '" ' + ((save.ccoin || 0) < x.cc ? 'disabled' : '') + '>' + ccImg + x.cc + '</button></div></div>';
         if (x.kind === 'chest') { const C = MB.CHESTS[x.chest]; cards += '<div class="shopcard">' + ART.icon('chest', C.col) + '<b>' + chestName(x.chest) + '</b><span>' + T('1 вещь (', '1 item (') + rarityLoc(C.chance.indexOf(100)).toLowerCase() + ')</span><div class="shopcard-btns"><button class="btn small gold" data-act="buygems" data-i="' + i + '" ' + ((save.ccoin || 0) < x.cc ? 'disabled' : '') + '>' + ccImg + x.cc + '</button></div></div>'; }
-        if (x.kind === 'key') cards += '<div class="shopcard"><img class="mb-ic" src="assets/ui/key_clan.webp" alt=""><b>Ключ босса</b><span>+1 бой · есть: ' + MB.clanKeys(save) + '</span><div class="shopcard-btns"><button class="btn small blue" data-act="buygems" data-i="' + i + '" ' + (save.gems < x.gems ? 'disabled' : '') + '>' + ic('gem') + x.gems + '</button></div></div>';
+        if (x.kind === 'key') cards += '<div class="shopcard boss-key-product"><img class="mb-ic" src="assets/ui/key_clan.webp" alt=""><b>Ключ босса</b><span>+1 бой · есть: ' + MB.clanKeys(save) + '</span><div class="shopcard-btns"><button class="btn small blue" data-act="buygems" data-i="' + i + '" ' + (save.gems < x.gems ? 'disabled' : '') + '>' + ic('gem') + x.gems + '</button></div></div>';
       });
     }
     if (shopTab === 'free' && !adsOff()) {
@@ -4506,7 +4506,7 @@
     const clanNotices = clanNotificationCounts(clan);
     const rewDot = countDot(clanNotices.chests);
     const buildDot = countDot(clanNotices.builds);
-    const bossDot = countDot(clanNotices.keys);
+    const bossDot = clanTab==='boss'?'':countDot(clanNotices.keys);
 
     const bossReward = clanRewardState(clan);
     const mvpPending = !!(save.clanMvpPending && save.clanMvpPending.week && !(save.clanMvpClaimed && save.clanMvpClaimed[save.clanMvpPending.week]));
@@ -4560,18 +4560,15 @@
               (mvpPending ? '<div class="note" style="margin-top:6px;color:#3f9a24">★ ' + T('Вам доступен золотой сундук за лучший урон прошлой недели — нажмите «Забрать награду».', 'Golden chest for last week’s top damage is ready — tap “Claim reward”.') + '</div>' : '') +
               (iAmTop && !mvpPending ? '<div class="note" style="margin-top:6px">' + T('Вы лидируете по урону на этой неделе.', 'You lead in damage this week.') + '</div>' : '') +
             '</div>' +
-            '<div class="clanboss-keys">' +
-              '<img src="assets/ui/key_clan.webp" alt="">' +
-              '<div><b>' + T('Ключей:', 'Keys:') + ' ' + keys + '</b><small>' + T('(+2 бесплатно раз в неделю, ещё — в лавке клана)', '(+2 free per week, more in the clan shop)') + '</small></div>' +
-            '</div>' +
           '</div>' +
           '<div class="clanboss-right">' +
+            '<button type="button" class="boss-key-link" data-act="shoptab" data-t="clan" data-from="clankeys" data-focus="key" aria-label="'+T('Купить ключи. В наличии: ','Buy keys. Available: ')+keys+'" title="'+T('Купить ключи в лавке клана','Buy keys in the clan shop')+'"><img src="assets/ui/key_clan.webp" alt=""><span>'+keys+'</span></button>' +
             '<div class="clanboss-head">' +
               '<b class="out">' + info.name + '</b>' +
               '<span class="note">' + T('Ур. ', 'Lv. ') + (info.displayLvl || info.lvl) + '</span>' +
             '</div>' +
             '<div class="clanboss-artbox">' +
-              '<img src="' + ART.url(info.art) + '" alt="' + info.name + '">' +
+              '<img src="assets/sprites/lich_idle.webp" alt="' + info.name + '">' +
               '<div class="hpbar clanboss-hp"><i style="width:' + hpPct + '%"></i><span>' + clan.bossHp + ' / ' + info.maxHp + '</span></div>' +
               fightBtn +
             '</div>' +
@@ -5349,7 +5346,7 @@
     fight: () => { if (!prep || trainingStarting) return; if (isTrainingStage(prep)) { launchTraining(prep); return; } if (prep.type === 'clan') { if (netOn()) {secureBossStart(prep);return;} if (!MB.spendClanKey(save)) { toast('Нет ключей кланового босса — 2 новых дадут завтра, ещё можно купить в клановом магазине'); return; } prep.bossHp0 = save.clan.bossHp; persist(); startBattle(prep); return; } if (!MB.spendEnergy(save, Date.now())) { showEnergy(true); return; } persist(); startBattle(prep); },
     energy: () => showEnergy(false), drink: d => { if (save.potions[d.p] > 0) { save.potions[d.p]--; save.energy.val += MB.POTIONS[d.p].amt; SFX.play('potion_drink', 0.76); persist(); toast('+' + MB.POTIONS[d.p].amt + T(' энергии', ' energy')); refreshTop(); showEnergy(showEnergy.need); } },
     shop: () => { showShop.back = 'hub'; showShop(); },
-    shoptab: d => { if (d.from === 'clankeys') showShop.back = 'clans'; showShop(d.t); }, coliseum: () => { if (!MB.coliseumOpen(save)) { toast('Колизей откроется после победы над боссом главы ' + MB.COLISEUM.needBoss + ' и ' + MB.COLISEUM.needLvl + '-го уровня любого героя'); return; } showColiseum(); },
+    shoptab: d => { if (d.from === 'clankeys') showShop.back = 'clans'; showShop(d.t); if(d.focus==='key')ui.querySelector('.clan-grid .boss-key-product')?.scrollIntoView({block:'nearest'}); }, coliseum: () => { if (!MB.coliseumOpen(save)) { toast('Колизей откроется после победы над боссом главы ' + MB.COLISEUM.needBoss + ' и ' + MB.COLISEUM.needLvl + '-го уровня любого героя'); return; } showColiseum(); },
     colfight: d => {
       const f = +d.f;
       if (f <= (save.col && save.col.best || 0)) { toast(T('Эта арена уже пройдена', 'This arena is already cleared')); return; }
@@ -5457,9 +5454,9 @@
         if (!list.length) { toast('Пока нет кланов'); return; }
         const rows = list.map((c, i) => {
           const emblem = c.emblem ? ART.clanEmblem(c.emblem, 28) : '<span style="width:28px;height:28px;display:inline-block"></span>';
-          return '<div class="rrow" style="gap:10px"><span class="rn">' + (i + 1) + '</span>' + emblem + '<b style="min-width:100px">' + esc(c.name || 'Клан') + '</b><span>Ур. ' + (c.lvl || 1) + '</span><span>Сила: ' + (c.power || 0) + '</span><span>' + (c.members || 0) + ' уч.</span></div>';
+          return '<div class="rrow"><span class="rn">' + (i + 1) + '</span>' + emblem + '<b style="min-width:100px">' + esc(c.name || 'Клан') + '</b><span>Ур. ' + (c.lvl || 1) + '</span><span>Сила: ' + (c.power || 0) + '</span><span>' + (c.members || 0) + ' уч.</span></div>';
         }).join('');
-        openModal('<div class="panel win" style="position:relative;width:480px"><button class="x" data-act="close">✕</button><h2 class="out">Топ кланов</h2><div class="paper ratelist">' + rows + '</div></div>');
+        openModal('<div class="panel win clan-top-dialog"><button class="x" data-act="close">✕</button><h2 class="out">Топ кланов</h2><div class="paper ratelist">' + rows + '</div></div>');
       }).catch(() => toast('Ошибка загрузки'));
     },
     claneditdesc: () => {
