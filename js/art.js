@@ -31,12 +31,13 @@
     im.src = ART.bgUrl(k);
     return im;
   }
+  ART.fxUrl = key => 'assets/fx/' + key + '.webp' + (/^sk_celestia_[123]$/.test(key) ? '?v=18811' : '');
   function putFx(k) {
     if (cache['fx:' + k]) return null;
     const im = new Image();
     im.decoding = 'async';
     cache['fx:' + k] = im;
-    im.src = 'assets/fx/' + k + '.webp';
+    im.src = ART.fxUrl(k);
     return im;
   }
   function putFg(k) {

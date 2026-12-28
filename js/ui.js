@@ -2918,7 +2918,7 @@
   function dedicatedSkillIcon(u, i) {
     if (i == null) return '';
     const name = 'sk_' + u.key + '_' + (i + 1);
-    return ART.FX_NAMES.indexOf(name) >= 0 ? 'assets/fx/' + name + '.webp' : '';
+    return ART.FX_NAMES.indexOf(name) >= 0 ? ART.fxUrl(name) : '';
   }
   function preloadSkillIcons(units) {
     const urls = new Set();
@@ -3694,7 +3694,7 @@
       // The biography uses the same canonical descriptions, icons and cooldowns as combat.
       const desc = skillLoc(k,i,'desc').replace(/\s*(?:Без перезарядки\.|Перезарядка:\s*\d+\s*ход(?:а|ов)?\.|No cooldown\.|Cooldown:\s*\d+\s*turns?\.)$/iu,'');
       const cd = s.cd ? T('Перезарядка: ', 'Cooldown: ') + s.cd + T(s.cd===1?' ход':s.cd>=2&&s.cd<=4?' хода':' ходов',s.cd===1?' turn':' turns') : T('Без перезарядки','No cooldown');
-      return '<div class="hero-bioskill"><img src="assets/fx/sk_'+k+'_'+(i+1)+'.webp" alt=""><span><b>'+skillLoc(k,i,'name')+'</b><small>'+desc+'</small><em>'+cd+'</em></span></div>';
+      return '<div class="hero-bioskill"><img src="'+ART.fxUrl('sk_'+k+'_'+(i+1))+'" alt=""><span><b>'+skillLoc(k,i,'name')+'</b><small>'+desc+'</small><em>'+cd+'</em></span></div>';
     }).join('');
     openModal('<div class="panel win hero-bio-modal"><button class="x" data-act="close">✕</button><div class="paper biobox"><img class="bio-' + k + '" src="' + ART.url(k, 'idle') + '" alt="">' +
       '<div class="hero-bio-content"><h2 style="text-align:left;margin:0">' + full + '</h2><div class="biosub">' + title + ' · ' + role + '</div>' +
