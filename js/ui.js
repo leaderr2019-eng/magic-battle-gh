@@ -2034,6 +2034,7 @@
   const abyssTitleName=(name,k)=>k?'<span class="abyss-title-name"><span>'+esc(name)+'</span>'+abyssTitleIcon(k)+'</span>':esc(name);
   function framePicker(av){
     const f=currentFrames();
+    if(!f.lich&&!f.abyss)return '';
     return '<h3 class="out">'+T('Оформление профиля','Profile frames')+'</h3><div class="paper frame-picker">'+['normal','lich','abyss'].map(k=>{
       const active=f.active===k,locked=k!=='normal'&&!f[k];
       return '<button type="button" class="frame-option '+(locked?'locked':active?'chosen':'')+'" data-act="chooseframe" data-k="'+k+'" '+(active?'disabled':'')+'>'+
@@ -2052,7 +2053,7 @@
       frameState={...data,id};
       if(changed){
         refreshHubAvatar();
-        if(modal.querySelector('.frame-picker'))showProfile();
+        if(modal.querySelector('.pinfo'))showProfile();
       }
       showFrameAward();
     }catch{if(params.select)toast(T('Не удалось сохранить рамку','Could not save frame'));}
