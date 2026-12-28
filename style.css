@@ -1981,3 +1981,14 @@ html.vkplay-ui-safe .act.cd b { color: #cfcbc2; }
 .frame-award .btn{margin-top:14px}
 @media(prefers-reduced-motion:no-preference){.frame-award .lich-portrait,.pinfo .lich-portrait{animation:lichGlow 2.4s ease-in-out infinite alternate}}
 @keyframes lichGlow{to{filter:drop-shadow(0 0 4px #69c827)}}
+
+/* Keep the close button outside scrollable content, like the other dialogs. */
+.player-profile{position:relative;width:560px;display:flex;flex-direction:column;overflow:visible}
+.player-profile>.x{z-index:2}
+.player-profile>:not(:last-child){flex-shrink:0}
+.player-profile>.pinfo>div{min-width:0;overflow-wrap:anywhere}
+.player-profile>.paper:last-child{min-height:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain}
+.player-profile .teampick{gap:8px 14px;margin:6px 0 2px}
+.player-profile .teampick .h{max-width:84px;overflow-wrap:anywhere}
+.player-profile .frame-picker{padding-block:5px}
+.player-profile .frame-option{gap:2px}
