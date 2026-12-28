@@ -1,0 +1,12 @@
+.clan-top-dialog{position:relative;width:556px}
+.clan-top-dialog .ratelist{max-height:406px;padding:0 6px;overflow-x:hidden;overflow-y:auto;scroll-snap-type:y proximity}
+.clan-top-dialog .rrow{grid-template-columns:30px 30px minmax(0,1fr) 56px 118px 60px;gap:6px;white-space:nowrap;height:40px;padding:3px 4px;scroll-snap-align:start}
+.clan-top-dialog .rrow:last-child{border-bottom:0}
+.clan-top-dialog .rrow>b{min-width:0;overflow:hidden;text-overflow:ellipsis;font-size:17px}
+.clan-top-dialog .rrow span:nth-last-child(-n+2){justify-content:flex-end;font-variant-numeric:tabular-nums}
+.clan-top-dialog .rrow span:last-child{color:#69421f}
+.clan-top-dialog .rrow .rn{font-size:18px}
+.clan-top-dialog .rrow span:nth-last-child(2){justify-content:flex-start}
+.clan-top-dialog .ratelist::-webkit-scrollbar{width:10px}
+.clan-top-dialog .ratelist::-webkit-scrollbar-track{background:#e5cc98;border-radius:8px}
+.clan-top-dialog .ratelist::-webkit-scrollbar-thumb{background:#a2713d;border:1px solid #e5cc98;border-radius:8px}
