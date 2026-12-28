@@ -2007,3 +2007,7 @@ html.vkplay-ui-safe .act.cd b { color: #cfcbc2; }
 .clanboss-reset{font-size:15px;line-height:1.22;padding:8px 10px}
 .clanboss-dmghead .note{font-size:12px}
 .clanboss-left{gap:8px}
+
+/* Keep the dialog height stable when the bulk action label changes. */
+.win .scrap-actions .btn { padding-inline: 10px; font-size: 18px; }
+.win .scrap-actions [data-act="scrapselectall"] { min-width: 240px; }

@@ -3534,7 +3534,8 @@
       else parent.insertAdjacentHTML('beforeend', countDot(points, portrait));
     } else if (dot) dot.remove();
   }
-  function showHeroes(key) {
+  function showHeroes(key, resetBag = false) {
+    const bagTop = resetBag ? 0 : ui.querySelector('.invR .bag')?.scrollTop || 0;
     if (key) heroTab = key; if (save.unlocked.indexOf(heroTab) < 0) heroTab = save.unlocked[0];
     scene = { mode: 'menu', bg: scene.bg };
     MUSIC.sync('menu'); BV = null;
@@ -3559,6 +3560,8 @@
       '<div class="panel invR"><div class="filters">' + filt + '</div><div class="bag">' + (items.length ? items.map(i => itemCell(i)).join('') : '<div class="bagempty">Здесь появятся вещи из сундуков.<br>Сундук выпадает после каждой победы.</div>') + '</div>' +
       '<div class="row" style="display:flex;justify-content:space-between;align-items:center"><span class="note">Вещей: ' + save.bag.length + '. Сумка общая на всех героев.</span><button class="btn small" data-act="openscrap" ' + (save.bag.length ? '' : 'disabled') + '>Разобрать</button></div></div></div>';
     applyUILang();
+    const bag = ui.querySelector('.invR .bag');
+    if (bag) bag.scrollTop = bagTop;
   }
   function spentOre(it) { let s = 0; for (let i = 1; i <= (it.rank || 0); i++) s += MB.rankCost(i, it); return s; }
   // Окно выбора активного отряда (из меню героев)
@@ -3596,6 +3599,30 @@
         : '<button class="btn red" data-act="scrap" data-id="' + id + '">Разобрать ' + ic('ore') + '+' + scrapValue(it) + '</button>') + '</div></div>');
   }
 
+  function scrapActions() {
+    const availableInFilter = save.bag.filter(i => (scrapRar === 'all' || i.r === +scrapRar) && !i.locked && !MB.ownerOf(save, i.id));
+    const allFilteredSelected = availableInFilter.length > 0 && availableInFilter.every(i => !!scrapSel[i.id]);
+    let selCount = 0, totalOre = 0;
+    for (const idStr in scrapSel) {
+      const it = MB.findItem(save, +idStr);
+      if (it && !it.locked && !MB.ownerOf(save, it.id)) { selCount++; totalOre += scrapValue(it); }
+    }
+
+    return '<button class="btn blue" data-act="scrapselectall" ' + (availableInFilter.length ? '' : 'disabled') + '>' + (allFilteredSelected ? 'Снять выделение (' + availableInFilter.length + ')' : 'Выделить (' + availableInFilter.length + ')') + '</button>' +
+        '<button class="btn red" data-act="scrapselected" ' + (selCount ? '' : 'disabled') + '>Разобрать отмеченные (' + selCount + ') ' + ic('ore') + '+' + totalOre + '</button>' +
+        '<button class="btn" data-act="close">Отмена</button>';
+  }
+
+  // Keep the scroll container mounted when changing selection.
+  function refreshScrapSelection() {
+    const grid = modal.querySelector('.scrap-grid');
+    if (!grid) return;
+    for (const cell of grid.querySelectorAll('[data-act="scraptoggle"]')) {
+      cell.classList.toggle('sel-scrap', !!scrapSel[cell.dataset.id]);
+    }
+    modal.querySelector('.scrap-actions').innerHTML = HT(scrapActions());
+  }
+
   function showScrapModal() {
     // Очистить несуществующие, надетые или заблокированные вещи из выделения
     for (const k in scrapSel) {
@@ -3610,9 +3637,6 @@
     const list = save.bag
       .filter(i => scrapRar === 'all' || i.r === +scrapRar)
       .sort((a, b) => b.r - a.r || MB.itemScore(b) - MB.itemScore(a));
-    const availableInFilter = list.filter(i => !i.locked && !MB.ownerOf(save, i.id));
-    const allFilteredSelected = availableInFilter.length > 0 && availableInFilter.every(i => !!scrapSel[i.id]);
-
     const cells = list.length ? list.map(i => {
       const own = MB.ownerOf(save, i.id);
       const blocked = !!own || !!i.locked;
@@ -3623,22 +3647,13 @@
       });
     }).join('') : '<div class="bagempty" style="grid-column:1/-1">Нет предметов выбранной редкости.</div>';
 
-    let selCount = 0, totalOre = 0;
-    for (const idStr in scrapSel) {
-      const it = MB.findItem(save, +idStr);
-      if (it && !it.locked && !MB.ownerOf(save, it.id)) { selCount++; totalOre += scrapValue(it); }
-    }
-
     openModal('<div class="panel win" style="position:relative;width:820px"><button class="x" data-act="close">✕</button><h2 class="out">Разборка снаряжения</h2>' +
       '<div class="paper">' +
         '<div class="rar-filters">' + rarBtns + '</div>' +
         '<p class="note" style="text-align:center">Нажмите на предметы, чтобы отметить их для разборки. Надетое на героев и заблокированное (🔒) не разбирается.</p>' +
         '<div class="scrap-grid">' + cells + '</div>' +
       '</div>' +
-      '<div class="foot" style="flex-wrap:wrap;gap:10px">' +
-        '<button class="btn blue" data-act="scrapselectall" ' + (availableInFilter.length ? '' : 'disabled') + '>' + (allFilteredSelected ? 'Снять выделение (' + availableInFilter.length + ')' : 'Выделить (' + availableInFilter.length + ')') + '</button>' +
-        '<button class="btn red" data-act="scrapselected" ' + (selCount ? '' : 'disabled') + '>Разобрать отмеченные (' + selCount + ') ' + ic('ore') + '+' + totalOre + '</button>' +
-        '<button class="btn" data-act="close">Отмена</button>' +
+      '<div class="foot scrap-actions" style="gap:10px">' + scrapActions() +
       '</div></div>');
   }
 
@@ -5908,7 +5923,7 @@
     teampick: d => { if(expBusy(d.k)){toast('Герой в экспедиции');return;} const i = save.team.indexOf(d.k); if (i >= 0) { if (save.team.length > 1) save.team.splice(i, 1); } else if (save.team.length < 3) save.team.push(d.k); else toast('В отряде уже 3 героя — сначала уберите одного'); persist(); showTeam(); },
     closeteam: () => { closeModal(); if (showTeam.back === 'campaign') showCampaign(); else showHeroes(); },
     lockedhero: d => { const C = MB.CHAPTERS.find(c => c.unlock === d.k), H = MB.HEROES[d.k]; showBio(d.k); toast(C ? heroLoc(d.k, 'name') + T(' присоединится после победы над боссом главы ', ' joins after beating chapter boss ') + C.n : d.k==='celestia'?'Спасите Селестию у Врат Бездны':d.k === 'burum' ? T('Бурум — награда за прохождение события «Ледяной штурм»', 'Burum — Ice Assault event reward') : H.shop ? heroLoc(d.k, 'name') + T(' продаётся в магазине', ' is sold in the shop') : heroLoc(d.k, 'name') + T(' — награда за прохождение Колизея', ' — Coliseum clear reward')); },
-    filter: d => { bagFilter = d.f; showHeroes(); }, slotfilter: d => { bagFilter = d.sl; showHeroes(); },
+    filter: d => { bagFilter = d.f; showHeroes(null, true); }, slotfilter: d => { bagFilter = d.sl; showHeroes(null, true); },
     item: d => showItem(+d.id),
     equip: d => { const id = +d.id, it = MB.findItem(save, id), own = MB.ownerOf(save, id);
       if (it.heroOnly && it.heroOnly !== heroTab) { toast('Эту вещь может носить только ' + heroLoc(it.heroOnly, 'name')); return; }
@@ -5923,7 +5938,7 @@
     scrap: d => { const id = +d.id, it = MB.findItem(save, id), own = MB.ownerOf(save, id); if (!it || own || it.locked) return; save.ore += scrapValue(it); save.bag = save.bag.filter(i => i.id !== id); delete scrapSel[id]; persist(); closeModal(); showHeroes(); toast('Получено Руды: ' + scrapValue(it)); },
     openscrap: () => { scrapRar = 'all'; scrapSel = {}; showScrapModal(); },
     scraprar: d => { scrapRar = d.r; showScrapModal(); },
-    scraptoggle: d => { const id = +d.id, it = MB.findItem(save, id); if (!it || it.locked || MB.ownerOf(save, id)) return; if (scrapSel[id]) delete scrapSel[id]; else scrapSel[id] = true; showScrapModal(); },
+    scraptoggle: d => { const id = +d.id, it = MB.findItem(save, id); if (!it || it.locked || MB.ownerOf(save, id)) return; if (scrapSel[id]) delete scrapSel[id]; else scrapSel[id] = true; refreshScrapSelection(); },
     scrapblocked: d => { const id = +d.id, it = MB.findItem(save, id); if (!it) return; const own = MB.ownerOf(save, id); toast(own ? 'Надето на героя ' + heroLoc(own, 'name') + ' — нельзя разобрать' : 'Предмет заблокирован замочком 🔒'); },
     scrapselectall: () => {
       const list = save.bag.filter(i => (scrapRar === 'all' || i.r === +scrapRar) && !i.locked && !MB.ownerOf(save, i.id));
@@ -5931,7 +5946,7 @@
       const allSel = list.every(i => !!scrapSel[i.id]);
       if (allSel) list.forEach(i => { delete scrapSel[i.id]; });
       else list.forEach(i => { scrapSel[i.id] = true; });
-      showScrapModal();
+      refreshScrapSelection();
     },
     scrapselected: () => {
       let n = 0, cnt = 0;
