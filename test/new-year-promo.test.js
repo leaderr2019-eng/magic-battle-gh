@@ -1,0 +1,47 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+const NY=require('../js/new-year-promo'),MB=require('../js/core');
+const src=fs.readFileSync(path.join(__dirname,'../js/ui.js'),'utf8');
+const range=src.slice(src.indexOf('  /* ---------- New Year 2027:'),src.indexOf('  function showHub()'));
+const base=MB.newSave();base.playerId='test-promo';base.heroes.viking.lvl=49;base.heroes.knight.lvl=50;base.gems=1800;
+const now=NY.START+7200000;
+assert.equal(NY.state(base,99,now).reason,'level');
+assert.equal(NY.state(base,100,now).eligible,true);
+assert.equal(NY.state({...base,gems:0},100,now).eligible,true);
+assert.equal(NY.state({...base,_newYear2027:1,gems:599},100,now).reason,'gems');
+for(let n=0;n<=4;n++){const q=NY.state({...base,_newYear2027:n},100,now);assert.equal(q.paidLeft,3-Math.max(n-1,0));assert.equal(q.cost,n===0?0:600);}
+assert.equal(NY.state({...base,_newYear2027:4},100,now).reason,'limit');
+assert.equal(NY.active(NY.END),false);
+
+const storage=new Map();let markup='',toastText='',refreshes=0,locked=0,calls=[],receiptCount=0,drop=false;
+const save=structuredClone(base);
+const context={window:{MBNewYear:{...NY,active:()=>true,state:(s,l)=>NY.state(s,l,now)}},MB,save,scene:{mode:'hub'},BV:null,trainingStarting:false,petBusy:false,forgeBusy:false,expeditionPending:false,normalAdBusy:false,
+ localStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},
+ T:ru=>ru,esc:v=>String(v),fmtN:v=>String(v),slotName:k=>MB.SLOT_NAME[k],slotBg:()=>'',ART:{itemIcon:()=>'<img alt="">'},
+ openModal:html=>{markup=html;},closeModal:()=>{markup='';},toast:s=>{toastText=s;},
+ netOn:()=>true,refreshTop:()=>refreshes++,setInterval:()=>{},SFX:{play:()=>{}},
+ acceptBossResponse:r=>Object.assign(save,r.save.data)};
+const remote=structuredClone(save);
+MB.net={cloud:{lockBoss:async()=>{locked++;return true;},unlockBoss:()=>locked--},api:async(method,url,body)=>{
+  calls.push(body.stage);
+  if(body.stage===receiptCount){remote._newYear2027=++receiptCount;remote.gems-=body.stage?600:0;for(let i=0;i<3;i++)remote.bag.push(MB.rollItem(remote,1,'gold'));}
+  if(drop){drop=false;throw Object.assign(Error('Network error'),{status:503});}
+  return {receipt:{playerId:save.playerId,stage:body.stage,items:remote.bag.slice(-3)},save:{data:structuredClone(remote)}};
+}};
+vm.createContext(context);vm.runInContext(range+'\nthis.h={showNewYear,nyAsk,nyClaim,nyMenuButton,nyJournal,nyLevelMessage};',context);
+const h=context.h;
+(async()=>{
+ assert(h.nyMenuButton().includes('newyear-menu-btn'));
+ h.showNewYear();assert(markup.includes('99 / 100')&&markup.includes('aria-disabled="true"')&&markup.includes('newyearlocked'));
+ assert(h.nyLevelMessage().includes('100 уровня'));
+ h.nyAsk();assert.equal(calls.length,0);
+ save.heroes.viking.lvl=50;remote.heroes.viking.lvl=50;h.showNewYear();assert(markup.includes('Забрать бесплатно')&&!markup.includes('newyearlocked'));
+ await h.nyClaim(false,0);assert.equal(save._newYear2027,1);assert.equal(save.gems,1800);assert(markup.includes('newyear-result'));assert.equal(locked,0);
+ h.showNewYear();assert(markup.includes('Купить за')&&markup.includes('3 / 3'));h.nyAsk();assert(markup.includes('Купить ещё набор?'));
+ drop=true;await h.nyClaim(false,1);assert.equal(save._newYear2027,1);assert.equal(h.nyJournal().stage,1);assert(markup.includes('Проверить результат'));
+ await h.nyClaim(true);assert.equal(save._newYear2027,2);assert.equal(save.gems,1200);assert.equal(h.nyJournal(),null);
+ await h.nyClaim(false,2);await h.nyClaim(false,3);h.showNewYear();assert(markup.includes('Все наборы получены')&&markup.includes('0 / 3'));assert.equal(save.gems,0);
+ const oldCalls=calls.length;await h.nyClaim(false,4);assert.equal(calls.length,oldCalls);
+ assert.deepEqual(calls,[0,1,1,2,3]);assert.equal(save.bag.length,base.bag.length+12);
+ console.log('PASS client promo: dates, level 99/100, locked action, free and paid display, confirm, failed response journal, retry, count 4 and 12 items, no extra request');
+})().catch(e=>{console.error(e);process.exitCode=1;});
