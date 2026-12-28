@@ -1974,7 +1974,7 @@
         r=await bossRequest('/abyss/action',payload);
       }
       AB.sync(r.serverTime);
-      if(type!=='rank')acceptBossResponse(r);
+      if(type!=='rank'){const had=save._abyssTitle;acceptBossResponse(r);if(!had&&save._abyssTitle)syncFrames();}
       if(r.duplicate&&BV){
         // A lost response cannot be animated twice. Resume at the confirmed turn.
         if(AB.recoverable(save)&&['action','step'].includes(type))return {...r,events:[],reloaded:true};
@@ -2025,17 +2025,59 @@
   }
   const abyssReward=(r)=>'<span class="abyss-loot"><img src="assets/'+r.icon+'" alt=""><b>'+esc(r.name)+'</b></span>';
   const abyssIcon=(v)=>v.icon==='pet'?'<img src="assets/pets/energy.webp" alt="">':ic(v.icon);
-  const abyssOwnTitle=()=>save._abyssTitle===true;
-  const abyssTitleIcon=()=>'<img class="abyss-title-icon" src="assets/ui/abyss_title_icon.webp" alt="Покоритель Бездны" title="Покоритель Бездны">';
-  const abyssTitleName=(name,hasTitle)=>hasTitle?'<span class="abyss-title-name"><span>'+esc(name)+'</span>'+abyssTitleIcon()+'</span>':esc(name);
+  let frameState=null,frameBusy=false,frameRead=0;
+  const frameLabel=k=>k==='lich'?T('Гроза Лича','Lich Slayer'):k==='abyss'?AB.TITLE:T('Обычная','Default');
+  const currentFrames=()=>frameState&&frameState.id===save.playerId?frameState:{active:save._abyssTitle?'abyss':'normal',abyss:!!save._abyssTitle};
+  const frameOf=p=>p?.activeFrame==='lich'?'lich':p?.activeFrame==='normal'?false:p?.activeFrame==='abyss'||p?.abyssTitle===true?'abyss':false;
+  const abyssOwnTitle=()=>frameOf({activeFrame:currentFrames().active});
+  const abyssTitleIcon=k=>'<img class="abyss-title-icon" src="assets/ui/'+(k==='lich'?'lich':'abyss')+'_title_icon.webp" alt="'+frameLabel(k)+'" title="'+frameLabel(k)+'">';
+  const abyssTitleName=(name,k)=>k?'<span class="abyss-title-name"><span>'+esc(name)+'</span>'+abyssTitleIcon(k)+'</span>':esc(name);
+  function framePicker(av){
+    const f=currentFrames();
+    return '<h3 class="out">'+T('Оформление профиля','Profile frames')+'</h3><div class="paper frame-picker">'+['normal','lich','abyss'].map(k=>{
+      const active=f.active===k,locked=k!=='normal'&&!f[k];
+      return '<button type="button" class="frame-option '+(locked?'locked':active?'chosen':'')+'" data-act="chooseframe" data-k="'+k+'" '+(active?'disabled':'')+'>'+
+        abyssPortrait(av,k==='normal'?false:k,'',78,undefined,'sel')+'<strong>'+frameLabel(k)+'</strong><span class="frame-choice">'+
+        (active?T('✓ Активна','✓ Active'):locked?T('🔒 Как получить','🔒 Unlock'):T('Выбрать','Select'))+'</span></button>';
+    }).join('')+'</div>';
+  }
+  async function syncFrames(params={}){
+    if(!netOn()||!save.playerId||frameBusy)return;
+    const write=!!(params.select||params.seen),seq=++frameRead,id=save.playerId;
+    if(write)frameBusy=true;
+    try{
+      const data=await bossRequest('/players/frames',params);
+      if(seq!==frameRead||save.playerId!==id||!data?.ok)return;
+      const changed=JSON.stringify(frameState)!==JSON.stringify({...data,id});
+      frameState={...data,id};
+      if(changed){
+        refreshHubAvatar();
+        if(modal.querySelector('.frame-picker'))showProfile();
+      }
+      showFrameAward();
+    }catch{if(params.select)toast(T('Не удалось сохранить рамку','Could not save frame'));}
+    finally{if(write)frameBusy=false;}
+  }
+  function showFrameAward(){
+    if(!currentFrames().notify||scene.mode!=='hub'||modal.classList.contains('on')||!save.name||!save.seenIntro)return;
+    openModal('<div class="panel win frame-award" style="width:430px;text-align:center"><h2 class="out">'+T('Новое достижение!','Achievement unlocked!')+'</h2><div class="paper">'+
+      abyssPortrait(MB.avatarHero(save),'lich','',136)+'<h2>'+frameLabel('lich')+'</h2><p>'+T('Ваш клан победил Лича, а вы нанесли больше всех урона за неделю! Рамка и значок теперь ваши навсегда.','Your clan defeated the Lich and you dealt the most damage this week! The frame and badge are yours to keep.')+'</p></div><button class="btn gold" data-act="frameok">'+T('Великолепно!','Great!')+'</button></div>');
+  }
+  function chooseFrame(d){
+    if(d.k!=='normal'&&!currentFrames()[d.k]){
+      toast(d.k==='lich'?T('Победите Лича с кланом и займите первое место по урону за неделю.','Defeat the Lich as the weekly damage leader.'):T('Пройдите все 100 глубин Бездны за один забег.','Clear all 100 depths in one run.'));
+      return;
+    }
+    syncFrames({select:d.k});
+  }
   function abyssPortrait(k,hasTitle,extra='',size=64,skin,normalCls=''){
     if(!hasTitle)return pt(k,normalCls,extra,size,skin);
-    return '<span class="abyss-title-portrait" style="width:'+size+'px;height:'+size+'px" title="Покоритель Бездны">'+pt(k,'abyss-title-inner','',Math.round(size*.74),skin)+'<img class="abyss-title-frame" src="assets/ui/abyss_title_frame.webp" alt="">'+(extra?'<span class="abyss-title-level">'+extra+'</span>':'')+'</span>';
+    return '<span class="abyss-title-portrait '+(hasTitle==='lich'?'lich-portrait':'')+'" style="width:'+size+'px;height:'+size+'px" title="'+frameLabel(hasTitle)+'">'+pt(k,'abyss-title-inner','',Math.round(size*.74),skin)+'<img class="abyss-title-frame" src="assets/ui/'+(hasTitle==='lich'?'lich':'abyss')+'_title_frame.webp" alt="">'+(extra?'<span class="abyss-title-level">'+extra+'</span>':'')+'</span>';
   }
   // The hub always uses the same portrait box, crop and level badge, regardless of title.
   function hubAvatarPortrait(k,hasTitle,extra='',size=62,skin){
     if(!hasTitle)return pt(k,'',extra,size,skin);
-    return pt(k,'hub-abyss-avatar','<img class="hub-abyss-frame" src="assets/ui/abyss_title_frame.webp" alt="" title="Покоритель Бездны">'+extra,size,skin);
+    return pt(k,'hub-abyss-avatar','<img class="hub-abyss-frame" src="assets/ui/'+(hasTitle==='lich'?'lich':'abyss')+'_title_frame.webp" alt="" title="'+frameLabel(hasTitle)+'">'+extra,size,skin);
   }
   const abyssLaunchMessage=()=>T('Бездна откроется 1 января 2027 года в 00:00 МСК','The Abyss opens January 1, 2027 at 00:00 Moscow time');
   function abyssLaunchGuard(){
@@ -2283,7 +2325,7 @@
     if(!abyssLaunchGuard())return;
     const data=await abyssRequest('rank');if(!data)return;
     const rows=data.rows,s=AB.state(save);
-    const entries=rows.map((r,i)=>'<div class="abyss-rank-row"><span class="abyss-rank-place">'+(i+1)+'</span>'+abyssPortrait(MB.publicAvatarHero(r),r.abyssTitle||r.id===save.playerId&&abyssOwnTitle(),'',45,r.id===save.playerId?undefined:MB.publicAvatarSkin(r))+'<b>'+abyssTitleName(r.name+(r.id===save.playerId?' (вы)':''),r.abyssTitle||r.id===save.playerId&&abyssOwnTitle())+'</b><strong>'+r.depth+'/100</strong></div>').join('');
+    const entries=rows.map((r,i)=>'<div class="abyss-rank-row"><span class="abyss-rank-place">'+(i+1)+'</span>'+abyssPortrait(MB.publicAvatarHero(r),r.id===save.playerId?abyssOwnTitle():frameOf(r),'',45,r.id===save.playerId?undefined:MB.publicAvatarSkin(r))+'<b>'+abyssTitleName(r.name+(r.id===save.playerId?' (вы)':''),r.id===save.playerId?abyssOwnTitle():frameOf(r))+'</b><strong>'+r.depth+'/100</strong></div>').join('');
     openModal('<div class="panel win abyss-modal" style="width:640px"><h2 class="out">Рейтинг Бездны</h2><div class="paper"><div class="abyss-ranking-list">'+(entries||'<p>Пока нет сохранённых результатов.</p>')+'</div><p>Ваш результат: '+s.depth+'/100'+(s.debug?' (отладочный)':'')+'</p></div><div class="foot"><button class="btn" data-act="close">Закрыть</button></div></div>');
   }
   function abyssBlessings(){
@@ -2478,7 +2520,7 @@
     const av = save.avatar && save.unlocked.indexOf(save.avatar) >= 0 ? save.avatar : save.unlocked[0];
     ui.innerHTML = topbar('', null) +
       '<div class="hubtitle imgtitle"><span class="title-shimmer-wrap" style="--logo-url:url(\x27assets/ui/title_logo.png\x27)">' +'<img src="assets/ui/title_logo.png" alt="Heroes of Astoria: Magic Battle">' +'<span class="title-shimmer-beam" aria-hidden="true"></span>' +'</span></div>' +
-      '<button class="pava" data-act="profile" title="' + t('profile') + '">' + hubAvatarPortrait(av,abyssOwnTitle(),'<b>' + MB.accountLevel(save) + '</b>', 62) + '<span class="pnick">' + (save.name || '') + '</span></button>' +
+      '<button class="pava" data-act="profile" title="' + t('profile') + '">' + hubAvatarPortrait(av,abyssOwnTitle(),'<b>' + MB.accountLevel(save) + '</b>', 62) + '<span class="pnick">' + abyssTitleName(save.name||'',abyssOwnTitle()) + '</span></button>' +
       (Date.now() >= MB.EVENT.start ? evHubBtn() : '') + abyssPortal() +
       '<div class="hubmenu'+(forgeEnabled()?' with-forge':'')+'">' +
       '<button class="btn green hb" data-act="campaign" title="' + t('campaign') + '">' + mImg('mnu_swords.png') + '</button>' +
@@ -2494,6 +2536,7 @@
       '</div>'+guideHint("hub");
     applyUILang();
     nyRefreshClock();
+    syncFrames();
     if(save.bosses?.[1])refreshPortal();
     if (!save.name) showNamePrompt(); else if (!save.seenIntro && !window.MBTutorial?.isDone()) { if (window.__startTutorialIfNeeded) window.__startTutorialIfNeeded(); } else if (guideStage()>=3 && d.canClaim && !showHub.shown) { showHub.shown = true; showDaily(); }
   }
@@ -2501,8 +2544,7 @@
     const btn = ui && ui.querySelector('.pava');
     if (!btn) return;
     const av = save.avatar && save.unlocked.indexOf(save.avatar) >= 0 ? save.avatar : save.unlocked[0];
-    const nick = btn.querySelector('.pnick');
-    const nickHtml = nick ? nick.outerHTML : '<span class="pnick">' + (save.name || '') + '</span>';
+    const nickHtml = '<span class="pnick">' + abyssTitleName(save.name||'',abyssOwnTitle()) + '</span>';
     btn.innerHTML = hubAvatarPortrait(av,abyssOwnTitle(),'<b>' + MB.accountLevel(save) + '</b>',62) + nickHtml;
   }
   // Никнейм при первом входе: выбирается один раз и не меняется
@@ -2524,15 +2566,15 @@
     const authLabel = verified
       ? '<span style="color:#3f9a24">✓ Аккаунт площадки</span>'
       : '<span class="note">Локальный профиль (гостевой)</span>';
-    openModal('<div class="panel win" style="position:relative;width:560px"><button class="x" data-act="close">✕</button><h2 class="out">' + t('profile') + '</h2>' +
+    openModal('<div class="panel win" style="position:relative;width:560px;overflow-y:auto"><button class="x" data-act="close">✕</button><h2 class="out">' + t('profile') + '</h2>' +
       '<div class="paper pinfo" style="display:flex;gap:16px;align-items:center">' + abyssPortrait(av,abyssOwnTitle(),'<b>'+lvl+'</b>',92,undefined,'sel') +
       '<div style="text-align:left;font-weight:700"><div style="font-size:24px">' + abyssTitleName(save.name || t('no_name'),abyssOwnTitle()) + '</div>' +
-      '<div style="font-size:13px;margin:2px 0 6px">' + authLabel + '</div>' + (abyssOwnTitle()?'<div style="color:#8551a1;font-size:15px;font-weight:800">'+AB.TITLE+'</div>':'') +
+      '<div style="font-size:13px;margin:2px 0 6px">' + authLabel + '</div>' + (abyssOwnTitle()?'<div style="color:#8551a1;font-size:15px;font-weight:800">' +frameLabel(abyssOwnTitle())+'</div>':'') +
       '<div>' + t('player_level') + ': ' + lvl + '</div><div>' + ic('power') + ' ' + t('power') + ': ' + pw + '</div>' +
       '<div>' + t('heroes_unlocked') + ': ' + save.unlocked.length + ' / ' + MB.HERO_ORDER.length + '</div>' +
       (save.clan ? '<div style="display:flex;align-items:center;gap:6px;margin-top:4px">' + ART.clanEmblem(save.clan.emblem, 26) + '<span>' + t('clan') + ': <b>' + save.clan.name + '</b> (' + t('lvl_short') + ' ' + save.clan.lvl + ')</span></div>' : '<div class="note">' + t('no_clan') + '</div>') +
       '</div></div>' +
-      '<div class="paper" style="margin-top:10px"><b>' + t('my_heroes') + '</b> <span class="note">' + t('my_heroes_hint') + '</span><div class="teampick" style="flex-wrap:wrap">' + heroes + '</div></div></div>');
+      framePicker(av) + '<div class="paper" style="margin-top:10px"><b>' + t('my_heroes') + '</b> <span class="note">' + t('my_heroes_hint') + '</span><div class="teampick" style="flex-wrap:wrap">' + heroes + '</div></div></div>');
   }
 
   /** Строка «Облачное сохранение» в настройках: статус + код восстановления (перенос прогресса, защита от потери). */
@@ -4501,7 +4543,7 @@
             dmgRows.map((r, i) =>
               '<div class="clanboss-dmgrow' + (r.me ? ' me' : '') + '">' +
                 '<span class="rank">' + (i === 0 && (r.dmg || 0) > 0 ? '<span class="leader-star">★</span> ' : '') + (i + 1) + '.</span>' +
-                '<span class="name" title="' + esc(r.name) + '">' + esc(r.name) + '</span>' +
+                '<span class="name" title="' + esc(r.name) + '">' + abyssTitleName(r.name,r.me?abyssOwnTitle():frameOf(save.clan?.members?.find(m=>m.id===r.id))) + '</span>' +
                 '<span class="dmg">⚔ ' + Number(r.dmg || 0).toLocaleString('ru-RU') + '</span>' +
               '</div>'
             ).join('') +
@@ -4650,7 +4692,7 @@
           const canRole = isLeader && !m.me && m.role !== 'leader';
           return '<div class="mrow' + (m.me ? ' me' : '') + '" data-act="viewprofile" data-id="' + m.id + '" style="cursor:pointer">' +
             pt(m.avatar || 'viking', '', '', 32) +
-            '<div class="m-info"><b>' + (idx + 1) + '. ' + esc(m.name) + '</b><span class="m-role role-' + (m.role || 'member') + '">' + rName + '</span></div>' +
+            '<div class="m-info"><b>' + (idx + 1) + '. ' + abyssTitleName(m.name,m.id===save.playerId?abyssOwnTitle():frameOf(m)) + '</b><span class="m-role role-' + (m.role || 'member') + '">' + rName + '</span></div>' +
             '<div class="m-right">' +
               '<span>' + (memberSort === 'contrib' ? '★ ' + (m.contrib || 0) : ic('power') + m.power) + '</span>' +
               (canRole
@@ -4809,7 +4851,7 @@
       clearTimeout(deferredDraw); deferredDraw = 0;
       const others = (serverList || []).filter(p => p && p.id && p.id !== me.id).map(p => ({
         id: p.id, name: p.name || 'Игрок', power: p.power || 0, level: p.level || 0, me: false, verified: true,
-        abyssTitle:p.abyssTitle===true,avatarSkin:p.avatarSkin,avatar: p.avatar || 'viking', unlocked: p.unlocked || ['viking']
+        activeFrame:p.activeFrame,abyssTitle:p.abyssTitle===true,avatarSkin:p.avatarSkin,avatar: p.avatar || 'viking', unlocked: p.unlocked || ['viking']
       }));
       const bots = (MB.ratingBots() || []).filter(p => p && p.id && !others.some(o => o.id === p.id));
       const list = others.concat(bots).concat([me]).sort((a, b) => b[key] - a[key] || (a.me ? -1 : 1));
@@ -4820,8 +4862,8 @@
       const posText = pos > 0 && pos <= 100 ? ('Вы на ' + pos + '-м месте из ' + list.length) : 'Вы вне топ-100';
       const row = (p, i) => '<div class="rrow ' + (p.me ? 'me' : '') + '" data-act="viewprofile" data-id="' + p.id + '" style="cursor:pointer">' +
         '<span class="rn">' + (i < 3 ? '<img src="assets/ui/medal_' + ['gold','silver','bronze'][i] + '.png" style="width:44px;height:44px;vertical-align:middle">' : i + 1) + '</span>' +
-        abyssPortrait(MB.publicAvatarHero(p),p.me?abyssOwnTitle():p.abyssTitle===true,'',36,p.me?undefined:MB.publicAvatarSkin(p)) +
-        '<div class="rating-name"><b>' + esc(p.name) + '</b>' + ratingClanLabel(p.me ? save.clan : (ratingClanCache.get(p.id) || {}).clan) + '</div><span>' + ic('power') + p.power + '</span><span>Ур. ' + p.level + '</span></div>';
+        abyssPortrait(MB.publicAvatarHero(p),p.me?abyssOwnTitle():frameOf(p),'',36,p.me?undefined:MB.publicAvatarSkin(p)) +
+        '<div class="rating-name"><b>' + abyssTitleName(p.name,p.me?abyssOwnTitle():frameOf(p)) + '</b>' + ratingClanLabel(p.me ? save.clan : (ratingClanCache.get(p.id) || {}).clan) + '</div><span>' + ic('power') + p.power + '</span><span>Ур. ' + p.level + '</span></div>';
       const rowsHTML = HT(list.slice(0, 100).map((p, i) => row(p, i)).join(''));
       const infoHTML = HT('<p class="note out" style="margin-top:8px">Сила аккаунта — сумма силы всех ваших героев, уровень — сумма их уровней. ' + posText + '.</p>' + statusNote);
       // Build the scrollable container only on entry or an intentional tab change.
@@ -4872,6 +4914,8 @@
     ownTimer = rateRefreshTimer = setInterval(fetchRating, 10000);
   }
   setInterval(pushRating, 45000);
+  setInterval(()=>{if(!document.hidden&&scene?.mode==='hub')syncFrames();},60000);
+  setInterval(()=>{if(frameState?.notify&&!frameBusy)showFrameAward();},1500);
 
   /* ---------- Действия ---------- */
 
@@ -5274,7 +5318,9 @@
       showLair();
     },
     daily: showDaily, close: ()=>{if(BV?.ctx.type==="abyss"&&!BV.abyssFinished&&AB.pendingBlessing(AB.state(save))&&AB.season()===BV.ctx.season)abyssOffer();else closeModal();},
-    profile: () => showProfile(),
+    profile: () => {showProfile();syncFrames();},
+    chooseframe: chooseFrame,
+    frameok: () => {closeModal();syncFrames({seen:true});},
     setavatar: d => { if (save.unlocked.indexOf(d.k) < 0) return; save.avatar = d.k; persist(); refreshHubAvatar(); showProfile(); },
     setname: () => {
       const inp = $('#nick');
@@ -5321,14 +5367,14 @@
           return '<div style="display:inline-block;margin:6px;text-align:center;vertical-align:top">' + pt(k, '', '<b>' + heroLvl + '</b>', 56, id === save.playerId ? undefined : MB.publicAvatarSkin(p,k)) + '<br><span style="font-size:12px">' + heroLoc(k, 'name') + '</span></div>';
         }).join('');
         openModal('<div class="panel win" style="width:420px;position:relative"><button class="x" data-act="close">✕</button><h2 class="out">' + esc(p.name || 'Игрок') + '</h2><div class="paper" style="text-align:center">' +
-          '<div style="margin-bottom:8px">' + abyssPortrait(MB.publicAvatarHero(p),p.abyssTitle===true,'<b>'+(p.level||1)+'</b>',p.abyssTitle===true?92:64,MB.publicAvatarSkin(p)) + '</div>'+(p.abyssTitle===true?'<p class="abyss-profile-title">'+abyssTitleIcon()+AB.TITLE+'</p>':'') +
+          '<div style="margin-bottom:8px">' + abyssPortrait(MB.publicAvatarHero(p),frameOf(p),'<b>'+(p.level||1)+'</b>',frameOf(p)?92:64,MB.publicAvatarSkin(p)) + '</div>'+(frameOf(p)?'<p class="abyss-profile-title">'+abyssTitleIcon(frameOf(p))+frameLabel(frameOf(p))+'</p>':'') +
           '<p style="margin:6px 0;font-size:15px"><b>Уровень:</b> ' + (p.level || 1) + '</p>' +
           '<p style="margin:6px 0;font-size:15px">⭐ ' + (p.power || 0) + '</p>' +
           '<p style="font-weight:700;margin:10px 0 6px">Герои (' + (p.unlocked || []).length + ')</p>' +
           '<div style="line-height:1.2">' + (heroes || '<span class="note">Нет данных</span>') + '</div></div></div>');
       };
       if (id === save.playerId) {
-        showProf({ name: save.name, abyssTitle:abyssOwnTitle(), level: MB.accountLevel(save), power: MB.accountPower(save), ...MB.avatarAppearance(save), unlocked: save.unlocked, heroLevels: Object.fromEntries(MB.HERO_ORDER.filter(k => (save.unlocked || []).includes(k)).map(k => {
+        showProf({ name: save.name, activeFrame:currentFrames().active, level: MB.accountLevel(save), power: MB.accountPower(save), ...MB.avatarAppearance(save), unlocked: save.unlocked, heroLevels: Object.fromEntries(MB.HERO_ORDER.filter(k => (save.unlocked || []).includes(k)).map(k => {
         const lvl = (save.heroes[k] && save.heroes[k].lvl) || 1;
         return [k, Math.max(1, Math.min(999, Math.floor(lvl)))];
       })) });

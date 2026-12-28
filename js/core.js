@@ -1426,7 +1426,7 @@
       if (save.playerId && m.id === save.playerId) return;
       rows.push({ id: m.id, name: m.name || 'Игрок', dmg: m.bossDmg || 0, me: false });
     });
-    return rows.sort((a, b) => (b.dmg || 0) - (a.dmg || 0) || (a.me ? -1 : 1));
+    return rows.sort((a, b) => (b.dmg || 0) - (a.dmg || 0) || (a.id < b.id ? -1 : 1));
   };
   MB.clanBossIsWeeklyMvp = function (save) {
     const rows = MB.clanBossDmgLeaders(save);
