@@ -151,7 +151,7 @@
       skills: [
         { name: 'Огненная стрела', target: 'enemy', mult: 1.0, pose: 'throw', proj: 'arrow', reinforceBurn: true, desc: '100% Атаки. Если цель горит, добавляет слой горения (до 3) и обновляет его на 3 хода.' },
         { name: 'Град стрел', target: 'all', mult: 0.7, pose: 'special', proj: 'arrow', cd: 3, special: true, desc: '70% Атаки по всем врагам.' },
-        { name: 'Поджог', target: 'enemy', mult: 1.1, status: { type: 'burn', dur: 3 }, pose: 'special', proj: 'arrow', big: true, cd: 4, special: true, desc: '110% Атаки и горение на 3 хода. Урон: 130%, 80%, 40% от тика яда. До 3 слоёв: 130/170/200% в начале, затем затухание. Огненная стрела усиливает и обновляет эффект.' }
+        { name: 'Поджог', target: 'enemy', mult: 1.1, status: { type: 'burn', dur: 3 }, pose: 'special', proj: 'arrow', big: true, cd: 4, special: true, desc: 'Наносит 110% Атаки и поджигает врага на 3 хода. Горение наносит урон в зависимости от максимального здоровья цели и постепенно затухает. Складывается до 3 раз. Огненная стрела усиливает горение и обновляет его длительность.' }
       ]
     },
     boar: {

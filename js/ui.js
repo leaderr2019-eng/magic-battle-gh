@@ -181,7 +181,7 @@
         skills: [
           { name: 'Fire Arrow', desc: '100% Attack. On a burning target, adds a burn stack (max 3) and refreshes it for 3 turns.' },
           { name: 'Arrow Rain', desc: '70% Attack to all enemies.' },
-          { name: 'Ignite', desc: '110% Attack and burn for 3 turns. Damage: 130%, 80%, 40% of a poison tick. Up to 3 stacks: 130/170/200% initial damage, then decay. Fire Arrow reinforces and refreshes burn.' }
+          { name: 'Ignite', desc: 'Deals 110% of Attack as damage and sets the enemy on fire for 3 turns. Burn damage depends on the target’s maximum HP and decreases each turn. Stacks up to 3 times. Fire Arrow strengthens the burn and refreshes its duration.' }
         ]
       }
     },
