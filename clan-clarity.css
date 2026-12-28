@@ -1,0 +1,6 @@
+.clanL .note {opacity:1;color:#fff0d4;font-weight:600}
+.clanL .clan-head .out {text-shadow:0 1px 1px #321906,0 2px 1px #321906}
+.clanL .clan-head .btn.small,.clanL .clan-recruit-btns .btn.small {font-size:13px!important;padding-inline:5px!important;text-shadow:0 1px 1px #381b0b}
+.clanL .btn.small.gold {text-shadow:none;color:#351c0a}
+.clanL .clan-recruit-btns {gap:5px}
+.clanL .clan-head .expbar span {text-shadow:0 1px 2px #261000}
