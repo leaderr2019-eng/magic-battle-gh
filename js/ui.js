@@ -2567,7 +2567,7 @@
     const authLabel = verified
       ? '<span style="color:#3f9a24">✓ Аккаунт площадки</span>'
       : '<span class="note">Локальный профиль (гостевой)</span>';
-    openModal('<div class="panel win" style="position:relative;width:560px;overflow-y:auto"><button class="x" data-act="close">✕</button><h2 class="out">' + t('profile') + '</h2>' +
+    openModal('<div class="panel win player-profile"><button class="x" data-act="close">✕</button><h2 class="out">' + t('profile') + '</h2>' +
       '<div class="paper pinfo" style="display:flex;gap:16px;align-items:center">' + abyssPortrait(av,abyssOwnTitle(),'<b>'+lvl+'</b>',92,undefined,'sel') +
       '<div style="text-align:left;font-weight:700"><div style="font-size:24px">' + abyssTitleName(save.name || t('no_name'),abyssOwnTitle()) + '</div>' +
       '<div style="font-size:13px;margin:2px 0 6px">' + authLabel + '</div>' + (abyssOwnTitle()?'<div style="color:#8551a1;font-size:15px;font-weight:800">' +frameLabel(abyssOwnTitle())+'</div>':'') +
