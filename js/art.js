@@ -180,7 +180,7 @@
     });
     return loadBatch(jobs, null, 6);
   };
-  ART.bgUrl = k => k === 'fon_menu' ? 'assets/bg/fon_menu_hd.webp' : 'assets/bg/' + k + '.jpg';
+  ART.bgUrl = k => k === 'fon_menu' ? 'assets/bg/fon_menu_hd.webp?v=18806' : 'assets/bg/' + k + '.jpg';
   ART.bg = k => cache['bg:' + k];
   // эффекты и снаряды из папки VFX
   ART.FX_NAMES = ['celestia_light','sk_celestia_1','sk_celestia_2','sk_celestia_3','axe', 'hammer', 'orb', 'pick', 'flask', 'rock', 'freeze', 'poison', 'curse', 'hit', 'slam', 'crit', 'heal', 'shield', 'coins', 'wave', 'ice', 'snowball', 'dragon_breath', 'spore', 'orbg', 'warcry', 'stun', 'arrow', 'shuriken', 'web', 'cone', 'bomb', 'quill', 'quill_feather', 'wisp_orb', 'wisp_orb_plain',

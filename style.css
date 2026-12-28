@@ -1243,7 +1243,7 @@ html, body {
 
 /* VK moderation: scene-coherent letterbox and progressive introduction. */
 html,body{background:#452e20}
-body::before{content:"";position:fixed;inset:-22px;z-index:0;pointer-events:none;background:linear-gradient(180deg,rgba(49,33,23,.4),rgba(47,32,24,.64)),var(--mb-ambient-bg,url('assets/bg/fon_menu_hd.webp')) center/cover no-repeat;filter:blur(16px);transform:scale(1.025)}
+body::before{content:"";position:fixed;inset:-22px;z-index:0;pointer-events:none;background:linear-gradient(180deg,rgba(49,33,23,.4),rgba(47,32,24,.64)),var(--mb-ambient-bg,url('assets/bg/fon_menu_hd.webp?v=18806')) center/cover no-repeat;filter:blur(16px);transform:scale(1.025)}
 #stage{z-index:1}
 #stage[data-guide="0"] .hubmenu [data-act]:not([data-act="campaign"]),
 #stage[data-guide="0"] .pava,
