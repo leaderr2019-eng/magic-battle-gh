@@ -592,10 +592,6 @@ html, body, button, input, textarea { font-family: var(--font-ui); }
 .clanboss-left { flex: 1; display: flex; flex-direction: column; justify-content: flex-start; gap: 10px; min-width: 0; padding-top: 2px; }
 .clanboss-info { display: flex; flex-direction: column; gap: 6px; font-size: 15px; line-height: 1.4; font-weight: 600; margin-top: 4px; flex: none; }
 .clanboss-info p { margin: 0; }
-.clanboss-keys { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 12px; background: rgba(244, 228, 191, .92); border: 2px solid #3a2414; color: #3a2414; box-shadow: 0 3px 0 rgba(0, 0, 0, .28); flex: none; }
-.clanboss-keys img { width: 32px; height: 32px; flex: none; }
-.clanboss-keys b { display: block; font-size: 18px; font-weight: 800; }
-.clanboss-keys small { display: block; font-size: 13px; font-weight: 600; opacity: .82; }
 .clanboss-right { width: 300px; flex: none; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 4px; padding-top: 2px; }
 .clanboss-head { text-align: center; margin-bottom: 0; }
 .clanboss-head b { display: block; font-size: 22px; }
@@ -2000,3 +1996,29 @@ html.vkplay-ui-safe .act.cd b { color: #cfcbc2; }
 .player-profile .frame-choice{padding-block:4px}
 .player-profile .pinfo{padding-block:7px}
 .player-profile>h2{margin-bottom:6px}
+.clan-top-dialog{position:relative;width:556px}
+.clan-top-dialog .ratelist{max-height:406px;padding:0 6px;overflow-x:hidden;overflow-y:auto;scroll-snap-type:y proximity}
+.clan-top-dialog .rrow{grid-template-columns:30px 30px minmax(0,1fr) 56px 118px 60px;gap:6px;white-space:nowrap;height:40px;padding:3px 4px;scroll-snap-align:start}
+.clan-top-dialog .rrow:last-child{border-bottom:0}
+.clan-top-dialog .rrow>b{min-width:0;overflow:hidden;text-overflow:ellipsis;font-size:17px}
+.clan-top-dialog .rrow span:nth-last-child(-n+2){justify-content:flex-end;font-variant-numeric:tabular-nums}
+.clan-top-dialog .rrow span:last-child{color:#69421f}
+.clan-top-dialog .rrow .rn{font-size:18px}
+.clan-top-dialog .rrow span:nth-last-child(2){justify-content:flex-start}
+.clan-top-dialog .ratelist::-webkit-scrollbar{width:10px}
+.clan-top-dialog .ratelist::-webkit-scrollbar-track{background:#e5cc98;border-radius:8px}
+.clan-top-dialog .ratelist::-webkit-scrollbar-thumb{background:#a2713d;border:1px solid #e5cc98;border-radius:8px}
+.clanboss-right{position:relative}
+.clanboss-head{width:100%;padding-right:44px}
+.clanboss-head b{font-size:20px;line-height:24px}
+.boss-key-link{position:absolute;right:2px;top:3px;z-index:1;display:grid;place-items:center;width:44px;height:44px;border:2px solid #40210e;background:radial-gradient(#945c28,#4b260e);box-shadow:inset 0 0 0 2px #deaa58,0 3px 0 #361b0b;border-radius:12px;cursor:pointer}
+.boss-key-link img{width:35px;height:35px;object-fit:contain;filter:drop-shadow(0 1px 2px #321604)}
+.boss-key-link span{position:absolute;top:-8px;right:-8px;min-width:23px;height:23px;border:1px solid #651e10;border-radius:14px;padding:0 4px;line-height:21px;font-weight:900;font-size:14px;color:white;background:linear-gradient(#ff7860,#b92218);box-shadow:inset 0 0 0 1px #ffb389,0 2px 3px #37150699;text-shadow:0 1px 1px #641a0d}
+.boss-key-link:hover{filter:brightness(1.13)}
+.boss-key-link:active{translate:0 2px}
+.clanR .clanboss-stage{flex:1 0 auto;padding-bottom:0}
+.clanboss-artbox>img{height:184px}
+.clanboss-info{font-size:14px;line-height:1.24;gap:4px;padding:9px 11px;margin-top:0}
+.clanboss-reset{font-size:15px;line-height:1.22;padding:8px 10px}
+.clanboss-dmghead .note{font-size:12px}
+.clanboss-left{gap:8px}

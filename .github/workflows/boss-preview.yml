@@ -1,0 +1,22 @@
+name: Clan boss preview
+on:
+  push:
+    branches: [qa/boss-key-v1]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          npm install --ignore-scripts --no-save playwright-core@1.52.0
+          python3 -m http.server 8111 --bind 127.0.0.1 >/tmp/web.log 2>&1 &
+          node boss-preview.cjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: clan-views
+          path: views/
