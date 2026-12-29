@@ -6,9 +6,10 @@ const MB=require(path.join(root,'js/core.js'));
 const src=fs.readFileSync(path.join(root,'js/ui.js'),'utf8');
 const clip=(a,b)=>{const i=src.indexOf(a), j=src.indexOf(b,i);assert(i>=0&&j>i);return src.slice(i,j);};
 const first={type:'stage',ch:1,st:1};
-let raw,fail=false,starts=0,retries=0,energyDialogs=0,persisted=0,rejectStart=false,resolveStart;
+let blocked=false,raw,fail=false,starts=0,retries=0,energyDialogs=0,persisted=0,rejectStart=false,resolveStart;
 let timers=new Map(),seq=0,modalOpen=false,notes=[];
 const c=vm.createContext({
+  sessionBlocked:()=>blocked,
   MB, console:{warn(){},log:console.log},save:MB.newSave(),BV:null,clock:{speed:1},
   SAVE_KEY:'save', localStorage:{setItem:(k,v)=>{if(fail)throw Error('quota');raw=v;}},
   Date,Math,JSON, window:{MBTutorial:{retryBattle(){retries++;}}}, now:()=>new Date(),
@@ -19,7 +20,7 @@ const c=vm.createContext({
   renderActions(){}, $:()=>null, document:{hidden:false},modal:{classList:{contains:()=>modalOpen}},
   setInterval(fn){const id=++seq;timers.set(id,fn);return id;},clearInterval(id){timers.delete(id);},
   setTimeout(fn){const id=++seq;timers.set(id,fn);return id;},clearTimeout(id){timers.delete(id);},
-  skipVkPlayTutorial:()=>false, ART:{fx:()=>true,FX_NAMES:['sk_viking_1']}, Image:class {constructor(){this.complete=false;}},
+  skipVkPlayTutorial:()=>false, ART:{fx:()=>true,fxUrl:name=>'assets/fx/'+name+'.webp',FX_NAMES:['sk_viking_1']}, Image:class {constructor(){this.complete=false;}},
 });
 vm.runInContext(clip('  function persistTraining()','  // досохранение при закрытии вкладки')+
   clip('  function playerChoice(bv, u)','  async function battleLoop(bv)')+
@@ -30,6 +31,7 @@ function reset(){c.save=MB.newSave();c.BV=null;raw=undefined;fail=false;rejectSt
 function launch(){c.ctx={...first};run('launchTraining(ctx)');}
 function tick(n){for(let i=0;i<n;i++)for(const fn of [...timers.values()])fn();}
 (async()=>{
+reset();blocked=true;assert.throws(()=>run('persistTraining()'),/session_replaced/);assert.equal(raw,undefined);blocked=false;
 reset();launch();assert.equal(c.save.energy.val,MB.ENERGY.max);assert.equal(JSON.parse(raw)._tutorialAttempt.id,c.ctx.trainingId);
 const id=c.ctx.trainingId;launch();assert.equal(c.save.energy.val,MB.ENERGY.max);assert.equal(starts,1); // rapid double click
 c.save=JSON.parse(raw);run('trainingStarting=false');launch();assert.equal(c.save.energy.val,MB.ENERGY.max);assert.equal(c.ctx.trainingId,id);assert.equal(starts,2);
