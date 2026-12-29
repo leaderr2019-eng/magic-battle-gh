@@ -522,10 +522,10 @@
   }
   function handleCloudRestore(remote) {
     const go = () => {
-      if (Number(remote.data?._bossRev||0)<Number(save._bossRev||0) || Number(remote.data?._petRev||0)<Number(save._petRev||0) || Number(remote.data?._forgeRev||0)<Number(save._forgeRev||0) || Number(remote.data?._newYear2027||0)<Number(save._newYear2027||0)) return;
-      if (!gameAssetsReady || BV || trainingStarting || petBusy || forgeBusy || expeditionPending || newYearBusy) { setTimeout(go, 5000); return; }          // бой не прерываем
+      if (Number(remote.data?._pikabuCreditRev||0)<Number(save._pikabuCreditRev||0) || Number(remote.data?._yooCreditRev||0)<Number(save._yooCreditRev||0) || Number(remote.data?._bossRev||0)<Number(save._bossRev||0) || Number(remote.data?._petRev||0)<Number(save._petRev||0) || Number(remote.data?._forgeRev||0)<Number(save._forgeRev||0) || Number(remote.data?._newYear2027||0)<Number(save._newYear2027||0)) return;
+      if (!gameAssetsReady || BV || trainingStarting || petBusy || forgeBusy || expeditionPending || newYearBusy || pkbBillingBusy) { setTimeout(go, 5000); return; }          // бой не прерываем
       if (save._tutorialSettled && remote.data?._tutorialAttempt?.id === save._tutorialSettled &&
-          Number(remote.data._yooCreditRev||0)<=Number(save._yooCreditRev||0) &&
+          Number(remote.data._pikabuCreditRev||0)<=Number(save._pikabuCreditRev||0) && Number(remote.data._yooCreditRev||0)<=Number(save._yooCreditRev||0) &&
           Number(remote.data._bossRev||0)<=Number(save._bossRev||0) && Number(remote.data._petRev||0)<=Number(save._petRev||0) && Number(remote.data._forgeRev||0)<=Number(save._forgeRev||0) && Number(remote.data._newYear2027||0)<=Number(save._newYear2027||0) &&
           MB.net.cloud.progressScore(remote.data)<=MB.net.cloud.progressScore(save)) { persist(); return; }
       if (applyRemoteSave(remote.data, 'cloud')) {
@@ -4063,54 +4063,86 @@
       toast(map[e.code] || (T('Не удалось открыть оплату, попробуйте позже', 'Could not open the payment window, try again later') + ' (' + ((e && (e.code || e.message)) || '?') + ')'));
     });
   }
+  let pkbBillingBusy=false, pkbRecoverPolling=false, pkbBilling=null, pkbBillingSdk=null;
+  function pkbSession(){
+    const a=window.PKBAUTH;
+    return a?.expected&&a.key&&save?.playerId===a.id?{id:a.id,key:a.key}:null;
+  }
+  function pkbProvider(){
+    const sdk=window.PikabuSDK;
+    if(!pkbSession()||!sdk?.store||!window.MBPikabuPurchases)return null;
+    if(pkbBilling&&pkbBillingSdk===sdk)return pkbBilling;
+    pkbBillingSdk=sdk;
+    pkbBilling=MBPikabuPurchases.create({
+      sdk,getPlayer:pkbSession,
+      request:(path,body,key)=>MB.net.api('POST',path,body,{key,timeoutMs:40000,retries:0}),
+      apply:async remote=>{
+        if(!pkbSession()||!applyRemoteSave(remote.data,'pikabu-credit'))return false;
+        MB.net.cloud.acceptBoss(remote);persist();return true;
+      }
+    });
+    return pkbBilling;
+  }
+  function pkbSafe(){
+    return gameAssetsReady&&!BV&&!trainingStarting&&!petBusy&&!forgeBusy&&!expeditionPending&&!newYearBusy&&!abyssBusy&&!pkbBillingBusy;
+  }
+  async function pikabuBuy(productId){
+    if(!pkbSafe())return;
+    const provider=pkbProvider();
+    if(!provider){toast('Войдите в аккаунт Пикабу и перезапустите игру перед покупкой.');return;}
+    pkbBillingBusy=true;let locked=false;
+    try{
+      locked=await MB.net.cloud.lockBoss(true);
+      if(!locked){toast('Не удалось синхронизировать прогресс. Оплата не открыта.');return;}
+      const r=await provider.checkout(productId);
+      if(!r.success){
+        if(r.reason==='NON_CONSUMABLE_ALREADY_OWNED'){toast('Восстанавливаем приобретённого героя.');setTimeout(pikabuRecover,500);}
+        else if(r.reason!=='USER_CANCELLED')toast('Покупка не завершена: '+(r.reason||'ошибка'));
+        return;
+      }
+      toast('Покупка начислена и сохранена.');SFX.play('gem_gain',0.74);showShop();
+    }catch(e){
+      if(e&&e.code==='already_owned')toast('Этот герой уже в вашем отряде.');
+      else toast('Не удалось подтвердить покупку. Если оплата прошла, товар будет восстановлен автоматически.');
+      setTimeout(pikabuRecover,1500);
+    }finally{if(locked)MB.net.cloud.unlockBoss();pkbBillingBusy=false;}
+  }
+  async function pikabuRecover(){
+    const canRecover=()=>pkbSafe()&&!document.hidden&&!modal?.classList.contains('on')&&(scene.mode==='hub'||!!document.querySelector('.shop'));
+    if(pkbRecoverPolling||!canRecover())return;
+    const provider=pkbProvider();if(!provider||!MB.net.cloud.status().rev)return;
+    pkbRecoverPolling=true;let locked=false,handling=false;
+    try{
+      // Reading the SDK list must not block playing if nothing is pending.
+      const list=await provider.list();
+      if(!list.length||!canRecover())return;
+      handling=true;pkbBillingBusy=true;
+      locked=await MB.net.cloud.lockBoss(true);
+      if(!locked)return;
+      // One receipt per pass keeps the UI responsive even on a slow network.
+      try{
+        const r=await provider.claim(list[0]);
+        if(r.changed)toast('Покупка восстановлена.');
+        if(document.querySelector('.shop'))showShop();else refreshTop();
+        if(list.length>1)setTimeout(pikabuRecover,500);
+      }catch(e){ /* Keep the SDK receipt pending. Next visible session will retry. */ }
+    }catch(e){ /* Network unavailable; no entitlement lost. */ }
+    finally{if(locked)MB.net.cloud.unlockBoss();if(handling)pkbBillingBusy=false;pkbRecoverPolling=false;}
+  }
+  if(window.PKBAUTH?.expected){
+    window.addEventListener('online',()=>void pikabuRecover());
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden)void pikabuRecover();});
+    setInterval(pikabuRecover,30000);
+  }
   function buyReal(d) {
     if (vkgOn()) { vkgBuy(d); return; }
     if (window.VKP && VKP.active) { vkpBuy(d); return; }
     const sdk = window.PikabuSDK;
     if (sdk && sdk.store && typeof sdk.store.purchase === 'function') {
-      const productId = d.hero
-        ? (d.hero === 'archer' ? 'hero_yarra' : d.hero === 'boar' ? 'hero_pig' : 'hero_' + d.hero)
-        : ('gems_' + MB.SHOP.gems[+d.g].gems);
-      sdk.store.purchase({ productId: productId, developerPayload: 'astoria-notify-v1' }).then(result => {
-        if (!result.success) {
-          console.log('Purchase failed:', result.reason, 'productId:', productId);
-          if (result.reason === 'NON_CONSUMABLE_ALREADY_OWNED' && d.hero) {
-            if (save.unlocked.indexOf(d.hero) < 0) {
-              save.unlocked.push(d.hero);
-              persist();
-              toast(heroLoc(d.hero, 'full') + ' уже куплен — добавлен в отряд');
-              showShop();
-            }
-            return;
-          }
-          if (result.reason !== 'USER_CANCELLED') toast('Покупка не завершена: ' + (result.reason || 'ошибка'));
-          return;
-        }
-        if (d.hero) {
-          if (save.unlocked.indexOf(d.hero) < 0) {
-            save.unlocked.push(d.hero);
-            setTimeout(() => SFX.play('hero_unlock', 0.84), 220);
-          }
-          toast(heroLoc(d.hero, 'full') + ' в вашем отряде!');
-        } else {
-          const amt = MB.SHOP.gems[+d.g].gems;
-          save.gems += amt;
-          setTimeout(() => SFX.play('gem_gain', 0.74), 180);
-          toast('+' + amt + ' Изумрудов');
-        }
-        persist();
-        // Capture the signed receipt before consuming it; sending to Telegram is asynchronous.
-        const capture = window.PKBAUTH && typeof PKBAUTH.recordPurchase === 'function'
-          ? PKBAUTH.recordPurchase(result.purchase) : Promise.resolve();
-        Promise.resolve(capture).catch(() => {}).then(() => {
-          if (result.purchase && result.purchase.isConsumable && typeof sdk.store.consumePurchase === 'function') {
-            sdk.store.consumePurchase(result.purchase.purchaseId).catch(() => {});
-          }
-        });
-        showShop();
-      }).catch(() => toast('Ошибка покупки'));
-      return;
+      const productId=d.hero?(d.hero==='archer'?'hero_yarra':d.hero==='boar'?'hero_pig':'hero_'+d.hero):('gems_'+MB.SHOP.gems[+d.g].gems);
+      void pikabuBuy(productId);return;
     }
+    if(window.PKBAUTH?.expected){toast('Магазин Пикабу пока недоступен. Попробуйте позже.');return;}
     const what = d.hero ? heroLoc(d.hero, 'full') + ' — ' + MB.HEROES[d.hero].shop.price + ' ₽' : MB.SHOP.gems[+d.g].gems + ' Изумрудов — ' + MB.SHOP.gems[+d.g].rub + ' ₽';
     buyReal.d = d;
     openModal('<div class="panel win" style="width:600px"><h2 class="out">Покупка</h2><div class="paper" style="text-align:center;font-weight:700">' + what + '<p class="note" style="margin-top:8px">Тестовая покупка: деньги не списываются. В опубликованной игре здесь откроется оплата площадки.</p></div>' +
@@ -6015,7 +6047,7 @@
   }
   function onClick(e) {
     const el = e.target.closest('[data-act]');
-    if (!el || el.disabled || abyssBusy || petBusy || forgeBusy || expeditionPending || newYearBusy || !ACT[el.dataset.act]) return;
+    if (!el || el.disabled || abyssBusy || petBusy || forgeBusy || expeditionPending || newYearBusy || pkbBillingBusy || !ACT[el.dataset.act]) return;
     const a = el.dataset.act;
     if(!MBExperience.allowed(save,a,el.dataset)){toast(T('Откроется после следующих побед в кампании','Unlocks after more campaign victories'));return;}
     const isTab = /^(herotab|filter|clantab|ratetab|treetab|shoptab|fgloc|fgsel|ptpick)$/.test(a);
@@ -6072,7 +6104,7 @@
     fgSave();
   }
   function onCanvas(e) {
-    if (scene.mode === 'fg' || (BV && BV.edit)) return;
+    if (pkbBillingBusy || scene.mode === 'fg' || (BV && BV.edit)) return;
     if (!BV || !BV.waiting || !BV.pick) return;
     const r = cv.getBoundingClientRect(), x = (e.clientX - r.left) * W / r.width, y = (e.clientY - r.top) * H / r.height;
     let best = null;
@@ -6599,7 +6631,7 @@ cv.addEventListener('click', onCanvas); cv.addEventListener('pointerdown', onDow
         if (remote.remote.found) {
           const r=remote.remote.data;
           const pts=x=>x.ev && x.ev.id===MB.EVENT.id ? (+x.ev.pts||0) : 0;
-          if ((Number(r._newYear2027)||0)>(Number(save._newYear2027)||0) || pts(r)>pts(save) || (pts(r)===pts(save) && (MB.net.cloud.progressScore(r)>MB.net.cloud.progressScore(save) || (MB.net.cloud.progressScore(r)===MB.net.cloud.progressScore(save) && remote.remote.updatedAt >= (save._ts||0))))) {
+          if ((Number(r._pikabuCreditRev)||0)>(Number(save._pikabuCreditRev)||0) || (Number(r._yooCreditRev)||0)>(Number(save._yooCreditRev)||0) || (Number(r._newYear2027)||0)>(Number(save._newYear2027)||0) || pts(r)>pts(save) || (pts(r)===pts(save) && (MB.net.cloud.progressScore(r)>MB.net.cloud.progressScore(save) || (MB.net.cloud.progressScore(r)===MB.net.cloud.progressScore(save) && remote.remote.updatedAt >= (save._ts||0))))) {
             try {localStorage.setItem(SAVE_KEY+'_backup',JSON.stringify(save));} catch(e){}
             save=normalizeLoaded(r); save.playerId=pkb.id; save.cloudKey=pkb.key; save.authSource='platform'; save.authVerified=true;
           }
@@ -6673,7 +6705,7 @@ cv.addEventListener('click', onCanvas); cv.addEventListener('pointerdown', onDow
         } }, { unlocked: save.unlocked || ['viking', 'knight'], topChapter: Math.max(1, topCh || 1) }).then(() => {
         gameAssetsReady = true; showHub(); resumeTrainingPrep(); requestAnimationFrame(frame);
         if (window.PikabuSDK && typeof window.PikabuSDK.gameStarted === 'function') {
-          window.PikabuSDK.gameStarted();
+          window.PikabuSDK.gameStarted();setTimeout(pikabuRecover,1500);
         }
         if(!DEV_DEBUG)return;
         if (location.hash === '#battle') { save.seenIntro = true; openPrep({ type: 'stage', ch: 1, st: 1 }); ACT.fight(); }

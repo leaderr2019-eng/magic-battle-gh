@@ -19,7 +19,7 @@ const c=vm.createContext({
   renderActions(){}, $:()=>null, document:{hidden:false},modal:{classList:{contains:()=>modalOpen}},
   setInterval(fn){const id=++seq;timers.set(id,fn);return id;},clearInterval(id){timers.delete(id);},
   setTimeout(fn){const id=++seq;timers.set(id,fn);return id;},clearTimeout(id){timers.delete(id);},
-  skipVkPlayTutorial:()=>false, ART:{fx:()=>true,FX_NAMES:['sk_viking_1']}, Image:class {constructor(){this.complete=false;}},
+  skipVkPlayTutorial:()=>false, ART:{fx:()=>true,fxUrl:name=>'assets/fx/'+name+'.png',FX_NAMES:['sk_viking_1']}, Image:class {constructor(){this.complete=false;}},
 });
 vm.runInContext(clip('  function persistTraining()','  // досохранение при закрытии вкладки')+
   clip('  function playerChoice(bv, u)','  async function battleLoop(bv)')+
