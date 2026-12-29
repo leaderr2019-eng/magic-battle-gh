@@ -6685,7 +6685,9 @@ cv.addEventListener('click', onCanvas); cv.addEventListener('pointerdown', onDow
         $('#pkbRetry').onclick = () => location.reload(); return;
       }
     }
+    const qaLogin=window.MB_SESSION_QA_READY?await window.MB_SESSION_QA_READY:null;
     save = loadSave();
+    if(qaLogin)Object.assign(save,{playerId:qaLogin.playerId,cloudKey:qaLogin.cloudKey,name:qaLogin.name,authSource:'guest',authVerified:false});
     if (!activeSession?.enabled && pkb && pkb.key && save.playerId && save.playerId !== pkb.id) {
       try { localStorage.setItem(SAVE_KEY + '_backup_' + save.playerId, JSON.stringify(save)); } catch(e) { ui.textContent='Не удалось создать резервную копию. Перезагрузите игру.'; return; }
       save = MBExperience.newGuidedSave(MB);
