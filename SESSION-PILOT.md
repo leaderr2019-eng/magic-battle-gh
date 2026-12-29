@@ -35,3 +35,15 @@ it cannot create paid tickets, gems, XP or points. Old incomplete attempts with
 no journal have no recoverable wave count. No real-payment paths are changed.
 Before rolling back this client, settle any active pilot journal, or retain this
 client while keeping the pilot limited. Do not expand before real-device checks.
+
+## 18818-payment-qa — not a production release
+Preserves 18817 Ice Assault recovery and existing non-pilot checkout.
+An authenticated, enforced Pikabu pilot can use server-owned receipt checkout
+only if the server advertises V2 readiness; the SDK payment window cannot open
+otherwise. The client never grants/consumes locally before the server confirms.
+Paid receipts can be recovered while the pilot is active; retain reconciliation
+availability and settle pending receipts before any rollback to legacy clients.
+A first cloud save is permitted only after the server authoritatively reports
+absence and returns bootstrap permission; creation is fenced and revision zero.
+Rewarded ads remain disabled in the pilot. Do not enable all players until
+real-device payment/reward/new-account testing and staged rollout are complete.
