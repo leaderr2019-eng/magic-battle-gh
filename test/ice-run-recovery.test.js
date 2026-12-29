@@ -41,7 +41,7 @@ delete cloud.data.cloudKey;
 const reply=(status,data)=>Promise.resolve(new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json'}}));
 function fetchMock(url,init={}){
  const p=new URL(url).pathname,h=init.headers||{},t=h['x-game-session'],b=init.body?JSON.parse(init.body):{};
- if(p==='/session/start'){active={token:t,generation:randomUUID()};return reply(200,{ok:true,required:true,generation:active.generation});}
+ if(p==='/session/start-confirmed'){if(active&&(!b.confirmed||b.generation!==active.generation))return reply(409,{error:'session_confirmation_required',generation:active.generation});active={token:t,generation:randomUUID()};return reply(200,{ok:true,required:true,generation:active.generation});}
  if(t!==active?.token)return reply(409,{error:'session_replaced'});
  if(p==='/session/check')return reply(200,{ok:true,required:true});
  if(p==='/saves/'+id){
@@ -61,7 +61,7 @@ function tab(){
  return sb;
 }
 async function connect(){
- const t=tab();await t.MBActiveSession.claim(id,key);
+ const t=tab();try{await t.MBActiveSession.claim(id,key);}catch(e){if(e.code!=='session_confirmation_required')throw e;await t.MBActiveSession.claim(id,key,e.data.generation);}
  const r=await t.MB.net.cloud.prepareSession({playerId:id,cloudKey:key});
  await t.MBActiveSession.ready();const save={...r.data,cloudKey:key};
  return {t,save,commit:fn=>t.MB.net.cloud.commitIceRun(save,fn)};
