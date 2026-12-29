@@ -1,0 +1,21 @@
+name: Session pilot compatibility
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: ['release/pikabu-session-pilot-20261229']
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - run: |
+          for f in js/*.js; do node --check "$f"; done
+          node test/active-session.test.js
+          node test/lyra-pack.test.js
+          node test/lyra-visual.test.js
+          node test/abyss-launch.test.js
+          node test/tutorial-recovery.js
+          node test/release-187-compat.js
