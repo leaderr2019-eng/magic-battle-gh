@@ -3,6 +3,7 @@
   'use strict';
   const MB = root.MB = root.MB || {};
 
+  const session = root.MBActiveSession;
   const cfg = Object.assign({
     mode: 'auto',          // 'auto' | 'local' | 'remote'
     apiUrl: '',            // например 'https://your-clan-api.example.com'
@@ -194,6 +195,7 @@
   // Адаптер профиля игрока: SDK площадки → доверенный ID; иначе гость.
   function resolvePlayerProfile(save) {
     const v = validateAccount(save || {});
+    if(session?.isPilot() && session.state.id!==v.id){session.revoke();throw Object.assign(new Error('session_account_changed'),{code:'session_account_changed'});}
     if (save) {
       // Аккаунт VK Play: ключ выдаёт сервер и он одинаков на всех устройствах игрока (иначе прогресс не переходит между устройствами)
       if (platformKey(v.id)) save.cloudKey = platformKey(v.id);
@@ -222,6 +224,7 @@
 
   // Применяет серверный снимок клана к локальному объекту clan и сохраняет его
   function applyServerClanSnapshot(save, snap, persistFn) {
+    if (session?.blocked())return null;
     if (!snap || typeof snap !== 'object') return null;
     const c = MB.ensureClan(save) || MB.mkClan(save, snap.name || 'Астория', false, snap.lvl || 1);
     if (snap.name && !snap.name.startsWith('clan_') && snap.name !== 'Astoria' && snap.name !== 'Астория') c.name = String(snap.name).slice(0, MB.CLAN_NAME_MAX || 20);
@@ -376,8 +379,8 @@
   }
   /** Какого игрока касается запрос (по телу или адресу) — чтобы ключ всегда соответствовал именно ему, а не «текущему сохранению». */
   function requestPlayerId(path, body) {
-    let id = body && (body.playerId || (body.player && body.player.id) || body.actorId) || '';
-    if (!id) { const m = /[?&]playerId=([^&]+)/.exec(path) || /^\/saves\/([^/?]+)/.exec(path); if (m) { try { id = decodeURIComponent(m[1]); } catch (e) { id = m[1]; } } }
+    let id = body && (session?.enabled ? (body.actorId || (body.player && body.player.id) || body.playerId || body.id) : (body.playerId || (body.player && body.player.id) || body.actorId)) || '';
+    if (!id) { const m = /[?&]playerId=([^&]+)/.exec(path) || /^\/(?:saves|pets)\/([^/?]+)/.exec(path); if (m) { try { id = decodeURIComponent(m[1]); } catch (e) { id = m[1]; } } }
     return String(id || '');
   }
   async function api(method, path, body, opts) {
@@ -406,15 +409,19 @@
     }
     const init = { method: method };
     if (body !== undefined && body !== null) { init.headers = { 'Content-Type': 'application/json' }; init.body = JSON.stringify(body); }
-    const res = await netFetch(path, init, opts);
+    if(session?.enabled && rid) init.headers=Object.assign({},init.headers,session.headers(rid));
+    let res;
+    try{res=await netFetch(path,init,opts);}catch(e){if(session?.isPilot()&&rid===session.state.id&&method!=='GET')session.requireResync();throw e;}
     let data = null;
     try { data = await res.json(); } catch (e) { data = null; }
     if (!res.ok) {
       const err = new Error((data && data.error) || ('HTTP ' + res.status));
       err.status = res.status; err.code = data && data.error; err.data = data;
+      if(session?.enabled && rid===session.state.id)session.observe(err.code);
       if (res.status === 403 && (err.code === 'bad_key' || err.code === 'auth_required') && typeof NET.onAuthProblem === 'function') NET.onAuthProblem(err.code);
       throw err;
     }
+    if(session?.isPilot()&&rid===session.state.id&&session.state.status==='replaced')throw Object.assign(new Error('session_replaced'),{code:'session_replaced',status:409});
     return data;
   }
   async function apiPost(path, body) { if (!cfg.apiUrl) return null; return api('POST', path, body || {}); }
@@ -429,7 +436,7 @@
   /* ---------- Облачное сохранение прогресса ----------
      Ключ — playerId + секретный cloudKey (хранится только у игрока; на сервере — его хеш). Код восстановления = id + ключ:
      по нему прогресс (и рейтинг, и клан) возвращается на любом устройстве, даже если localStorage очищен. */
-  const CLOUD = { state: 'off', lastOkAt: 0, lastError: null, rev: 0, score: 0, started: false, dirty: false, timer: 0, lastPushAt: 0, pushing: false, getSave: null, hooks: null };
+  const CLOUD = { state: 'off', lastOkAt: 0, lastError: null, rev: 0, score: 0, started: false, dirty: false, timer: 0, lastPushAt: 0, pushing: false, getSave: null, hooks: null, changeSeq:0 };
 
   /** Монотонный «счёт прогресса»: не падает при трате ресурсов. Сервер не даёт менее продвинутому сохранению затереть более продвинутое. */
   function progressScore(save) {
@@ -478,32 +485,37 @@
   }
   async function cloudPush(force) {
     const save = CLOUD.getSave && CLOUD.getSave();
-    if (!save || !save.playerId || !effKey(save) || CLOUD.pushing || CLOUD.bossLocked || !isRemoteEnabled()) return false;
+    if (session?.blocked() || !save || !save.playerId || !effKey(save) || CLOUD.pushing || CLOUD.bossLocked || !isRemoteEnabled()) return false;
     CLOUD.pushing = true; CLOUD.state = 'syncing';
+    const sentSeq=CLOUD.changeSeq;
     try {
       const r = await cloudPut(save, force);
-      CLOUD.rev = r.rev; CLOUD.score = r.score; CLOUD.lastOkAt = Date.now(); CLOUD.lastPushAt = Date.now(); CLOUD.state = 'ok'; CLOUD.lastError = null; CLOUD.dirty = false;
+      CLOUD.rev = r.rev; CLOUD.score = r.score; CLOUD.lastOkAt = Date.now(); CLOUD.lastPushAt = Date.now(); CLOUD.state = 'ok'; CLOUD.lastError = null; CLOUD.dirty = !!(session?.isPilot() && CLOUD.changeSeq!==sentSeq);
       return true;
     } catch (e) {
+      if(session?.isSessionError(e.code)){CLOUD.state='session_blocked';CLOUD.lastError=e.code;return false;}
+      if (session?.isPilot() && e.status===409){CLOUD.state='conflict';session.requireResync();return false;}
       if (e.status === 409) {       // на сервере прогресс продвинутее (играли с другого устройства) — предлагаем восстановить
         CLOUD.state = 'conflict';
         try { const remote = await cloudGet(save.playerId, effKey(save)); if (remote.found && CLOUD.hooks && CLOUD.hooks.onRestore) { CLOUD.rev = remote.rev; CLOUD.hooks.onRestore(remote, { reason: 'conflict' }); } } catch (e2) { /* */ }
       } else { CLOUD.state = 'error'; CLOUD.lastError = e.message; setTimeout(() => cloudTouch(), 30000); }
       return false;
-    } finally { CLOUD.pushing = false; }
+    } finally { CLOUD.pushing = false; if(session?.isPilot()&&CLOUD.dirty&&!session.blocked())cloudTouch(); }
   }
   /** Вызывается из persist(): откладываем отправку (не чаще раза в ~20 с). */
   function cloudTouch() {
-    if (!CLOUD.started) return;
+    if (session?.blocked() || !CLOUD.started) return;
     CLOUD.dirty = true;
+    if(session?.isPilot())CLOUD.changeSeq++;
     if (CLOUD.timer) return;
-    const wait = Math.max(6000, 20000 - (Date.now() - CLOUD.lastPushAt));
+    const wait = session?.isPilot() ? Math.max(1000,2500-(Date.now()-CLOUD.lastPushAt)) : Math.max(6000, 20000 - (Date.now() - CLOUD.lastPushAt));
     CLOUD.timer = setTimeout(() => { CLOUD.timer = 0; cloudPush(false); }, wait);
   }
   /** Старт: сверяем локальное и облачное сохранение. Облако продвинутее → hooks.onRestore; иначе отправляем своё. */
   async function cloudStart(getSave, hooks) {
     if (!isRemoteEnabled()) return;
     CLOUD.getSave = getSave; CLOUD.hooks = hooks || {};
+    if(session?.isPilot() && CLOUD.primed){CLOUD.started=true;return;}
     for (let attempt = 0; attempt < 6; attempt++) {
       const save = getSave();
       if (!save || !save.playerId || !effKey(save)) { await sleep(1500); continue; }
@@ -528,12 +540,20 @@
     CLOUD.started = true;          // сеть недоступна: работаем локально, облако догонит позже
   }
   const cloudApi = {
+    // Initial pilot restore is completed before gameplay or any storage write.
+    async prepareSession(save){
+      const remote=await cloudGet(save.playerId,effKey(save));
+      if(!remote.found)throw Object.assign(new Error('session_cloud_save_required'),{code:'session_cloud_save_required'});
+      CLOUD.rev=remote.rev;CLOUD.score=remote.score;CLOUD.state='ok';CLOUD.primed=true;CLOUD.lastOkAt=Date.now();
+      return remote;
+    },
     async refresh() {
       const save = CLOUD.getSave && CLOUD.getSave();
-      if (!save || !CLOUD.started || CLOUD.pushing || CLOUD.bossLocked) return false;
+      if (session?.blocked() || !save || !CLOUD.started || CLOUD.pushing || CLOUD.bossLocked) return false;
       try {
         const remote = await cloudGet(save.playerId, effKey(save));
         if (remote.found && remote.rev !== CLOUD.rev) {
+          if(session?.isPilot()){session.requireResync();return false;}
           CLOUD.rev = remote.rev;
           if (CLOUD.hooks && CLOUD.hooks.onRestore) CLOUD.hooks.onRestore(remote, {reason:'refresh'});
         }
@@ -541,7 +561,7 @@
       } catch(e) { return false; }
     },
     async lockBoss(sync) {
-      if(CLOUD.bossLocked) return false;
+      if(session?.blocked() || CLOUD.bossLocked) return false;
       for(let i=0;CLOUD.pushing&&i<100;i++) await sleep(100);
       if(CLOUD.pushing||!CLOUD.started)return false;
       if(sync && !await cloudPush(false)) return false;
@@ -562,7 +582,7 @@
   };
 
   function connectRealtime(clanId) {
-    if (!isRemoteEnabled()) return;
+    if (session?.blocked() || !isRemoteEnabled()) return;
     const targetId = clanId || cfg.sharedClanId;
     if (cfg.wsUrl && typeof WebSocket !== 'undefined') {
       // Одно активное соединение. Раньше connect() закрывал прежний сокет, а его onclose запускал ещё один connect —
@@ -572,13 +592,13 @@
       let attempt = 0;
       const detach = sock => { if (!sock) return; sock.onopen = sock.onmessage = sock.onclose = sock.onerror = null; try { sock.close(); } catch (e) { /* */ } };
       const scheduleReconnect = () => {
-        if (gen !== wsGen || wsTimer) return;
+        if (session?.blocked() || gen !== wsGen || wsTimer) return;
         const delay = Math.min(30000, 2000 * Math.pow(2, Math.min(attempt, 4))) + Math.floor(Math.random() * 1000);
         attempt++;
         wsTimer = setTimeout(() => { wsTimer = 0; connect(); }, delay);
       };
       const connect = () => {
-        if (gen !== wsGen) return;
+        if (session?.blocked() || gen !== wsGen) return;
         try {
           detach(ws); ws = null;
           const sep = cfg.wsUrl.indexOf('?') >= 0 ? '&' : '?';
@@ -586,6 +606,7 @@
           ws = sock;
           sock.onopen = () => { attempt = 0; console.log('[ws] connected', targetId); };
           sock.onmessage = evt => {
+            if(session?.blocked())return;
             try {
               const msg = JSON.parse(evt.data);
               if (msg && msg.type === 'ping') {
@@ -614,7 +635,7 @@
     if (pollTimer) clearInterval(pollTimer);
     if (cfg.apiUrl && cfg.pollMs > 0) {
       pollTimer = setInterval(() => {
-        if (!currentSaveRef || !currentSaveRef.clan) return;
+        if (session?.blocked() || !currentSaveRef || !currentSaveRef.clan) return;
         // пока открыт WebSocket, обновления приходят сами — опрашиваем редко (подстраховка)
         if (ws && ws.readyState === 1 && Date.now() - lastPollAt < 20000) return;
         lastPollAt = Date.now();
@@ -625,6 +646,7 @@
 
   if (bc) {
     bc.onmessage = evt => {
+      if(session?.blocked())return;
       const data = evt && evt.data;
       if (!data || data.type !== 'clan_update' || !currentSaveRef || !currentSaveRef.clan) return;
       if (data.senderId && currentSaveRef.playerId === data.senderId) return;
@@ -662,7 +684,7 @@
   const evQueueKey = id => 'mb_event_outbox_' + id;
   let evSending = false;
   async function flushEventTelemetry() {
-    const sv = currentSaveRef; if (evSending || !sv || !sv.playerId || !isRemoteEnabled()) return;
+    const sv = currentSaveRef; if (session?.blocked() || evSending || !sv || !sv.playerId || !isRemoteEnabled()) return;
     const k = evQueueKey(sv.playerId); evSending = true;
     try {
       for (;;) {
@@ -709,6 +731,11 @@
     cloud: cloudApi,
     applySnapshot: applyServerClanSnapshot,
     sanitizeName: sanitizeName,
+    stopSessionNetwork(){
+      ++wsGen;clearTimeout(wsTimer);wsTimer=0;clearInterval(pollTimer);pollTimer=null;
+      if(ws){ws.onclose=ws.onmessage=ws.onopen=ws.onerror=null;try{ws.close();}catch{}ws=null;}
+      clearTimeout(CLOUD.timer);CLOUD.timer=0;
+    },
     subscribe(fn) {
       subscribers.add(fn);
       return () => subscribers.delete(fn);
@@ -723,6 +750,7 @@
       }
     },
     async refreshClanState(save, persistFn) {
+      if(session?.blocked())return null;
       const clan = MB.ensureClan(save);
       if (!clan || !isRemoteEnabled() || !cfg.apiUrl) return clan;
       const clanId = clan.id || cfg.sharedClanId;
@@ -851,9 +879,10 @@
             applyServerClanSnapshot(save, resp.clan, persistFn);
             return { ups: resp.ups || 0, expGain: MB.CLAN.donateExp * count, actGain: 10 * count };
           }
-        } catch (e) { /* fallback на локальную логику */ }
+        } catch (e) { if(session?.isPilot())return null; /* fallback на локальную логику */ }
       }
 
+      if(session?.isPilot())return null;
       save.ore -= cost;
       const expGain = MB.CLAN.donateExp * count;
       const actGain = 10 * count;
@@ -885,9 +914,10 @@
             applyServerClanSnapshot(save, resp.clan, persistFn);
             return true;
           }
-        } catch (e) { /* fallback на локальную логику */ }
+        } catch (e) { if(session?.isPilot())return null; /* fallback на локальную логику */ }
       }
 
+      if(session?.isPilot())return false;
       const ok = MB.clanUpgradeBuild(save, buildKey);
       if (!ok) return false;
       if (typeof persistFn === 'function') persistFn();
@@ -919,9 +949,10 @@
             if (typeof persistFn === 'function') persistFn();
             return { ch: ch, serverHandled: true };
           }
-        } catch (e) { /* fallback на локальную логику */ }
+        } catch (e) { if(session?.isPilot())return null; /* fallback на локальную логику */ }
       }
 
+      if(session?.isPilot())return null;
       if (clan.actClaimed[chestIdx] || (clan.actPts || 0) < ch.pts) return null;
       clan.actClaimed[chestIdx] = true;
       save.sparks += ch.sparks || 0;

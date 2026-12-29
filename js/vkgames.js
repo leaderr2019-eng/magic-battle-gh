@@ -62,6 +62,7 @@
 
   /* ---------- Платежи ---------- */
   function apiCall(method, path, body) {
+    if(root.MBActiveSession?.enabled && root.MB?.net) return root.MB.net.api(method,path,body,{key:VKG.key,retries:0});
     const init = { method: method, headers: { 'x-player-key': VKG.key } };
     if (body) { init.headers['Content-Type'] = 'application/json'; init.body = JSON.stringify(body); }
     return fetch(String(cfgOf().apiUrl || '').replace(/\/+$/, '') + path, init).then(r => r.json().then(d => { if (!r.ok) { const e = new Error(d && d.error || 'http_' + r.status); e.code = d && d.error; throw e; } return d; }));
