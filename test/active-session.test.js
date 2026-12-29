@@ -33,11 +33,23 @@ function fetchMock(url,init={}){
   }
   return reply(200,{ok:true});
 }
-function tab(storage=new Map(),enable=true,tabStorage=new Map()){
+function lockFixture(){
+  const held=new Map();
+  return ()=>{const owner={};return {
+    request(name,options,cb){
+      assert.equal(options.ifAvailable,true);
+      if(held.has(name))return Promise.resolve(cb(null));
+      held.set(name,owner);
+      return Promise.resolve(cb({name})).finally(()=>{if(held.get(name)===owner)held.delete(name);});
+    },
+    close(){for(const [name,value] of held)if(value===owner)held.delete(name);}
+  }};
+}
+function tab(storage=new Map(),enable=true,tabStorage=new Map(),locks=null){
   let timer=0;const ev={},docEv={},timers=new Map();
   const doc={hidden:false,addEventListener:(n,f)=>docEv[n]=f};
-  const sandbox={MB_NET_CONFIG:{activeSessionPilot:enable===true,activeSessionMode:enable==='negotiated'?'negotiated':'off',mode:'remote',apiUrl:'https://fixture.invalid',allowGuests:true},MB:{EVENT:{id:'snow1'}},crypto:webcrypto,AbortController,Uint8Array,fetch:fetchMock,console,document:doc,navigator:{onLine:true},localStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,String(v||''))},sessionStorage:{getItem:k=>tabStorage.get(k)||null,setItem:(k,v)=>tabStorage.set(k,String(v||'')),removeItem:k=>tabStorage.delete(k)},addEventListener:(n,f)=>ev[n]=f,setTimeout:(f,ms)=>{timers.set(++timer,{f,ms});return timer;},setInterval:(f,ms)=>{timers.set(++timer,{f,ms});return timer;},clearTimeout:id=>timers.delete(id),clearInterval:id=>timers.delete(id),URL,Date,JSON,Math,Promise};
-  sandbox.window=sandbox;vm.createContext(sandbox);vm.runInContext(sessionScript,sandbox);vm.runInContext(netScript,sandbox);return {s:sandbox.MBActiveSession,net:sandbox.MB.net,ev,docEv,storage,tabStorage,timers};
+  const sandbox={MB_NET_CONFIG:{activeSessionPilot:enable===true,activeSessionMode:enable==='negotiated'?'negotiated':'off',mode:'remote',apiUrl:'https://fixture.invalid',allowGuests:true},MB:{EVENT:{id:'snow1'}},crypto:webcrypto,AbortController,Uint8Array,fetch:fetchMock,console,document:doc,navigator:{onLine:true,...(locks?{locks}:{})},localStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,String(v||''))},sessionStorage:{getItem:k=>tabStorage.get(k)||null,setItem:(k,v)=>tabStorage.set(k,String(v||'')),removeItem:k=>tabStorage.delete(k)},addEventListener:(n,f)=>ev[n]=f,setTimeout:(f,ms)=>{timers.set(++timer,{f,ms});return timer;},setInterval:(f,ms)=>{timers.set(++timer,{f,ms});return timer;},clearTimeout:id=>timers.delete(id),clearInterval:id=>timers.delete(id),URL,Date,JSON,Math,Promise};
+  sandbox.window=sandbox;vm.createContext(sandbox);vm.runInContext(sessionScript,sandbox);vm.runInContext(netScript,sandbox);return {s:sandbox.MBActiveSession,net:sandbox.MB.net,ev,docEv,storage,tabStorage,timers,close:()=>locks?.close()};
 }
 async function confirm(tab){
   try{return await tab.s.claim(id,key);}catch(e){if(e.code!=='session_confirmation_required')throw e;return tab.s.claim(id,key,e.data.generation);}
@@ -109,5 +121,41 @@ async function confirm(tab){
   ok(updated!==original&&row.t===thirdToken&&!third.s.blocked()&&waiter.s.blocked(),'stale Yes cannot displace a newer third-device session');
   await waiter.s.claim(id,key,updated);
   ok(row.t!==thirdToken,'second explicit Yes for the new generation transfers ownership');
+  // Real-world refresh: isolated per-document token, same sessionStorage,
+  // and a browser-wide exclusive lock which disappears on document teardown.
+  row=null;seen.clear();
+  const sameBrowser=new Map(),sameLocks=lockFixture();
+  const first=tab(sameBrowser,true,new Map(),sameLocks());await first.s.claim(id,key);await first.s.ready();
+  const oldGeneration=row.generation,oldToken=row.t;
+  const clone=tab(sameBrowser,true,new Map(first.tabStorage),sameLocks());
+  await assert.rejects(clone.s.claim(id,key),e=>e.code==='session_confirmation_required');
+  ok(row.t===oldToken&&!first.s.blocked(),'duplicated tab with cloned sessionStorage cannot silently take over');
+  clone.s.decline();clone.close();
+  const newWindow=tab(sameBrowser,true,new Map(),sameLocks());
+  await assert.rejects(newWindow.s.claim(id,key),e=>e.code==='session_confirmation_required');
+  ok(row.t===oldToken,'separate new tab always asks permission');
+  newWindow.s.decline();newWindow.close();
+  first.close();
+  const refresh=tab(sameBrowser,true,first.tabStorage,sameLocks());
+  await refresh.s.claim(id,key);ok(row.generation!==oldGeneration&&row.t!==oldToken&&refresh.s.state.status==='loading','refresh silently resumes exact previous generation with a NEW token');
+  await refresh.net.cloud.prepareSession({...save});await refresh.s.ready();
+  ok(!refresh.s.blocked(),'refreshed tab loads authoritative cloud before unlocking');
+  const currentToken=row.t;
+  const isolated=tab(new Map(),true,new Map(),lockFixture()());
+  await assert.rejects(isolated.s.claim(id,key),e=>e.code==='session_confirmation_required');
+  ok(row.t===currentToken,'second PC still requires Yes/No');
+  await isolated.s.claim(id,key,row.generation);await isolated.s.ready();
+  refresh.close();
+  const revokedRefresh=tab(sameBrowser,true,refresh.tabStorage,sameLocks());
+  await assert.rejects(revokedRefresh.s.claim(id,key),e=>e.code==='session_replaced');
+  ok(revokedRefresh.s.blocked()&&!isolated.s.blocked(),'refresh of revoked tab cannot silently steal session from second PC');
+  // A pre-upgrade hint or browser without Web Locks deliberately fails closed.
+  const legacyStorage=new Map([['mb_active_session_generation_'+id,row.generation]]);
+  const upgrade=tab(new Map(),true,legacyStorage,lockFixture()());
+  await assert.rejects(upgrade.s.claim(id,key),e=>e.code==='session_confirmation_required');
+  ok(true,'old build needs one confirmation before safe reload is enrolled');
+  const missingLocks=tab(new Map(),true,new Map(isolated.tabStorage));
+  await assert.rejects(missingLocks.s.claim(id,key),e=>e.code==='session_confirmation_required');
+  ok(true,'browser without exclusive lock never silently resumes cloned hint');
   console.log('Active-session browser script integration: '+count+' passed');
 })().catch(e=>{console.error(e);process.exitCode=1;});
