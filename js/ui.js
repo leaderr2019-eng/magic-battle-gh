@@ -426,7 +426,7 @@
       clearTimeout(persistTimer);persistTimer=0;MB.net?.stopSessionNetwork?.();
       try{MUSIC.setSuspended(true);SFX.setSuspended(true);}catch{}
       if(st.status==='resync')sessionNotice('Облачный прогресс изменился','Игра приостановлена, чтобы не перезаписать новые данные сервера. Откройте игру заново для загрузки актуального сохранения.',()=>location.reload(),'Загрузить сохранение');
-      else sessionNotice('Сессия завершена','В ваш аккаунт выполнен вход с другого устройства.\n\nЧтобы избежать потери игрового прогресса, текущая сессия приостановлена.',()=>{if(activeSession.continueHere())location.reload();else sessionNotice('Хранилище недоступно','Разрешите хранение данных вкладки и повторите вход.',()=>location.reload());},'Продолжить на этом устройстве');
+      else sessionNotice('Сессия завершена','В ваш аккаунт выполнен вход с другого устройства.\n\nЧтобы избежать перезаписи прогресса, текущая сессия приостановлена. В Ледяном штурме сохраняются подтверждённые волны.',()=>{if(activeSession.continueHere())location.reload();else sessionNotice('Хранилище недоступно','Разрешите хранение данных вкладки и повторите вход.',()=>location.reload());},'Продолжить на этом устройстве');
     }else if(st.status==='uncertain'){
       try{MUSIC.setSuspended(true);SFX.setSuspended(true);}catch{}
       sessionNotice('Проверка соединения','Игра временно приостановлена. Проверяем, что эта сессия всё ещё активна. Прогресс не отправляется.');
@@ -3498,7 +3498,7 @@
     return out;
   }
   async function finishBattle(bv) {
-    if (bv.ctx.type === 'ev') { eventDone(bv); return; }
+    if (bv.ctx.type === 'ev') { await eventDone(bv); return; }
     const c = bv.ctx, win = bv.b.result === 'win', C = MB.CHAPTERS[c.ch - 1], out = { sparks: 0, ore: 0, items: [], notes: [] };
     clock.speed = 1;
     if (c.type === 'clan') { const result = await clanBattleDone(bv, win, false); if (BV === bv) showResult(bv, result, !!result.chest); return; }
@@ -5178,6 +5178,13 @@
     const b = bv.b, run = b.ev, C = MB.CHAPTERS[bv.ctx.ch - 1];
     bv.current = null; bv.pick = null; renderActions(null); const q = $('#queue'); if (q) q.innerHTML = '';
     if (b.result === 'win') {
+      if(sessionPilot()&&run.iceId){
+        evSyncBusy=true;
+        bv.banner={text:T('Сохраняем волну '+run.wave+'…','Saving wave '+run.wave+'…'),t0:clock.t,ms:45000};
+        const saved=await iceCommit(s=>MB.iceRun.checkpoint(s,run.iceId,run.wave));
+        evSyncBusy=false;
+        if(!saved.ok||BV!==bv){bv.skipping=true;return false;}
+      }
       run.cleared = run.wave;
       if (run.wave >= MB.EVENT.waves) return false;
       SFX.play('victory', 0.5);
@@ -5207,18 +5214,29 @@
     }
     return false;
   }
-  function eventDone(bv) {
+  async function eventDone(bv) {
     clock.speed = 1;
     const run = bv.b.ev, cleared = run.cleared, full = cleared >= MB.EVENT.waves, lvl0 = MB.eventState(save, Date.now()).lvl;
-    const ownedBefore = new Set(save.unlocked);
-    if (run.telemetryDone) return;
+    if (run.telemetryDone || sessionBlocked()) return;
     run.telemetryDone = true;
-    const out = MB.eventFinish(save, cleared);
+    let out,xp,ups;
+    const notes=[];
+    if(sessionPilot()&&run.iceId){
+      evSyncBusy=true;
+      const settled=await iceCommit(s=>MB.iceRun.settle(s,run.iceId,false));
+      evSyncBusy=false;
+      if(!settled.ok||BV!==bv)return;
+      ({out,xp,ups}=settled.value);
+    }else{
+      const ownedBefore = new Set(save.unlocked);
+      out=MB.eventFinish(save,cleared);
+      xp=2+Math.floor(cleared/5);
+      ups=MB.grantXp(save,run.squad.slice(0,MB.EVENT.maxHeroes).filter(k=>ownedBefore.has(k)),xp);
+    }
     if (run.telemetry) MB.net.eventTelemetry(save,Object.assign({},run.telemetry,{phase:'finish',waves:cleared}));
-    const xp = 2 + Math.floor(cleared / 5), partKeys = run.squad.slice(0, MB.EVENT.maxHeroes).filter(k => ownedBefore.has(k)), notes = [];
-    MB.grantXp(save, partKeys, xp).forEach(x => notes.push(heroLoc(x.key, 'name') + T(' достиг ', ' reached level ') + x.to + T(' уровня!', '!')));
+    ups.forEach(x => notes.push(heroLoc(x.key, 'name') + T(' достиг ', ' reached level ') + x.to + T(' уровня!', '!')));
     persist();
-    MB.net.cloud.pushNow(false);
+    if(!sessionPilot()||!run.iceId)MB.net.cloud.pushNow(false);
     const e = MB.eventState(save, Date.now());
     const rw = [];
     if (out.sparks) rw.push('<div class="r">' + ic('spark') + '+' + fmtN(out.sparks) + '</div>');
@@ -5241,7 +5259,33 @@
     void lvl0;
   }
 
-  let evSyncBusy = false;
+  let evSyncBusy = false, iceRecoveryMessage='';
+  async function iceCommit(change){
+    if(sessionBlocked())return {ok:false};
+    const r=await MB.net.cloud.commitIceRun(save,change);
+    if(!r.ok||sessionBlocked()){
+      // Never restore a speculative local mutation: its server write may have succeeded.
+      if(!sessionBlocked())activeSession.requireResync();
+      return {ok:false};
+    }
+    try{localStorage.setItem(SAVE_KEY,JSON.stringify(save));}catch(e){}
+    return r;
+  }
+  async function recoverIceRun(){
+    let j;
+    try{j=MB.iceRun.pending(save);}catch(e){activeSession.requireResync();return false;}
+    if(!j)return true;
+    sessionNotice('Восстановление забега','Зачисляем результат подтверждённых волн или возвращаем неиспользованную попытку…');
+    const r=await iceCommit(s=>MB.iceRun.settle(s,j.id,true));
+    if(!r.ok)return false;
+    const {out,refund}=r.value;
+    if(out){
+      MB.net.eventTelemetry(save,{attemptId:j.id,startedAt:j.startedAt,kind:j.kind,phase:'finish',waves:j.waves});
+      iceRecoveryMessage=T('Забег восстановлен: '+j.waves+' волн, +'+out.pts+' очков.','Run recovered: '+j.waves+' waves, +'+out.pts+' points.');
+    }else if(refund==='expired')iceRecoveryMessage=T('Предыдущая бесплатная попытка истекла.','The previous free attempt expired.');
+    else iceRecoveryMessage=T('Забег прерван до первой подтверждённой волны. Попытка возвращена.','Run interrupted before the first confirmed wave. Attempt restored.');
+    sessionNoticeClear();return true;
+  }
   async function evCommit() {
     if (!netOn()) return false;
     return MB.net.cloud.pushNow(false);
@@ -5310,14 +5354,43 @@
     evbest: () => { MB.eventState(save, Date.now()).squad = evBest(); persist(); renderEvSquad(); },
     evclear: () => { MB.eventState(save, Date.now()).squad = []; persist(); renderEvSquad(); },
     evbuy: async () => {
-      if (!evOn()) return;
+      if (!evOn()||evSyncBusy) return;
       const at = MB.eventAttempts(save, Date.now());
       if (!at.canBuy) { toast(T('На сегодня докупки закончились', 'No more purchases today')); return; }
-      if (!MB.eventBuyAttempt(save, Date.now())) { toast(T('Не хватает изумрудов', 'Not enough gems')); return; }
-      persist(); await evCommit(); SFX.play('gem_gain', 0.6); showEvent();
+      if(sessionPilot()){
+        if(save.gems<MB.EVENT.extraCost){toast(T('Не хватает изумрудов','Not enough gems'));return;}
+        evSyncBusy=true;
+        const r=await iceCommit(s=>MB.eventBuyAttempt(s,Date.now()));evSyncBusy=false;
+        if(!r.ok||!r.value)return;
+      }else{
+        if (!MB.eventBuyAttempt(save, Date.now())) { toast(T('Не хватает изумрудов', 'Not enough gems')); return; }
+        persist(); await evCommit();
+      }
+      SFX.play('gem_gain', 0.6); showEvent();
     },
     evstart: async () => {
       if (evSyncBusy) return;
+      if(sessionPilot()){
+        evSyncBusy=true;
+        try{
+          if(!netOn()||!await MB.net.cloud.refresh()){if(!sessionBlocked())toast(T('Нет связи с сервером','Server unavailable'));return;}
+          const sq=evSquad(),startedAt=Date.now();
+          if(!evOn()||!sq.length)return;
+          if(!MB.eventAttempts(save,startedAt).total){toast(T('Попыток нет — приходите завтра или докупите','No attempts left'));return;}
+          const id=crypto.randomUUID();
+          const saved=await iceCommit(s=>MB.iceRun.begin(s,id,sq,startedAt));
+          if(!saved.ok||!saved.value)return;
+          const j=saved.value,run=MB.eventNewRun(sq,{iceId:j.id});
+          run.telemetry={attemptId:j.id,startedAt:j.startedAt,kind:j.kind};
+          MB.net.eventTelemetry(save,{...run.telemetry,phase:'start',waves:0});
+          closeModal();
+          if(sq.includes(MB.EVENT.rewardHero))await ART.ensureSprites(heroSprites(MB.EVENT.rewardHero));
+          if(sessionBlocked())return;
+          void Promise.resolve(startBattle({type:'ev',ch:5,run})).catch(()=>{if(!sessionBlocked())activeSession.requireResync();});
+        }catch(e){if(!sessionBlocked())activeSession.requireResync();}
+        finally{evSyncBusy=false;}
+        return;
+      }
       if (!netOn() || !await MB.net.cloud.refresh()) { toast(T('Нет связи с сервером', 'Server unavailable')); return; }
       const sq = evSquad();
       if (!evOn() || !sq.length) return;
@@ -5976,7 +6049,7 @@
         catch(e) { save=JSON.parse(snapshot); if(MB.net?.attachContext) MB.net.attachContext(save,persist); toast(T('Сохранение недоступно. Попробуйте ещё раз.','Save unavailable. Try again.')); return; }
         BV = null; if (bv.waiting) bv.waiting.cancel(); clock.speed = 1; closeModal(); leave(c); if (!skipVkPlayTutorial() && window.MBTutorial) window.MBTutorial.retryBattle(); return;
       }
-      if (c.type === 'ev') { const bv = BV; bv.skipping = true; closeModal(); eventDone(bv); return; }       // очки за пройденные волны сохраняются
+      if (c.type === 'ev') { const bv = BV; bv.skipping = true; closeModal(); await eventDone(bv); return; }       // очки за пройденные волны сохраняются
       if (c.type === 'clan') { const bv = BV; if (bv.clanSubmitting) return; bv.skipping = true; const result = await clanBattleDone(bv, false, true); if (BV !== bv) return; toast(result.notes[0] || T('Бой завершён', 'Battle ended')); }
       BV = null; clock.speed = 1; closeModal(); leave(c);
     },
@@ -6118,7 +6191,7 @@
   function onClick(e) {
     if(sessionBlocked())return;
     const el = e.target.closest('[data-act]');
-    if (!el || el.disabled || abyssBusy || petBusy || forgeBusy || expeditionPending || newYearBusy || !ACT[el.dataset.act]) return;
+    if (!el || el.disabled || (sessionPilot()&&evSyncBusy) || abyssBusy || petBusy || forgeBusy || expeditionPending || newYearBusy || !ACT[el.dataset.act]) return;
     const a = el.dataset.act;
     if(!MBExperience.allowed(save,a,el.dataset)){toast(T('Откроется после следующих побед в кампании','Unlocks after more campaign victories'));return;}
     const isTab = /^(herotab|filter|clantab|ratetab|treetab|shoptab|fgloc|fgsel|ptpick)$/.test(a);
@@ -6179,7 +6252,7 @@
     fgSave();
   }
   function onCanvas(e) {
-    if(sessionBlocked())return;
+    if(sessionBlocked()||(sessionPilot()&&evSyncBusy))return;
     if (scene.mode === 'fg' || (BV && BV.edit)) return;
     if (!BV || !BV.waiting || !BV.pick) return;
     const r = cv.getBoundingClientRect(), x = (e.clientX - r.left) * W / r.width, y = (e.clientY - r.top) * H / r.height;
@@ -6704,6 +6777,7 @@ cv.addEventListener('click', onCanvas); cv.addEventListener('pointerdown', onDow
       save.playerId=pkb.id; save.cloudKey=pkb.key; save.authSource='platform'; save.authVerified=true;
     }
     if(!await prepareActiveSession())return;
+    if(sessionPilot()&&!await recoverIceRun())return;
     if (pkb && pkb.key && !sessionPilot()) {
       try {
         const remote = await MB.net.cloud.fetchByCode(MB.net.cloud.recoveryCode(save));
@@ -6783,6 +6857,7 @@ cv.addEventListener('click', onCanvas); cv.addEventListener('pointerdown', onDow
           b.nextElementSibling.textContent = value;
         } }, { unlocked: save.unlocked || ['viking', 'knight'], topChapter: Math.max(1, topCh || 1) }).then(() => {
         gameAssetsReady = true; showHub(); resumeTrainingPrep(); requestAnimationFrame(frame);
+        if(iceRecoveryMessage){toast(iceRecoveryMessage);iceRecoveryMessage='';}
         if (window.PikabuSDK && typeof window.PikabuSDK.gameStarted === 'function') {
           window.PikabuSDK.gameStarted();
         }

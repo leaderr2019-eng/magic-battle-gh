@@ -19,3 +19,19 @@ Deployment order:
 5. Wider activation requires actual platform purchase/ads verification, signed Android
    upgrade, Yandex archive and VK tests, and durable write-behind/crash marker review.
    A stale busy marker must not be cleared while a write may be in flight.
+
+## Ice Assault interruption recovery (18817-pilot2)
+Only an enforced existing pilot uses the `_iceRunV1` journal. An attempt debit,
+each consecutive completed wave, and final settlement wait for a revisioned cloud
+PUT; the final reward/refund and journal removal are one save write. A takeover
+loads the authoritative journal and settles it before opening the hub. Zero-wave
+interruption restores the paid ticket (not gems, not the daily purchase counter),
+or the same-day free ticket; normal defeat/explicit surrender is not a refund.
+The next wave is never started before the previous checkpoint is acknowledged.
+A wave still in progress or whose write never reached the server is not credited.
+This event is still client-simulated; these changes are not server-authoritative
+combat verification. Retrying before wave 1 on interruption may reroll combat RNG;
+it cannot create paid tickets, gems, XP or points. Old incomplete attempts with
+no journal have no recoverable wave count. No real-payment paths are changed.
+Before rolling back this client, settle any active pilot journal, or retain this
+client while keeping the pilot limited. Do not expand before real-device checks.
