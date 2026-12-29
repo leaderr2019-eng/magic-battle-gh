@@ -10,12 +10,13 @@ function fetchMock(url,init={}){
   const p=new URL(url).pathname,headers=init.headers||{},t=headers['x-game-session'];
   const b=init.body?JSON.parse(init.body):{};calls.push({p,t,body:b,method:init.method});
   const reply=(status,data)=>Promise.resolve(new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json'}}));
-  if(p==='/session/start'){
+  if(p==='/session/start-confirmed'){
     if(brokenHandshake)return Promise.reject(Error('offline'));
     if(!enabledServer)return reply(200,{ok:true,required:false});
     if(headers['x-player-key']!==key)return reply(403,{error:'bad_key'});
     if(row?.t===t)return reply(200,{ok:true,required:true,generation:row.generation,...(b.bootstrap?{bootstrap}: {})});
-    if(seen.has(t)||b.generation&&b.generation!==row?.generation){seen.add(t);return reply(409,{error:'session_replaced'});}
+    if(seen.has(t))return reply(409,{error:'session_replaced'});
+    if(row&&(!b.confirmed||b.generation!==row.generation))return reply(409,{error:'session_confirmation_required',generation:row.generation});
     seen.add(t);row={t,generation:randomUUID()};
     return reply(200,{ok:true,required:true,generation:row.generation,...(b.bootstrap?{bootstrap}: {})});
   }
@@ -38,6 +39,9 @@ function tab(storage=new Map(),enable=true,tabStorage=new Map()){
   const sandbox={MB_NET_CONFIG:{activeSessionPilot:enable===true,activeSessionMode:enable==='negotiated'?'negotiated':'off',mode:'remote',apiUrl:'https://fixture.invalid',allowGuests:true},MB:{EVENT:{id:'snow1'}},crypto:webcrypto,AbortController,Uint8Array,fetch:fetchMock,console,document:doc,navigator:{onLine:true},localStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,String(v||''))},sessionStorage:{getItem:k=>tabStorage.get(k)||null,setItem:(k,v)=>tabStorage.set(k,String(v||'')),removeItem:k=>tabStorage.delete(k)},addEventListener:(n,f)=>ev[n]=f,setTimeout:(f,ms)=>{timers.set(++timer,{f,ms});return timer;},setInterval:(f,ms)=>{timers.set(++timer,{f,ms});return timer;},clearTimeout:id=>timers.delete(id),clearInterval:id=>timers.delete(id),URL,Date,JSON,Math,Promise};
   sandbox.window=sandbox;vm.createContext(sandbox);vm.runInContext(sessionScript,sandbox);vm.runInContext(netScript,sandbox);return {s:sandbox.MBActiveSession,net:sandbox.MB.net,ev,docEv,storage,tabStorage,timers};
 }
+async function confirm(tab){
+  try{return await tab.s.claim(id,key);}catch(e){if(e.code!=='session_confirmation_required')throw e;return tab.s.claim(id,key,e.data.generation);}
+}
 (async()=>{
   const off=tab(new Map(),false),n=calls.length;ok(!(await off.s.claim(id,key)).required&&!off.s.blocked()&&calls.length===n,'disabled client makes no session request');
   const storage=new Map(),a=tab(storage),b=tab(storage),c=tab();
@@ -49,25 +53,32 @@ function tab(storage=new Map(),enable=true,tabStorage=new Map()){
   ok(a.net.cloud.status().rev===8,'cloud starts with authoritative revision');
   const tokenA=row.t;ok(/^[0-9a-f]{64}$/.test(tokenA)&&![...storage.values()].includes(tokenA),'256-bit per-document token never persisted');
   await a.net.api('POST','/players/upsert',{id},{key,retries:0});ok(calls.at(-1).t===tokenA,'player API carries session header');
-  await b.s.claim(id,key);ok(row.t!==tokenA&&b.s.state.status==='loading','new document automatically takes over, remains locked until cloud load');
+  const bgen=row.generation;
+  await assert.rejects(b.s.claim(id,key),e=>e.code==='session_confirmation_required'&&e.data.generation===bgen);
+  ok(row.t===tokenA&&!a.s.blocked()&&b.s.blocked()&&b.s.state.status==='confirmation','opening a second document does not take over');
+  const refusal=tab(storage);
+  await assert.rejects(refusal.s.claim(id,key),e=>e.code==='session_confirmation_required');
+  const nRef=calls.length;ok(refusal.s.decline()&&refusal.s.blocked()&&await a.s.check()&&row.t===tokenA&&calls.length===nRef+1,'No sends no additional server claim and first session remains active');
+  await assert.rejects(refusal.s.claim(id,key),e=>e.code==='session_replaced');
+  await b.s.claim(id,key,bgen);ok(row.t!==tokenA&&b.s.state.status==='loading','Yes takes over, remains locked until cloud load');
   ok(a.s.blocked()&&!a.s.canPersist(),'same-origin marker immediately blocks stale local persistence');
   const before=calls.length;ok(await a.net.cloud.pushNow(false)===false&&calls.length===before,'old tab cannot send cloud push');
   await b.net.cloud.prepareSession({...save});await b.s.ready();await b.net.cloud.start(()=>({...save}),{});
   await a.s.check();ok(a.s.state.status==='replaced','old tab heartbeat confirms replacement');
-  await assert.rejects(a.s.claim(id,key),e=>e.code==='session_replaced');ok(calls.filter(x=>x.p==='/session/start'&&x.t===tokenA).length===1,'revoked document never auto-acquires new session');
+  await assert.rejects(a.s.claim(id,key),e=>e.code==='session_replaced');ok(calls.filter(x=>x.p==='/session/start-confirmed'&&x.t===tokenA).length===1,'revoked document never auto-acquires new session');
   const reloadedA=tab(storage,true,a.tabStorage);
   await assert.rejects(reloadedA.s.claim(id,key),e=>e.code==='session_replaced');ok(reloadedA.s.blocked(),'stale tab reload cannot reclaim automatically');
-  await c.s.claim(id,key);await c.net.cloud.prepareSession({...save});await c.s.ready();await c.net.cloud.start(()=>({...save}),{});
+  await confirm(c);await c.net.cloud.prepareSession({...save});await c.s.ready();await c.net.cloud.start(()=>({...save}),{});
   ok(!b.s.blocked(),'different-device old window not yet aware (heartbeat detects it)');
   await assert.rejects(b.net.api('POST','/players/upsert',{id},{key,retries:0}),e=>e.code==='session_replaced');ok(b.s.blocked()&&b.s.state.status==='replaced','server response instantly locks old device');
   failCheck=true;await c.s.check();ok(c.s.state.status==='uncertain'&&c.s.blocked(),'network loss blocks gameplay and save writes');failCheck=false;
   await c.s.check();ok(c.s.state.status==='active'&&!c.s.blocked(),'same token can resume after network recovers');
-  const nStart=calls.filter(x=>x.p==='/session/start').length;c.ev.pageshow({persisted:true});await c.s.check();ok(calls.filter(x=>x.p==='/session/start').length===nStart,'foreground check never creates a new session');
+  const nStart=calls.filter(x=>x.p==='/session/start-confirmed').length;c.ev.pageshow({persisted:true});await c.s.check();ok(calls.filter(x=>x.p==='/session/start-confirmed').length===nStart,'foreground check never creates a new session');
   stale=true;const getCount=calls.filter(x=>x.p==='/saves/'+id&&x.method==='GET').length;
   ok(await c.net.cloud.pushNow(false)===false&&c.s.state.status==='resync','ordinary stale revision pauses instead of overwriting newer purchase');
   ok(calls.filter(x=>x.p==='/saves/'+id&&x.method==='GET').length===getCount,'stale conflict does not trigger automatic restore loop');stale=false;
   ok(reloadedA.s.continueHere(),'manual Continue clears only the per-tab generation hint');
-  const resumed=tab(storage,true,reloadedA.tabStorage);await resumed.s.claim(id,key);await resumed.net.cloud.prepareSession({...save});await resumed.s.ready();
+  const resumed=tab(storage,true,reloadedA.tabStorage);await confirm(resumed);await resumed.net.cloud.prepareSession({...save});await resumed.s.ready();
   ok(!resumed.s.blocked(),'manual Continue starts a fresh authorized session');
   enabledServer=false;const disabled=tab();await assert.rejects(disabled.s.claim(id,key),e=>e.code==='session_not_enabled');ok(disabled.s.blocked(),'QA client cannot accidentally play against production/nonpilot backend');
   const legacy=tab(new Map(),'negotiated');
@@ -79,15 +90,24 @@ function tab(storage=new Map(),enable=true,tabStorage=new Map()){
   const oldNegotiated=tab(storage,'negotiated',resumed.tabStorage);
   await assert.rejects(oldNegotiated.s.claim(id,key),e=>e.code==='session_not_enabled');ok(oldNegotiated.s.blocked(),'previously bound document cannot downgrade');
   brokenHandshake=true;const offline=tab(new Map(),'negotiated');await assert.rejects(offline.s.claim(id,key));ok(offline.s.blocked(),'network loss is not evidence that session is optional');brokenHandshake=false;
-  enabledServer=true;emptySave=true;bootstrap=true;
+  enabledServer=true;emptySave=true;bootstrap=true;row=null;
   const fresh=tab(new Map(),'negotiated');const start=await fresh.s.claim(id,key);
   ok(start.bootstrap===true&&fresh.s.blocked(),'new account needs server bootstrap permission');
   ok((await fresh.net.cloud.prepareSession({...save},true)).found===false,'confirmed absent initial snapshot');
   await fresh.net.cloud.createSessionSave({...save});ok(calls.at(-1).body.baseRev===0&&fresh.net.cloud.status().rev===1,'first save requires zero base revision');
   await fresh.s.ready();ok(!fresh.s.blocked(),'new account unlocks after initial save is committed');
-  const newTab=tab(new Map(),'negotiated');await newTab.s.claim(id,key);await fresh.s.check();
+  const newTab=tab(new Map(),'negotiated');await confirm(newTab);await fresh.s.check();
   ok(fresh.s.blocked(),'new login revokes old document');
   await fresh.net.api('POST','/pikabu/reconcile',{playerId:id,signedData:'fixture'},{key,retries:0});ok(!calls.at(-1).t,'signed receipt delivery can continue despite revoked session');
   await assert.rejects(fresh.net.api('POST','/pikabu/prepare',{playerId:id,productId:'gems_550'},{key,retries:0}),e=>e.code==='session_replaced');ok(true,'old document cannot initiate checkout');
+  const waiter=tab(),third=tab();
+  let original;
+  await assert.rejects(waiter.s.claim(id,key),e=>{original=e.data.generation;return e.code==='session_confirmation_required';});
+  await confirm(third);await third.s.ready();const thirdToken=row.t;
+  let updated;
+  await assert.rejects(waiter.s.claim(id,key,original),e=>{updated=e.data.generation;return e.code==='session_confirmation_required';});
+  ok(updated!==original&&row.t===thirdToken&&!third.s.blocked()&&waiter.s.blocked(),'stale Yes cannot displace a newer third-device session');
+  await waiter.s.claim(id,key,updated);
+  ok(row.t!==thirdToken,'second explicit Yes for the new generation transfers ownership');
   console.log('Active-session browser script integration: '+count+' passed');
 })().catch(e=>{console.error(e);process.exitCode=1;});

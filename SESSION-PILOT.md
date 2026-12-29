@@ -35,3 +35,15 @@ it cannot create paid tickets, gems, XP or points. Old incomplete attempts with
 no journal have no recoverable wave count. No real-payment paths are changed.
 Before rolling back this client, settle any active pilot journal, or retain this
 client while keeping the pilot limited. Do not expand before real-device checks.
+
+## 18819-confirm-qa: explicit device takeover
+When registered ownership exists, the protected client asks Yes/No before
+transferring. No returns before cloud restore, gameplay or save; manual retry
+requires a new page. Yes confirms the exact generation returned by the guarded
+server RPC; a newer generation causes a new confirmation. The new distinct API
+endpoint fails closed against servers that still automatically transfer.
+The earlier Ice Assault interrupted-run settlement is unchanged after Yes.
+Previous registrations can outlive closed tabs, so the prompt can reappear
+after closure. No policy, monetization, or all-player rollout change.
+Deploy the additive RPC then server (legacy gate off), then client; explicitly
+gate legacy starts only after actual pilot client availability and validation.

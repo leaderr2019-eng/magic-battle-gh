@@ -4,14 +4,14 @@
   const cfg=root.MB_NET_CONFIG||{}, strict=cfg.activeSessionPilot===true;
   const negotiated=cfg.activeSessionMode==='negotiated', enabled=strict||negotiated;
   const state={status:enabled?'starting':'off',id:'',required:false,generation:null};
-  let token='', key='', timer=0, inFlight=null, stopped=false, previousGeneration=null;
+  let token='', key='', timer=0, inFlight=null, stopped=false, previousGeneration=null, pendingGeneration=null;
   const markerKey=()=> 'mb_active_session_generation_'+state.id;
   function sameLocalGeneration(){try{const v=root.localStorage.getItem(markerKey());return !v||v===state.generation;}catch{return true;}}
   function markGeneration(){try{root.localStorage.setItem(markerKey(),state.generation);}catch{}}
   function reloadHint(){try{const st=root.sessionStorage, k=markerKey(), v=st.getItem(k);st.setItem(k,v||'');return v||null;}catch{throw error('session_storage_unavailable');}}
   function storeHint(){try{root.sessionStorage.setItem(markerKey(),state.generation);}catch{throw error('session_storage_unavailable');}}
   function continueHere(){try{root.sessionStorage.removeItem(markerKey());return true;}catch{return false;}}
-  const sessionCodes=new Set(['session_required','session_replaced','session_conflict','session_busy','session_storage_unavailable']);
+  const sessionCodes=new Set(['session_required','session_replaced','session_conflict','session_busy','session_storage_unavailable','session_confirmation_required','session_upgrade_required']);
   const revokedCodes=new Set(['session_required','session_replaced','session_conflict']);
   const apiBase=()=>String(cfg.apiUrl||'').replace(/\/+$/,'');
   function error(code, data){const e=new Error(code);e.code=code;e.data=data;return e;}
@@ -19,9 +19,9 @@
   function set(status){if(state.status!==status){state.status=status;emit();}}
   function makeToken(){const bytes=new Uint8Array(32);root.crypto.getRandomValues(bytes);return Array.from(bytes,x=>x.toString(16).padStart(2,'0')).join('');}
   async function rpc(action,generation){
-    const ctrl=new AbortController(),timeout=setTimeout(()=>ctrl.abort(),action==='start'?55000:12000);
+    const ctrl=new AbortController(),timeout=setTimeout(()=>ctrl.abort(),action==='start-confirmed'?55000:12000);
     try{
-      const r=await fetch(apiBase()+'/session/'+action,{method:'POST',headers:{'Content-Type':'application/json','x-player-key':key,'x-game-session':token},body:JSON.stringify({playerId:state.id,...(generation?{generation}: {}),...(action==='start'&&negotiated?{bootstrap:true}:{})}),signal:ctrl.signal,cache:'no-store'});
+      const r=await fetch(apiBase()+'/session/'+action,{method:'POST',headers:{'Content-Type':'application/json','x-player-key':key,'x-game-session':token},body:JSON.stringify({playerId:state.id,...(generation?{generation,confirmed:true}: {}),...(action==='start-confirmed'&&negotiated?{bootstrap:true}:{})}),signal:ctrl.signal,cache:'no-store'});
       let d;try{d=await r.json();}catch{throw error('session_storage_unavailable');}
       if(!r.ok)throw error(d?.error||'session_storage_unavailable',d);
       if(d?.ok!==true||typeof d.required!=='boolean')throw error('session_storage_unavailable');
@@ -30,14 +30,17 @@
   }
   function revoke(){stopped=true;clearInterval(timer);set('replaced');}
   function requireResync(){stopped=true;clearInterval(timer);set('resync');}
-  async function claim(id,cloudKey){
+  async function claim(id,cloudKey,confirmGeneration=null){
     if(!enabled)return {required:false};
     if(stopped)throw error('session_replaced');
     if(state.id&&state.id!==id){revoke();throw error('session_replaced');}
     if(!id||!cloudKey||!apiBase())throw error('session_auth_required');
-    state.id=id; key=cloudKey; if(!token){previousGeneration=reloadHint();token=makeToken();}set('starting');
+    state.id=id; key=cloudKey; if(!token){previousGeneration=reloadHint();token=makeToken();}
+    if(confirmGeneration!==null&&confirmGeneration!==pendingGeneration)throw error('session_confirmation_required');
+    set('starting');
     try{
-      const res=await rpc('start',previousGeneration);
+      // Distinct endpoint fails closed against servers that still auto-takeover.
+      const res=await rpc('start-confirmed',confirmGeneration);
       if(!res.required){
         // Only an explicit session-aware API reply allows legacy operation.
         // Never downgrade a previously admitted or previously seen generation.
@@ -45,9 +48,17 @@
         state.required=false;state.generation=null;set('off');return res;
       }
       if(typeof res.generation!=='string'||!res.generation)throw error('session_storage_unavailable');
-      state.required=true;state.generation=res.generation;
+      state.required=true;state.generation=res.generation;pendingGeneration=null;
       storeHint();markGeneration();set('loading');return res;
-    }catch(e){if(revokedCodes.has(e.code))revoke();else if(e.code==='session_busy')set('busy');else set('unavailable');throw e;}
+    }catch(e){
+      if(e.code==='session_confirmation_required'){
+        const gen=e.data?.generation;
+        if(typeof gen!=='string'||!gen){set('unavailable');throw error('session_storage_unavailable');}
+        if(previousGeneration&&previousGeneration!==gen&&confirmGeneration===null){revoke();throw error('session_replaced');}
+        pendingGeneration=gen;set('confirmation');
+      }else if(revokedCodes.has(e.code))revoke();else if(e.code==='session_busy')set('busy');else set('unavailable');
+      throw e;
+    }
   }
   async function ready(){
     if(!state.required||stopped)return false;
@@ -78,6 +89,7 @@
     return {'x-game-session':token};
   }
   const session=root.MBActiveSession={enabled,strict,negotiated,state,claim,ready,check,observe,headers,revoke,requireResync,continueHere,
+    decline(){if(state.status!=='confirmation'||state.required)return false;pendingGeneration=null;stopped=true;clearInterval(timer);set('declined');return true;},
     skipGuest(){if(state.id||state.required)throw error('session_account_changed');set('off');},
     onChange:null,blocked:()=>enabled&&(!['off','active'].includes(state.status)||(state.required&&!sameLocalGeneration())),
     canPersist:()=>!session.blocked(),isPilot:()=>state.required,

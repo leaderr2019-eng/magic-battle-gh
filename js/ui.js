@@ -406,7 +406,7 @@
   const sessionPilot=()=>!!activeSession?.isPilot();
   // Overlay is outside the VK canvas compositor and captures all gameplay input.
   let sessionOverlay=null;
-  function sessionNotice(title,detail,action,label){
+  function sessionNotice(title,detail,action,label,decline){
     if(!sessionOverlay){
       sessionOverlay=document.createElement('div');sessionOverlay.id='mb-session-notice';sessionOverlay.setAttribute('role','alertdialog');sessionOverlay.setAttribute('aria-modal','true');
       sessionOverlay.style.cssText='position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;padding:20px;box-sizing:border-box;background:rgba(13,9,6,.86);font:500 16px Fira Sans,system-ui,sans-serif;color:#f8edd0;text-align:center;';
@@ -417,7 +417,18 @@
     const shield=document.createElement('div');shield.setAttribute('aria-hidden','true');shield.textContent='⛨';shield.style.cssText='font-size:36px;color:#edc66b;line-height:1;margin-bottom:12px';panel.appendChild(shield);
     const heading=document.createElement('h2');heading.textContent=title;heading.style.cssText='margin:0 0 14px;font-size:24px;color:#ffe1a0;';panel.appendChild(heading);
     const p=document.createElement('p');p.textContent=detail;p.style.cssText='line-height:1.55;margin:0 0 22px;white-space:pre-line';panel.appendChild(p);
-    if(action){const btn=document.createElement('button');btn.textContent=label||'Повторить';btn.style.cssText='width:100%;background:#805a30;color:#fff4d8;padding:13px 18px;font:700 16px system-ui;border:2px solid #d5a74e;border-radius:9px;cursor:pointer';btn.onclick=()=>{btn.disabled=true;action();};panel.appendChild(btn);}
+    if(action){
+      const actions=document.createElement('div');actions.style.cssText='display:flex;gap:12px;justify-content:center;flex-wrap:wrap';
+      const buttons=[];
+      const button=(caption,fn,primary)=>{
+        const btn=document.createElement('button');btn.textContent=caption;
+        btn.style.cssText='flex:1;min-width:120px;background:'+(primary?'#805a30':'#493c32')+';color:#fff4d8;padding:13px 18px;font:700 16px system-ui;border:2px solid '+(primary?'#d5a74e':'#8c7661')+';border-radius:9px;cursor:pointer';
+        btn.onclick=()=>{if(btn.disabled)return;buttons.forEach(b=>b.disabled=true);fn();};buttons.push(btn);actions.appendChild(btn);return btn;
+      };
+      button(label||'Повторить',action,true);
+      if(decline)button('НЕТ',decline,false);
+      panel.appendChild(actions);
+    }
     sessionOverlay.appendChild(panel);
   }
   function sessionNoticeClear(){if(sessionOverlay){sessionOverlay.remove();sessionOverlay=null;}}
@@ -442,11 +453,11 @@
     if(!pkb?.expected||!pkb.key||pkb.guest){activeSession.skipGuest();return true;}
     const playerId=pkb.id;
     if(!save||save.playerId!==playerId||save.cloudKey!==pkb.key)return false;
-    let busyRetries=0;
+    let busyRetries=0,confirmedGeneration=null;
     for(;;){
       try{
         sessionNotice('Подключение','Проверяем активную сессию и облачное сохранение…');
-        const info=await activeSession.claim(playerId,pkb.key);
+        const info=await activeSession.claim(playerId,pkb.key,confirmedGeneration);
         if(!info.required){sessionNoticeClear();return true;}
         // This live pilot is only for an existing account. Never create a save during transfer.
         const remote=await MB.net.cloud.prepareSession(save,false);
@@ -464,6 +475,21 @@
         if(sessionBlocked())return false;
         save=next;syncSkins();sessionNoticeClear();return true;
       }catch(e){
+        if(e.code==='session_confirmation_required'){
+          // No cloud load/save and no token takeover before an explicit Yes.
+          const generation=e.data?.generation;
+          const accepted=await new Promise(resolve=>sessionNotice(
+            'Игра уже запущена на другом устройстве',
+            'Завершить предыдущую сессию и продолжить игру здесь?\n\nЕсли на первом устройстве идёт покупка или бой, лучше сначала завершить его.',
+            ()=>resolve(true),'ДА',()=>resolve(false)
+          ));
+          if(!accepted){
+            activeSession.decline();
+            sessionNotice('Вход отменён','Игра продолжает работать на первом устройстве. На этом устройстве игра не запущена. Можете закрыть вкладку.',()=>location.reload(),'Проверить снова');
+            return false;
+          }
+          confirmedGeneration=generation;busyRetries=0;continue;
+        }
         if(e.code==='session_replaced'||e.code==='session_conflict'){activeSession.revoke();return false;}
         if(e.code==='session_not_enabled'){
           sessionNotice('Режим совместимости','Защита сессий отключена на сервере. Продолжить после повторного подключения?',()=>{if(activeSession.continueHere())location.reload();},'Продолжить');return false;

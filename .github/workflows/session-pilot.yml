@@ -14,6 +14,7 @@ jobs:
       - run: |
           for f in js/*.js; do node --check "$f"; done
           node test/active-session.test.js
+          node test/session-confirm-ui.test.js
           node test/ice-run-recovery.test.js
           node test/lyra-pack.test.js
           node test/lyra-visual.test.js
