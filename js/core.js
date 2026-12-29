@@ -36,7 +36,11 @@
     { id: 'viking_leg', hero: 'viking', heroDat: 'Торвальду', name: 'Золотой пак Торвальда', gems: 5000,
       desc: '5 легендарных вещей (оружие, шлем, нагрудник, перчатки, сапоги) и золотой облик героя. Подходит только Торвальду.',
       slots: ['weapon', 'helmet', 'chest', 'gloves', 'boots'],
-      itemNames: { weapon: 'Золотые топоры Торвальда', helmet: 'Золотой шлем Торвальда', chest: 'Золотой нагрудник Торвальда', gloves: 'Золотые перчатки Торвальда', boots: 'Золотые сапоги Торвальда' } }
+      itemNames: { weapon: 'Золотые топоры Торвальда', helmet: 'Золотой шлем Торвальда', chest: 'Золотой нагрудник Торвальда', gloves: 'Золотые перчатки Торвальда', boots: 'Золотые сапоги Торвальда' } },
+    { id: 'knight_leg', hero: 'knight', heroDat: 'Лире', name: 'Золотой пак Лиры', gems: 5000,
+      desc: '«Солнечная стражница»: 5 легендарных вещей и бело-золотой облик. Только для Лиры.',
+      slots: ['weapon', 'helmet', 'chest', 'gloves', 'boots'], statScale: 1.10,
+      itemNames: { weapon: 'Клинок солнечного рассвета', helmet: 'Шлем Солнечной стражницы', chest: 'Доспех Солнечной стражницы', gloves: 'Перчатки рассвета', boots: 'Сапоги солнечного рыцаря' } }
   ];
   MB.SLOTS = ['weapon', 'helmet', 'chest', 'gloves', 'boots', 'amulet'];
   MB.SLOT_NAME = { weapon: 'Оружие', helmet: 'Шлем', chest: 'Нагрудник', gloves: 'Перчатки', boots: 'Сапоги', amulet: 'Амулет' };
@@ -204,6 +208,9 @@
   MB.HERO_ORDER = ['viking', 'knight', 'gnome', 'witch', 'wizard', 'archer', 'boar', 'ninja', 'burum', 'celestia'];
   // Public identity is a hero plus an explicit skin ID, never a URL.
   MB.validAvatarSkin = (hero, skin) => MB.SKIN_PACKS.some(p => p.hero === hero && p.id === skin) ? skin : null;
+  // Only registered, hero-bound legendary pack equipment receives the ruby frame.
+  MB.isExclusiveItem = it => !!(it && it.r === 4 && MB.SKIN_PACKS.some(p => p.id === it.skinIcon && p.hero === it.heroOnly && p.slots.includes(it.slot)));
+
   MB.avatarHero = s => {
     const unlocked = Array.isArray(s?.unlocked) ? s.unlocked : [];
     return MB.HERO_ORDER.includes(s?.avatar) && unlocked.includes(s.avatar) ? s.avatar : unlocked.find(k => MB.HERO_ORDER.includes(k)) || 'viking';
@@ -587,7 +594,8 @@
   MB.bossLevel = function (ch) { return (ch - 1) * 10 + 12; };
 
   MB.itemStats = function (it) {
-    const R = MB.RARITY[it.r], m = R.mult * (1 + 0.3 * (it.ch - 1)) * (1 + 0.06 * (it.up || 0)) * (1 + 0.15 * (it.rank || 0));
+    const pack = MB.SKIN_PACKS.find(p => p.id === it.skinIcon && p.hero === it.heroOnly && p.slots.includes(it.slot));
+    const R = MB.RARITY[it.r], m = (pack?.statScale || 1) * R.mult * (1 + 0.3 * (it.ch - 1)) * (1 + 0.06 * (it.up || 0)) * (1 + 0.15 * (it.rank || 0));
     const s = {};
     switch (it.slot) {
       case 'weapon': s.atk = Math.round(4 * m); if (it.r >= 2) s.crit = [0, 0, 3, 5, 8][it.r]; break;
@@ -641,7 +649,7 @@
   /* ---------- Сохранение ---------- */
   // Покупка эксклюзивного набора: выдаёт вещи в сумку и открывает облик героя (он сразу включается)
   MB.grantSkinPack = function (save, id) {
-    const p = MB.SKIN_PACKS.find(x => x.id === id); if (!p) return null;
+    const p = MB.SKIN_PACKS.find(x => x.id === id); if (!p || save.skins?.[p.hero] || !save.unlocked?.includes(p.hero)) return null;
     save.skins = save.skins || {}; save.skinUse = save.skinUse || {};
     save.skins[p.hero] = p.id; save.skinUse[p.hero] = p.id;
     return p.slots.map(sl => {
@@ -650,6 +658,14 @@
       save.bag.push(it); return it;
     });
   };
+  // One transaction: validate canonical pack and price, issue once, debit only on success.
+  MB.buySkinPack = function(save,id) {
+    const p=MB.SKIN_PACKS.find(x=>x.id===id);
+    if(!p||!Number.isSafeInteger(save.gems)||save.gems<p.gems||save.skins?.[p.hero]||!save.unlocked?.includes(p.hero))return null;
+    const items=MB.grantSkinPack(save,id);if(!items)return null;
+    save.gems-=p.gems;return items;
+  };
+  MB.canEquipItem = (save,hero,it) => !!(it && save.unlocked?.includes(hero) && save.heroes?.[hero] && MB.SLOTS.includes(it.slot) && (!it.heroOnly||it.heroOnly===hero));
   // Elemental companions: pure definitions shared by web, Android and boss replay.
   MB.PETS = Object.freeze({
     leaf: Object.freeze({name:'Листвик',en:'Leaflet',role:'heal',color:'#a7ed62',price:300,skills:['Исцеляющая искра','Дыхание природы'],skillsEn:['Healing Spark','Breath of Nature'],base:[20,12],growth:[5,3]}),
@@ -725,7 +741,7 @@
     let spd = b.spd + Math.floor((h.lvl - 1) / 5) + B('spd'), crit = b.crit + B('crit'), dodge = b.dodge + B('dodge');   // скорость хода: +1 каждые 5 уровней
     const amu = { crit: 0, hp: 0, dodge: 0, regen: 0, spec: 0, sparks: 0 };
     MB.SLOTS.forEach(sl => {
-      const it = h.equip[sl] && MB.findItem(save, h.equip[sl]); if (!it) return;
+      const it = h.equip[sl] && MB.findItem(save, h.equip[sl]); if (!it || (it.heroOnly && it.heroOnly !== key)) return;
       const s = MB.itemStats(it);
       atk += s.atk || 0; hp += s.hp || 0; def += s.def || 0; spd += s.spd || 0; crit += s.crit || 0; dodge += s.dodge || 0;
       if (s.amu) amu[s.amu.type] += s.amu.val;
