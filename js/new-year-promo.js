@@ -2,7 +2,7 @@
 (function(root){
   'use strict';
   const START=Date.parse('2027-01-01T00:00:00+03:00'),END=Date.parse('2027-01-15T00:00:00+03:00');
-  const FIELD='_newYear2027',PRICE=600,MIN_LEVEL=100,MAX=4;
+  const FIELD='_newYear2027',PRICES=Object.freeze([0,600,900,1200]),MIN_LEVEL=100,MAX=PRICES.length;
   // Anchor the countdown to server time, not the player's device clock or timezone.
   let anchor=0,stamp=0;
   const monotonic=()=>typeof performance!=='undefined'?performance.now():Date.now();
@@ -22,10 +22,10 @@
   }
   function count(save){return Number.isSafeInteger(save?.[FIELD])&&save[FIELD]>=0&&save[FIELD]<=MAX?save[FIELD]:0;}
   function state(save,level,at=now()){
-    const n=count(save),paidLeft=3-Math.max(0,n-1),cost=n===0?0:PRICE;
+    const n=count(save),paidLeft=3-Math.max(0,n-1),cost=PRICES[n]??0;
     const reason=!active(at)?'closed':n>=MAX?'limit':level<MIN_LEVEL?'level':save.gems<cost?'gems':null;
     return {count:n,free:n===0,paidLeft,cost,reason,eligible:reason===null};
   }
-  const api=Object.freeze({START,END,FIELD,PRICE,MIN_LEVEL,MAX,now,sync,active,countdown,count,state});
+  const api=Object.freeze({START,END,FIELD,PRICES,MIN_LEVEL,MAX,now,sync,active,countdown,count,state});
   if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.MBNewYear=api;
 })(typeof window!=='undefined'?window:globalThis);

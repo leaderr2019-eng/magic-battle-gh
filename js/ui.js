@@ -2416,7 +2416,7 @@
   const nyGem=()=>'<img class="newyear-gem" src="assets/ui/gem.webp" alt="">';
   function nyError(e){
     return ({
-      newyear_level:nyLevelMessage(),newyear_gems:T('Недостаточно изумрудов.','Not enough gems.'),
+      newyear_price:T('Цена изменилась. Обновите игру.','Price changed. Please update the game.'),newyear_level:nyLevelMessage(),newyear_gems:T('Недостаточно изумрудов.','Not enough gems.'),
       newyear_limit:T('Все наборы уже получены.','All packs claimed.'),
       newyear_closed:T('Новогодняя акция завершилась.','The New Year offer has ended.'),
       newyear_stale:T('Данные изменились на другом устройстве. Проверьте результат ещё раз.','Your account changed on another device. Check the result again.'),
@@ -2435,7 +2435,7 @@
     else if(s.reason==='closed'){label=T('Акция завершена','Offer ended');locked=true;action='';}
     else if(s.reason==='limit'){label=T('Все наборы получены','All packs claimed');locked=true;action='';}
     else{
-      label=s.free?T('Забрать бесплатно','Claim free gift'):T('Купить за ','Buy for ')+nyGem()+NY.PRICE;
+      label=s.free?T('Забрать бесплатно','Claim free gift'):T('Купить за ','Buy for ')+nyGem()+s.cost;
       if(s.reason==='level'){locked=true;action='newyearlocked';reason=T('Ваш уровень: ','Your level: ')+level+' / 100';}
       else if(s.reason==='gems'){locked=true;action='newyearnogems';reason=T('Недостаточно изумрудов','Not enough gems');}
     }
@@ -2445,7 +2445,7 @@
       '<img class="newyear-banner" src="assets/promos/new-year-2027-banner.webp" alt="'+T('Торвальд и Ярра с новогодним мешком','Thorvald and Yarra with a holiday sack')+'">'+
       '<div class="newyear-offer"><div class="newyear-chests">'+chests+'</div><div><h3>'+T('3 легендарных сундука','3 legendary chests')+'</h3><span>'+T('3 случайных легендарных предмета','3 random legendary items')+'</span></div></div>'+
       '<div class="newyear-details"><span>'+T('Бесплатный подарок: ','Free gift: ')+'<b>'+(!s.free?T('получен','claimed'):T('с 100 уровня','from level 100'))+'</b></span><span>'+T('Платных наборов: ','Paid packs left: ')+'<b>'+s.paidLeft+' / 3</b></span></div>'+
-      '<div class="newyear-price">'+T('Цена дополнительного набора','Extra pack price')+' <del>'+2400+'</del> '+nyGem()+'<b>600</b></div>'+
+      (s.paidLeft?'<div class="newyear-price">'+T('Цена дополнительного набора','Extra pack price')+' <del>'+2400+'</del> '+nyGem()+'<b>'+(s.free?NY.PRICES[1]:s.cost)+'</b></div>':'')+
       (reason?'<p class="newyear-reason">'+reason+'</p>':'')+
       '<div class="foot"><button class="btn '+(s.free?'green':'gold')+(locked?' ny-locked':'')+'" '+(action?'data-act="'+action+'"':'disabled')+(locked?' aria-disabled="true"':'')+'>'+label+'</button></div></section>');
   }
@@ -2455,7 +2455,7 @@
     if(!s.eligible){toast(nyError(Error('newyear_'+s.reason)));showNewYear();return;}
     if(s.free){nyClaim(false,s.count);return;}
     newYearConfirmStage=s.count;
-    openModal('<div class="panel win newyear-confirm" role="dialog" aria-label="'+T('Подтвердите покупку','Confirm purchase')+'"><h2 class="out">'+T('Купить ещё набор?','Buy another pack?')+'</h2><div class="paper"><p>'+T('3 случайных легендарных предмета за 600 изумрудов.','3 random legendary items for 600 gems.')+'</p><p>'+T('Ваши изумруды: ','Your gems: ')+fmtN(save.gems)+' → '+fmtN(save.gems-NY.PRICE)+'</p></div><div class="foot"><button class="btn" data-act="newyear">'+T('Отмена','Cancel')+'</button><button class="btn gold" data-act="newyearbuy">'+T('Купить ','Buy ')+nyGem()+NY.PRICE+'</button></div></div>');
+    openModal('<div class="panel win newyear-confirm" role="dialog" aria-label="'+T('Подтвердите покупку','Confirm purchase')+'"><h2 class="out">'+T('Купить ещё набор?','Buy another pack?')+'</h2><div class="paper"><p>'+T('3 случайных легендарных предмета за '+s.cost+' изумрудов.','3 random legendary items for '+s.cost+' gems.')+'</p><p>'+T('Ваши изумруды: ','Your gems: ')+fmtN(save.gems)+' → '+fmtN(save.gems-s.cost)+'</p></div><div class="foot"><button class="btn" data-act="newyear">'+T('Отмена','Cancel')+'</button><button class="btn gold" data-act="newyearbuy">'+T('Купить ','Buy ')+nyGem()+s.cost+'</button></div></div>');
   }
   function nyResult(receipt){
     const hero=save.team[0]||'viking';
@@ -2475,7 +2475,7 @@
       locked=await MB.net.cloud.lockBoss(!retry);
       if(!locked||save.playerId!==pid)throw Error('cloud_sync_required');
       nySetJournal({stage});
-      const r=await MB.net.api('POST','/promos/new-year-2027/claim',{playerId:pid,stage},{timeoutMs:40000,retries:0});
+      const r=await MB.net.api('POST','/promos/new-year-2027/claim',{playerId:pid,stage,expectedCost:NY.PRICES[stage]},{timeoutMs:40000,retries:0});
       if(save.playerId!==pid||r?.receipt?.playerId!==pid||r.receipt.stage!==stage||r.receipt.items?.length!==3||!r.receipt.items.every(i=>i.r===4)||NY.count(r.save?.data)<stage+1)throw Error('newyear_storage');
       acceptBossResponse(r);
       nySetJournal(null);receipt=r.receipt;

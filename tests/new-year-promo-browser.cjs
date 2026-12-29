@@ -45,7 +45,7 @@ const mime={'.html':'text/html','.js':'application/javascript','.css':'text/css'
     if(await p.locator('#modal.on').count()){await p.locator('#modal [data-act="close"]').first().click().catch(()=>{});await sleep(400);}
     return {p,c};
   }
-  const low=await account('player_ny_low',99,1800);
+  const low=await account('player_ny_low',99,2700);
   let {p,c}=await pageFor(low,{width:1280,height:720});
   let icon=await p.locator('.newyear-menu-btn').boundingBox(),daily=await p.locator('.dailychest').boundingBox();
   assert(icon.x+icon.width<daily.x+1);console.log('icon',icon,'daily',daily);
@@ -55,7 +55,7 @@ const mime={'.html':'text/html','.js':'application/javascript','.css':'text/css'
   await p.screenshot({path:path.join(SCR,'qa-low.png')});
   assert.equal((await api('GET','/saves/'+low.playerId)).data._newYear2027,undefined);await c.close();
 
-  const high=await account('player_ny_high',100,1800);
+  const high=await account('player_ny_high',100,2700);
   ({p,c}=await pageFor(high,{width:1280,height:720}));await p.screenshot({path:path.join(SCR,'qa-menu.png')});
   await p.locator('.newyear-menu-btn').click();await p.locator('.newyear-window').waitFor();await sleep(300);
   assert((await p.locator('.newyear-window').boundingBox()).height<680);
@@ -63,7 +63,7 @@ const mime={'.html':'text/html','.js':'application/javascript','.css':'text/css'
   await p.locator('[data-act="newyearclaim"]').click();await p.locator('.newyear-result').waitFor({timeout:20000});
   assert.equal(await p.locator('.newyear-item').count(),3);await sleep(500);
   await p.screenshot({path:path.join(SCR,'qa-reward.png')});
-  let r=await api('GET','/saves/'+high.playerId);assert.equal(r.data.gems,1800);assert.equal(r.data._newYear2027,1);
+  let r=await api('GET','/saves/'+high.playerId);assert.equal(r.data.gems,2700);assert.equal(r.data._newYear2027,1);
   await p.locator('.newyear-result [data-act="newyear"]').click();await sleep(350);
   await p.screenshot({path:path.join(SCR,'qa-paid.png')});
   for(let i=1;i<=3;i++){
