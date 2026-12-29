@@ -373,6 +373,7 @@
     s.energy = {val: enVal, ts: ts};
     MB.HERO_ORDER.forEach(k => { if (!s.heroes[k]) s.heroes[k] = d.heroes[k]; const h = s.heroes[k]; if (!h.tr) { h.tr = MB.newTree(); delete h.pts; } if (h.xp == null) h.xp = 0; });
     s.bag.forEach(i => { if (i.rank == null) i.rank = 0; i.up = Math.min(i.up || 0, MB.RARITY[i.r].maxUp); i.rank = Math.min(i.rank, MB.rankCap(i)); });
+    MB.HERO_ORDER.forEach(k=>{const eq=s.heroes[k].equip||{};for(const sl of MB.SLOTS){const it=eq[sl]&&MB.findItem(s,eq[sl]);if(it?.heroOnly&&it.heroOnly!==k)delete eq[sl];}});
     if (MB.ensureClan) MB.ensureClan(s);
     return s;
   }
@@ -1617,7 +1618,7 @@
     const act = opts.act || 'item';
     const extraCls = opts.cls ? ' ' + opts.cls : '';
     const lockBadge = it.locked ? '<span class="lock-ic" title="Заблокировано от разборки">' + ic('lock') + '</span>' : '';
-    return '<div class="slot' + extraCls + '" style="' + slotBg(it) + '" data-act="' + act + '" data-id="' + it.id + '">' + ART.itemIcon(it, opts.hero || own || heroTab) +
+    return '<div class="slot' + extraCls + (MB.isExclusiveItem(it) ? ' exclusive-slot' : '') + '" style="' + slotBg(it) + '" data-act="' + act + '" data-id="' + it.id + '">' + ART.itemIcon(it, opts.hero || own || heroTab) +
       lockBadge +
       (it.up ? '<u>+' + it.up + '</u>' : '') + (it.rank ? '<b class="rk">' + '★'.repeat(it.rank) + '</b>' : '') + (own && !opts.noOwner ? '<q style="' + ART.ptStyle(own, 20) + '" title="' + T('Надето: ', 'Equipped: ') + heroLoc(own, 'name') + '"></q>' : '') + '</div>';
   }
@@ -2727,7 +2728,7 @@
       const st = ART.ptState(ptSel, 240);
       const nx = Math.max(0, Math.min(st.w - st.sz, drag.sx - (e.clientX - drag.x) / drag.k));
       const ny = Math.max(0, Math.min(st.h - st.sz, drag.sy - (e.clientY - drag.y) / drag.k));
-      ART.PT[ptSel] = [nx, ny, st.zoom];
+      ART.PT[ART.heroArt[ptSel] || ptSel] = [nx, ny, st.zoom];
       big.setAttribute('style', ART.ptStyle(ptSel, 240));
     });
     const end = () => { if (drag) { drag = null; ART.savePT(); } };
@@ -2737,7 +2738,7 @@
       e.preventDefault();
       const st = ART.ptState(ptSel, 240);
       const z = Math.min(4, Math.max(0.4, st.zoom * (e.deltaY > 0 ? 0.94 : 1.06)));
-      ART.PT[ptSel] = [st.sx, st.sy, z];
+      ART.PT[ART.heroArt[ptSel] || ptSel] = [st.sx, st.sy, z];
       ART.savePT();
       big.setAttribute('style', ART.ptStyle(ptSel, 240));
     }, { passive: false });
@@ -3518,7 +3519,7 @@
         lines += '<li class="' + (d >= 0 ? 'up' : 'down') + '">' + (d >= 0 ? '▲ +' + d : '▼ −' + (-d)) + ' к силе героя ' + heroLoc(heroKey, 'name') + '</li>'; }
       void ci;
     }
-    return '<div class="card"><div class="slot big" style="' + slotBg(it) + ';cursor:default">' + ART.itemIcon(it, heroKey) + '</div><div><b style="font-size:22px">' + MB.itemName(it, heroKey) + (it.up ? ' +' + it.up : '') + '</b>' +
+    return '<div class="card"><div class="slot big' + (MB.isExclusiveItem(it) ? ' exclusive-slot' : '') + '" style="' + slotBg(it) + ';cursor:default">' + ART.itemIcon(it, heroKey) + '</div><div><b style="font-size:22px">' + MB.itemName(it, heroKey) + (it.up ? ' +' + it.up : '') + '</b>' +
       '<div style="color:' + R.color + ';font-weight:800;-webkit-text-stroke:.4px #3a2414">' + R.name + ' · глава ' + it.ch + '</div><ul>' + lines + '</ul></div></div>';
   }
 
@@ -3545,7 +3546,7 @@
     const items = save.bag.filter(i => bagFilter === 'all' || i.slot === bagFilter).sort((a, b) => b.r - a.r || MB.itemScore(b) - MB.itemScore(a));
     const filt = [['all', T('Все', 'All')]].concat(MB.SLOTS.map(x => [x, I18N.lang === 'en' ? (SLOT_EN[x] || MB.SLOT_NAME[x]) : MB.SLOT_NAME[x]])).map(f => '<button class="btn small ' + (bagFilter === f[0] ? 'on' : '') + '" data-act="filter" data-f="' + f[0] + '">' + f[1] + '</button>').join('');
     ui.innerHTML = topbar(t('heroes'), showHeroes.back || 'hub') + '<div class="inv"><div class="panel invL"><div class="tabs">' + tabs + '</div>' +
-      '<div class="doll"><div class="col">' + slot('weapon') + slot('helmet') + slot('chest') + '</div><div class="fig"><img src="' + ART.url(k, 'idle') + '" alt=""' + (ART.skinScale(k) !== 1 ? ' style="transform:scale(' + ART.skinScale(k) + ');transform-origin:50% 100%"' : '') + '></div><div class="col">' + slot('gloves') + slot('boots') + slot('amulet') + '</div></div>' +
+      '<div class="doll"><div class="col">' + slot('weapon') + slot('helmet') + slot('chest') + '</div><div class="fig"><img src="' + ART.url(k, 'idle') + '" alt=""' + (ART.inventorySkinStyle(k) ? ' style="' + ART.inventorySkinStyle(k) + '"' : '') + '></div><div class="col">' + slot('gloves') + slot('boots') + slot('amulet') + '</div></div>' +
       '<div class="hname"><b class="out">' + heroLoc(k, 'full') + '</b><span class="pw out">' + ic('power') + T('Сила ', 'Power ') + s.power + '</span>' +
       (save.skins && save.skins[k] ? '<button class="btn small gold skinbtn" data-act="skin" title="Переключить облик героя">ОБЛИК</button>' : '') +
       '<span>' + heroLoc(k, 'role') + (ART.isPlaceholder(k) ? T(' · временная картинка', ' · placeholder art') : '') + '</span></div>' +
@@ -3901,10 +3902,11 @@
         '<div class="shopcard-btns"><button class="btn small green" data-act="gift" ' + (left ? '' : 'disabled') + '>' + (left ? T('Забрать', 'Claim') : T('Получено', 'Claimed')) + '</button></div></div>';
     }
     if (shopTab === 'heroes') {
+      gridCls = 'shopgrid heroes-grid';
       MB.SKIN_PACKS.forEach(p => {
-        const owned = save.skins && save.skins[p.hero];
-        cards += '<div class="shopcard wide pack">' + '<img class="packimg" src="assets/sprites/' + p.id + '_idle.webp" onerror="this.src=ART.url(\'' + p.id + '\',\'idle\')" alt="">' + '<b>' + p.name + '</b><span>' + p.desc + '</span><div class="shopcard-btns">' +
-          (owned ? '<span class="owned">✔ Куплено — облик переключается в меню героя</span>' : price(p.gems, add({ gems: p.gems, pack: p.id }))) + '</div></div>';
+        const owned = save.skins && save.skins[p.hero] === p.id;
+        cards += '<div class="shopcard pack '+(p.hero==='knight'?'solar-pack':'')+'">' + '<img class="packimg" src="assets/sprites/' + p.id + '_idle.webp" onerror="this.src=ART.url(\'' + p.id + '\',\'idle\')" alt="">' + '<b>' + p.name + '</b><span>' + (p.hero==='viking'?'5 эксклюзивных легендарных вещей и золотой облик. Только для Торвальда.':p.desc) + '</span><div class="shopcard-btns">' +
+          (owned ? '<span class="owned pack-owned">✔ Куплено<br><small>Облик в меню героя</small></span>' : price(p.gems, add({ gems: p.gems, pack: p.id }))) + '</div></div>';
       });
       MB.HERO_ORDER.filter(k => MB.HEROES[k].shop).forEach(k => {
         const H = MB.HEROES[k], own = save.unlocked.indexOf(k) >= 0;
@@ -3969,6 +3971,17 @@
 
   function buy(i) {
     const o = showShop.items[i]; if (!o) return;
+    if (o.pack) {
+      const items=MB.buySkinPack(save,o.pack),p=MB.SKIN_PACKS.find(x=>x.id===o.pack);
+      if(!items){showShop();return;}
+      persist(); syncSkins(); pushRating(true);
+      openModal('<div class="panel win" style="width:720px"><h2 class="out">' + p.name + '</h2><div class="paper" style="text-align:center">' +
+        '<div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap">' + items.map(it => '<div class="slot big' + (MB.isExclusiveItem(it) ? ' exclusive-slot' : '') + '" style="' + slotBg(it) + '" title="' + MB.itemName(it, p.hero) + '">' + ART.itemIcon(it, p.hero) + '</div>').join('') + '</div>' +
+        '<p style="font-weight:700;margin-top:10px">Золотой облик ' + heroLoc(p.hero, 'name') + ' уже включён — переключить его можно кнопкой в меню героя.</p>' +
+        '<p class="note" style="margin-top:6px">Вещи лежат в сумке на экране «Герои» и подходят только ' + (p.heroDat || heroLoc(p.hero, 'name')) + '.</p></div>' +
+        '<div class="foot"><button class="btn green" data-act="closeopen">Отлично</button></div></div>');
+      return;
+    }
     if(o.kind==='key'&&netOn()){secureBossBuy();return;}
     if (o.cc) { if ((save.ccoin || 0) < o.cc) return; save.ccoin -= o.cc; }
     else if (o.gems) { if (save.gems < o.gems) return; save.gems -= o.gems; }
@@ -3978,15 +3991,6 @@
     if (o.ore) { save.ore += o.ore; toast('+' + o.ore + ' Руды'); }
     if (o.pot) { save.potions[o.pot]++; toast(T('Куплено: ', 'Purchased: ') + potionName(o.pot)); }
     persist();
-    if (o.pack) {
-      const items = MB.grantSkinPack(save, o.pack), p = MB.SKIN_PACKS.find(x => x.id === o.pack); persist(); syncSkins();
-      openModal('<div class="panel win" style="width:720px"><h2 class="out">' + p.name + '</h2><div class="paper" style="text-align:center">' +
-        '<div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap">' + items.map(it => '<div class="slot big" style="' + slotBg(it) + '" title="' + MB.itemName(it, p.hero) + '">' + ART.itemIcon(it, p.hero) + '</div>').join('') + '</div>' +
-        '<p style="font-weight:700;margin-top:10px">Золотой облик ' + heroLoc(p.hero, 'name') + ' уже включён — переключить его можно кнопкой в меню героя.</p>' +
-        '<p class="note" style="margin-top:6px">Вещи лежат в сумке на экране «Герои» и подходят только ' + (p.heroDat || heroLoc(p.hero, 'name')) + '.</p></div>' +
-        '<div class="foot"><button class="btn green" data-act="closeopen">Отлично</button></div></div>');
-      return;
-    }
     if (o.chest) { const it = grantChest(MB.topChapter(save), o.chest); persist(); openModal('<div class="panel win" style="width:640px"><h2 class="out">' + (I18N.lang==='en' && CHEST_EN[o.chest] ? CHEST_EN[o.chest] : MB.CHESTS[o.chest].name) + '</h2><div class="paper">' + itemCardHtml(it, save.team[0], false) + '<p class="note" style="margin-top:6px">Вещь лежит в сумке на экране «Герои».</p></div><div class="foot"><button class="btn green" data-act="closeopen">Отлично</button></div></div>'); }
     else showShop();
   }
@@ -5926,7 +5930,7 @@
     filter: d => { bagFilter = d.f; showHeroes(null, true); }, slotfilter: d => { bagFilter = d.sl; showHeroes(null, true); },
     item: d => showItem(+d.id),
     equip: d => { const id = +d.id, it = MB.findItem(save, id), own = MB.ownerOf(save, id);
-      if (it.heroOnly && it.heroOnly !== heroTab) { toast('Эту вещь может носить только ' + heroLoc(it.heroOnly, 'name')); return; }
+      if (!MB.canEquipItem(save,heroTab,it)) { if(it?.heroOnly)toast('Эту вещь может носить только ' + heroLoc(it.heroOnly, 'name')); return; }
       if (own) delete save.heroes[own].equip[it.slot]; save.heroes[heroTab].equip[it.slot] = id; SFX.play('equip_item', 0.76); persist(); closeModal(); showHeroes(); },
     skin: () => { const k = heroTab; if (!save.skins || !save.skins[k]) return; save.skinUse = save.skinUse || {};
       if (save.skinUse[k]) delete save.skinUse[k]; else save.skinUse[k] = save.skins[k];
@@ -6003,7 +6007,7 @@
     fgdone: () => { showHub(); },
     ptedit: () => showPtEditor(),
     ptpick: d => { ptSel = d.k; showPtEditor(); },
-    ptreset: () => { delete ART.PT[ptSel]; ART.savePT(); showPtEditor(); },
+    ptreset: () => { delete ART.PT[ART.heroArt[ptSel] || ptSel]; ART.savePT(); showPtEditor(); },
     ptdone: () => { ART.savePT(); closeModal(); }
   };
   function leave(c) { if(c.type==='abyss')showAbyss(true); else if (c.type === 'ev') showEvent(); else if (c.type === 'clan') showClanHall(); else if (c.type === 'lair') showLair(); else if (c.type === 'col') showColiseum(); else showCampaign(c.ch); }
