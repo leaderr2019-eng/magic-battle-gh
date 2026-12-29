@@ -483,16 +483,17 @@
       return { found: true, rev: d.rev, score: d.score, data: d.data, updatedAt: d.updatedAt };
     } catch (e) { if (e.status === 404) return { found: false }; throw e; }
   }
-  function cloudPut(save, force) {
-    return api('PUT', '/saves/' + encodeURIComponent(save.playerId), { data: cloudBlob(save), score: progressScore(save), force: !!force, baseRev: CLOUD.rev }, { timeoutMs: 40000 });
+  function cloudPut(save, force, critical=false) {
+    return api('PUT', '/saves/' + encodeURIComponent(save.playerId), { data: cloudBlob(save), score: progressScore(save), force: !!force, baseRev: CLOUD.rev }, { timeoutMs: 40000, ...(critical?{key:effKey(save),retries:0}:{}) });
   }
-  async function cloudPush(force) {
-    const save = CLOUD.getSave && CLOUD.getSave();
-    if (session?.blocked() || !save || !save.playerId || !effKey(save) || CLOUD.pushing || CLOUD.bossLocked || !isRemoteEnabled()) return false;
+  async function cloudPush(force, eventSave=null) {
+    const save = eventSave || (CLOUD.getSave && CLOUD.getSave());
+    if (session?.blocked() || !save || !save.playerId || !effKey(save) || CLOUD.pushing || CLOUD.bossLocked || (CLOUD.eventLocked && !eventSave) || !isRemoteEnabled()) return false;
     CLOUD.pushing = true; CLOUD.state = 'syncing';
     const sentSeq=CLOUD.changeSeq;
     try {
-      const r = await cloudPut(save, force);
+      const baseRev=CLOUD.rev, r = await cloudPut(save, force,!!eventSave);
+      if(eventSave&&(!r?.ok||!Number.isSafeInteger(r.rev)||r.rev!==baseRev+1))throw Error('ice_unconfirmed_save');
       CLOUD.rev = r.rev; CLOUD.score = r.score; CLOUD.lastOkAt = Date.now(); CLOUD.lastPushAt = Date.now(); CLOUD.state = 'ok'; CLOUD.lastError = null; CLOUD.dirty = !!(session?.isPilot() && CLOUD.changeSeq!==sentSeq);
       return true;
     } catch (e) {
@@ -503,14 +504,14 @@
         try { const remote = await cloudGet(save.playerId, effKey(save)); if (remote.found && CLOUD.hooks && CLOUD.hooks.onRestore) { CLOUD.rev = remote.rev; CLOUD.hooks.onRestore(remote, { reason: 'conflict' }); } } catch (e2) { /* */ }
       } else { CLOUD.state = 'error'; CLOUD.lastError = e.message; setTimeout(() => cloudTouch(), 30000); }
       return false;
-    } finally { CLOUD.pushing = false; if(session?.isPilot()&&CLOUD.dirty&&!session.blocked())cloudTouch(); }
+    } finally { CLOUD.pushing = false; if(session?.isPilot()&&CLOUD.dirty&&!session.blocked()&&!CLOUD.eventLocked)cloudTouch(); }
   }
   /** Вызывается из persist(): откладываем отправку (не чаще раза в ~20 с). */
   function cloudTouch() {
     if (session?.blocked() || !CLOUD.started) return;
     CLOUD.dirty = true;
     if(session?.isPilot())CLOUD.changeSeq++;
-    if (CLOUD.timer) return;
+    if (CLOUD.timer || CLOUD.eventLocked) return;
     const wait = session?.isPilot() ? Math.max(1000,2500-(Date.now()-CLOUD.lastPushAt)) : Math.max(6000, 20000 - (Date.now() - CLOUD.lastPushAt));
     CLOUD.timer = setTimeout(() => { CLOUD.timer = 0; cloudPush(false); }, wait);
   }
@@ -556,9 +557,23 @@
       if(!r?.ok||!Number.isSafeInteger(r.rev)||r.rev<1)throw Error('session_initial_save_failed');
       CLOUD.rev=r.rev;CLOUD.score=r.score;CLOUD.state='ok';CLOUD.primed=true;CLOUD.lastOkAt=Date.now();
     },
+    // Lock the ordinary saving pipeline BEFORE changing the attempt/reward journal.
+    // Wait for any earlier PUT to finish; never retry an ambiguous economic mutation.
+    async commitIceRun(save,change){
+      if(!session?.isPilot()||session.blocked()||CLOUD.eventLocked||CLOUD.bossLocked||!CLOUD.primed||!save||save.playerId!==session.state.id)return {ok:false};
+      CLOUD.eventLocked=true;clearTimeout(CLOUD.timer);CLOUD.timer=0;
+      try{
+        for(let i=0;CLOUD.pushing&&i<400&&!session.blocked();i++)await sleep(100);
+        if(CLOUD.pushing||CLOUD.bossLocked||session.blocked())return {ok:false};
+        const value=change(save);
+        if(!await cloudPush(false,save)||session.blocked()){if(!session.blocked())session.requireResync();return {ok:false};}
+        return {ok:true,value};
+      }catch(e){if(!session.blocked())session.requireResync();return {ok:false};}
+      finally{CLOUD.eventLocked=false;if(CLOUD.dirty&&!session.blocked())cloudTouch();}
+    },
     async refresh() {
       const save = CLOUD.getSave && CLOUD.getSave();
-      if (session?.blocked() || !save || !CLOUD.started || CLOUD.pushing || CLOUD.bossLocked) return false;
+      if (session?.blocked() || !save || !CLOUD.started || CLOUD.pushing || CLOUD.bossLocked || CLOUD.eventLocked) return false;
       try {
         const remote = await cloudGet(save.playerId, effKey(save));
         if (remote.found && remote.rev !== CLOUD.rev) {
@@ -570,9 +585,9 @@
       } catch(e) { return false; }
     },
     async lockBoss(sync) {
-      if(session?.blocked() || CLOUD.bossLocked) return false;
+      if(session?.blocked() || CLOUD.bossLocked || CLOUD.eventLocked) return false;
       for(let i=0;CLOUD.pushing&&i<100;i++) await sleep(100);
-      if(CLOUD.pushing||!CLOUD.started)return false;
+      if(CLOUD.pushing||CLOUD.eventLocked||!CLOUD.started)return false;
       if(sync && !await cloudPush(false)) return false;
       CLOUD.bossLocked=true;return true;
     },
