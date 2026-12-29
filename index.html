@@ -3,17 +3,18 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<title>Heroes of Astoria — Magic Battle</title>
+<title>Heroes of Astoria — Pikabu QA (ТЕСТ)</title>
 <!-- Сначала экран загрузки — до спрайтов и скриптов UI -->
 <link rel="preload" as="image" href="assets/ui/loading_screen.webp?v=18807" type="image/webp" fetchpriority="high">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Fira+Sans:wght@500;600;700;800;900&family=Lilita+One&display=swap" rel="stylesheet">
 <!-- соединение с API поднимаем заранее -->
-<link rel="preconnect" href="https://magic-battle-server.onrender.com" crossorigin>
+<link rel="preconnect" href="https://astoria-pikabu-qa-server.onrender.com" crossorigin>
 <link rel="stylesheet" href="style.css?v=18810">
 </head>
 <body>
+<div style="position:fixed;top:3px;right:4px;pointer-events:none;z-index:9999;background:#502b9a;color:white;font:700 11px/1.1 sans-serif;padding:4px 7px;border-radius:4px;opacity:.94" aria-label="Изолированное тестовое окружение">QA · ПИКАБУ · ТЕСТ</div>
 <div id="stage">
   <canvas id="cv" width="1280" height="720"></canvas>
   <div id="ui"></div>
@@ -22,8 +23,8 @@
 <script>
   window.MB_NET_CONFIG = {
     mode: 'remote',
-    apiUrl: 'https://magic-battle-server.onrender.com',
-    wsUrl:  'wss://magic-battle-server.onrender.com/ws',
+    apiUrl: 'https://astoria-pikabu-qa-server.onrender.com',
+    wsUrl:  'wss://astoria-pikabu-qa-server.onrender.com/ws',
     pollMs: 4000,
     allowGuests: true
   };
@@ -108,11 +109,8 @@
   });
 </script>
 <!-- VK Play: единый аккаунт и платежи (работает только внутри iframe VK Play) -->
-<script>if (!window.__IS_VK) document.write('<script src="//vkplay.ru/app/52280/static/mailru.core.js"><\/script>');</script>
 <script src="js/vkplay-ui.js?v=2"></script>
 <script src="js/vkplay-canvas-ui.js?v=18702"></script>
-<script src="js/vkplay.js?v=165"></script>
-<script src="js/vkgames.js?v=163"></script>
 <script src="js/pkbauth.js?v=2"></script>
 <script src="js/pikabu-purchases.js?v=1"></script>
 <script src="js/sprites.js?v=18701"></script>
