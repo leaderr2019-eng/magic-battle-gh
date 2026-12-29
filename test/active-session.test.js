@@ -4,19 +4,20 @@ const assert=require('node:assert/strict'), vm=require('node:vm'), fs=require('n
 const source=f=>fs.readFileSync(path.join(__dirname,'..','js',f),'utf8');
 const sessionScript=source('active-session.js'),netScript=source('net.js');
 const id='plr_sessionpilot',key='test-player-key-0123456789',save={playerId:id,cloudKey:key,name:'Tester',gems:600,progress:{},heroes:{},unlocked:['viking'],ev:{id:'snow1',pts:0},v:1};
-let seen=new Set(),row=null, failCheck=false, stale=false, calls=[], enabledServer=true, count=0;
+let seen=new Set(),row=null, failCheck=false, stale=false, calls=[], enabledServer=true, emptySave=false, bootstrap=false, brokenHandshake=false,count=0;
 const ok=(v,n)=>{assert.ok(v,n);console.log('  PASS '+n);count++;};
 function fetchMock(url,init={}){
   const p=new URL(url).pathname,headers=init.headers||{},t=headers['x-game-session'];
   const b=init.body?JSON.parse(init.body):{};calls.push({p,t,body:b,method:init.method});
   const reply=(status,data)=>Promise.resolve(new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json'}}));
   if(p==='/session/start'){
+    if(brokenHandshake)return Promise.reject(Error('offline'));
     if(!enabledServer)return reply(200,{ok:true,required:false});
     if(headers['x-player-key']!==key)return reply(403,{error:'bad_key'});
-    if(row?.t===t)return reply(200,{ok:true,required:true,generation:row.generation});
+    if(row?.t===t)return reply(200,{ok:true,required:true,generation:row.generation,...(b.bootstrap?{bootstrap}: {})});
     if(seen.has(t)||b.generation&&b.generation!==row?.generation){seen.add(t);return reply(409,{error:'session_replaced'});}
     seen.add(t);row={t,generation:randomUUID()};
-    return reply(200,{ok:true,required:true,generation:row.generation});
+    return reply(200,{ok:true,required:true,generation:row.generation,...(b.bootstrap?{bootstrap}: {})});
   }
   if(p==='/session/check'){
     if(failCheck)return Promise.reject(Error('offline'));
@@ -24,6 +25,8 @@ function fetchMock(url,init={}){
   }
   if(p==='/saves/'+id||p==='/players/upsert'){
     if(t!==row?.t)return reply(409,{error:'session_replaced'});
+    if(p.startsWith('/saves/')&&emptySave&&init.method==='GET')return reply(404,{error:'no_save'});
+    if(p.startsWith('/saves/')&&emptySave&&init.method==='PUT'){emptySave=false;return reply(200,{ok:true,rev:1,score:0});}
     if(init.method==='PUT'&&stale)return reply(409,{error:'stale',rev:9});
     return reply(200,{ok:true,rev:8,score:12,data:{...save,cloudKey:undefined},updatedAt:123});
   }
@@ -32,7 +35,7 @@ function fetchMock(url,init={}){
 function tab(storage=new Map(),enable=true,tabStorage=new Map()){
   let timer=0;const ev={},docEv={},timers=new Map();
   const doc={hidden:false,addEventListener:(n,f)=>docEv[n]=f};
-  const sandbox={MB_NET_CONFIG:{activeSessionPilot:enable,mode:'remote',apiUrl:'https://fixture.invalid',allowGuests:true},MB:{EVENT:{id:'snow1'}},crypto:webcrypto,AbortController,Uint8Array,fetch:fetchMock,console,document:doc,navigator:{onLine:true},localStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,String(v||''))},sessionStorage:{getItem:k=>tabStorage.get(k)||null,setItem:(k,v)=>tabStorage.set(k,String(v||'')),removeItem:k=>tabStorage.delete(k)},addEventListener:(n,f)=>ev[n]=f,setTimeout:(f,ms)=>{timers.set(++timer,{f,ms});return timer;},setInterval:(f,ms)=>{timers.set(++timer,{f,ms});return timer;},clearTimeout:id=>timers.delete(id),clearInterval:id=>timers.delete(id),URL,Date,JSON,Math,Promise};
+  const sandbox={MB_NET_CONFIG:{activeSessionPilot:enable===true,activeSessionMode:enable==='negotiated'?'negotiated':'off',mode:'remote',apiUrl:'https://fixture.invalid',allowGuests:true},MB:{EVENT:{id:'snow1'}},crypto:webcrypto,AbortController,Uint8Array,fetch:fetchMock,console,document:doc,navigator:{onLine:true},localStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,String(v||''))},sessionStorage:{getItem:k=>tabStorage.get(k)||null,setItem:(k,v)=>tabStorage.set(k,String(v||'')),removeItem:k=>tabStorage.delete(k)},addEventListener:(n,f)=>ev[n]=f,setTimeout:(f,ms)=>{timers.set(++timer,{f,ms});return timer;},setInterval:(f,ms)=>{timers.set(++timer,{f,ms});return timer;},clearTimeout:id=>timers.delete(id),clearInterval:id=>timers.delete(id),URL,Date,JSON,Math,Promise};
   sandbox.window=sandbox;vm.createContext(sandbox);vm.runInContext(sessionScript,sandbox);vm.runInContext(netScript,sandbox);return {s:sandbox.MBActiveSession,net:sandbox.MB.net,ev,docEv,storage,tabStorage,timers};
 }
 (async()=>{
@@ -67,5 +70,20 @@ function tab(storage=new Map(),enable=true,tabStorage=new Map()){
   const resumed=tab(storage,true,reloadedA.tabStorage);await resumed.s.claim(id,key);await resumed.net.cloud.prepareSession({...save});await resumed.s.ready();
   ok(!resumed.s.blocked(),'manual Continue starts a fresh authorized session');
   enabledServer=false;const disabled=tab();await assert.rejects(disabled.s.claim(id,key),e=>e.code==='session_not_enabled');ok(disabled.s.blocked(),'QA client cannot accidentally play against production/nonpilot backend');
+  const legacy=tab(new Map(),'negotiated');
+  ok(!(await legacy.s.claim(id,key)).required&&!legacy.s.blocked()&&Object.keys(legacy.s.headers(id)).length===0,'negotiated nonpilot remains compatible only on explicit API response');
+  const oldNegotiated=tab(storage,'negotiated',resumed.tabStorage);
+  await assert.rejects(oldNegotiated.s.claim(id,key),e=>e.code==='session_not_enabled');ok(oldNegotiated.s.blocked(),'previously bound document cannot downgrade');
+  brokenHandshake=true;const offline=tab(new Map(),'negotiated');await assert.rejects(offline.s.claim(id,key));ok(offline.s.blocked(),'network loss is not evidence that session is optional');brokenHandshake=false;
+  enabledServer=true;emptySave=true;bootstrap=true;
+  const fresh=tab(new Map(),'negotiated');const start=await fresh.s.claim(id,key);
+  ok(start.bootstrap===true&&fresh.s.blocked(),'new account needs server bootstrap permission');
+  ok((await fresh.net.cloud.prepareSession({...save},true)).found===false,'confirmed absent initial snapshot');
+  await fresh.net.cloud.createSessionSave({...save});ok(calls.at(-1).body.baseRev===0&&fresh.net.cloud.status().rev===1,'first save requires zero base revision');
+  await fresh.s.ready();ok(!fresh.s.blocked(),'new account unlocks after initial save is committed');
+  const newTab=tab(new Map(),'negotiated');await newTab.s.claim(id,key);await fresh.s.check();
+  ok(fresh.s.blocked(),'new login revokes old document');
+  await fresh.net.api('POST','/pikabu/reconcile',{playerId:id,signedData:'fixture'},{key,retries:0});ok(!calls.at(-1).t,'signed receipt delivery can continue despite revoked session');
+  await assert.rejects(fresh.net.api('POST','/pikabu/prepare',{playerId:id,productId:'gems_550'},{key,retries:0}),e=>e.code==='session_replaced');ok(true,'old document cannot initiate checkout');
   console.log('Active-session browser script integration: '+count+' passed');
 })().catch(e=>{console.error(e);process.exitCode=1;});

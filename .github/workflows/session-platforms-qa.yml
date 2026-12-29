@@ -1,0 +1,21 @@
+name: Session platforms client QA
+on:
+  push:
+    branches: ['qa/session-platforms-20261229']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser-fixtures:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - run: |
+          node test/active-session.test.js
+          node test/pikabu-purchases.test.js
+          for p in yandex android; do
+            mkdir -p platforms/$p/test
+            cp test/active-session.test.js platforms/$p/test/
+            node platforms/$p/test/active-session.test.js
+            for f in platforms/$p/js/*.js; do node --check "$f"; done
+          done

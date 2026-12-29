@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Heroes of Astoria — Magic Battle</title>
+<!-- Сначала экран загрузки — до спрайтов и скриптов UI -->
+<link rel="preload" as="image" href="assets/ui/loading_screen.webp" type="image/webp" fetchpriority="high">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fira+Sans:wght@500;600;700;800;900&family=Lilita+One&display=swap" rel="stylesheet">
+<!-- соединение с API поднимаем заранее -->
+<link rel="preconnect" href="https://magic-battle-server.onrender.com" crossorigin>
+<link rel="stylesheet" href="style.css?v=18701">
+</head>
+<body>
+<div id="stage">
+  <canvas id="cv" width="1280" height="720"></canvas>
+  <div id="ui"></div>
+  <div id="modal"></div>
+</div>
+<script>
+  window.MB_NET_CONFIG = {
+    mode: 'remote',
+    apiUrl: 'https://magic-battle-server.onrender.com',
+    wsUrl:  'wss://magic-battle-server.onrender.com/ws',
+    pollMs: 4000,
+    allowGuests: true,
+    activeSessionPilot: false,
+    activeSessionMode: "off",
+    yookassaSessionPayments: false
+  };
+</script>
+
+<!-- VK Games: признак запуска внутри ВК (подписанные параметры запуска) -->
+<script>
+  window.__IS_VK = /[?&]vk_app_id=\d+/.test(location.search) && /[?&]sign=/.test(location.search);
+</script>
+<!-- VK Bridge (версия 3.0.2, лежит в репозитории — без загрузки с CDN) -->
+<script src="js/vk-bridge.min.js"></script>
+<script>
+  // Инициализация нужна только внутри ВК; её результат ждёт js/vkgames.js
+  if (window.__IS_VK && window.vkBridge) {
+    window.__vkInit = vkBridge.send('VKWebAppInit').then(function () {
+      console.log('[VK] VKWebAppInit OK');
+    }).catch(function (e) { console.warn('[VK] VKWebAppInit failed:', e); });
+  }
+</script>
+
+<!-- Pikabu Games SDK — грузим только на площадке Пикабу -->
+<script>
+  window.__pkbSdk = null;
+  window.__pkbStarted = false;
+
+  // Вызвать, когда игра полностью готова (после загрузки ресурсов и первого экрана)
+  window.pkbGameStarted = function() {
+    if (window.__pkbStarted || !window.__pkbSdk) return;
+    window.__pkbStarted = true;
+    try { window.__pkbSdk.gameStarted(); } catch (e) { console.warn('[pkb] gameStarted', e); }
+  };
+
+  window.__pkbSdkReady = async function() {
+    if (window.__pkbSdk || window.__pkbInitializing) return;
+    window.__pkbInitializing = true;
+    try {
+      if (typeof PkbSDK === 'undefined') return;
+      const sdk = await PkbSDK.init();
+      window.__pkbSdk = window.PikabuSDK = sdk;
+      console.log('[pkb] SDK init OK');
+
+      // Preloader ad (only before gameStarted, mobile)
+      try {
+        let host = ''; try { host = (document.referrer || '') + ' ' + (location.ancestorOrigins ? Array.prototype.join.call(location.ancestorOrigins, ' ') : ''); } catch (e) {}
+        const onVkPlay = /vkplay/i.test(host) && !/pikabu/i.test(host);   // на VK Play реклама запрещена
+        if (!onVkPlay && sdk.ads && sdk.ads.preloader) {
+          const can = await sdk.ads.preloader.canShow();
+          if (can) {
+            // пауза возможного раннего аудио
+            try { if (window.Howler) Howler.mute(true); } catch(e) {}
+            await sdk.ads.preloader.show();
+            try { if (window.Howler) Howler.mute(false); } catch(e) {}
+          }
+        }
+      } catch (e) { console.warn('[pkb] preloader', e); }
+
+      // Если игра уже успела загрузиться — сразу сообщаем о старте
+      if (document.readyState === 'complete') {
+        setTimeout(window.pkbGameStarted, 100);
+      }
+    } catch (e) {
+      console.warn('[pkb] init failed', e);
+    } finally { window.__pkbInitializing = false; }
+  };
+
+  window.__pkbExpected = [location.hostname, document.referrer, ...Array.from(location.ancestorOrigins || [])].some(v => { try { const h = new URL(v.includes('://') ? v : 'https://' + v).hostname; return h === 'pikabu.ru' || h.endsWith('.pikabu.ru'); } catch(e) { return false; } });
+  if (window.__pkbExpected) {
+    const s = document.createElement('script');
+    s.src = 'https://games.pikabu.ru/sdk/sdk.js';
+    s.async = true;
+    s.onload = () => window.__pkbSdkReady && window.__pkbSdkReady();
+    s.onerror = () => console.warn('[pkb] SDK load failed');
+    document.head.appendChild(s);
+  }
+
+  // Fallback: если SDK не загрузился или мы не на Пикабу — просто продолжаем
+  window.addEventListener('load', function() {
+    // Даём время на показ прелоадера, затем сигналим о старте
+    setTimeout(function() {
+      if (window.__pkbSdk && !window.__pkbStarted) window.pkbGameStarted();
+    }, 500);
+  });
+</script>
+<!-- VK Play: единый аккаунт и платежи (работает только внутри iframe VK Play) -->
+<script>if (!window.__IS_VK) document.write('<script src="//vkplay.ru/app/52280/static/mailru.core.js"><\/script>');</script>
+<script src="js/vkplay-ui.js?v=2"></script>
+<script src="js/vkplay-canvas-ui.js?v=5"></script>
+<script src="js/vkplay.js?v=18816-session-rc2"></script>
+<script src="js/vkgames.js?v=18816-session-rc2"></script>
+<script src="js/pkbauth.js?v=2"></script>
+<script src="js/sprites.js?v=18701"></script>
+<script src="js/core.js?v=18701"></script>
+<script src="js/experience.js?v=165"></script>
+<script>window.MB_FORGE_ENABLED=true;</script>
+<script src="js/forge.js?v=183"></script>
+
+<script src="js/active-session.js?v=2"></script>
+<script src="js/net.js?v=18816-session-rc2"></script>
+<script src="js/sprite-geometry.js?v=18701"></script>
+<script src="js/abyss-sprite-settings.js?v=18701"></script>
+<script src="js/abyss-level-settings.js?v=18701"></script>
+<script src="js/bestiary.js?v=18701"></script>
+<script src="js/abyss-launch.js?v=18701"></script>
+<script src="js/abyss.js?v=18701"></script>
+<script src="js/abyss-vfx.js?v=18701"></script>
+<script src="js/canvas-quality.js?v=18701"></script>
+<script src="js/abyss-comic.js?v=18701"></script>
+<script src="js/abyss-comic-layout.js?v=18701"></script>
+<script src="js/art.js?v=18701"></script>
+<script src="js/tutorial.js?v=183"></script>
+<script src="js/expedition.js?v=172"></script>
+<script src="js/android-bridge.js?v=18701"></script>
+<script src="js/ui.js?v=18816-session-rc2"></script>
+</body>
+</html>

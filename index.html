@@ -26,7 +26,9 @@
     wsUrl:  'wss://magic-battle-server.onrender.com/ws',
     pollMs: 4000,
     allowGuests: true,
-    activeSessionPilot: false // enable only on the isolated QA build/server
+    activeSessionPilot: false, // strict standalone QA
+    activeSessionMode: "off", // negotiated only after session-aware API is deployed
+    pikabuSessionPayments: false // separately validated provider switch
   };
 </script>
 
@@ -115,14 +117,15 @@
 <script src="js/vkplay.js?v=165-session-qa"></script>
 <script src="js/vkgames.js?v=163-session-qa"></script>
 <script src="js/pkbauth.js?v=2"></script>
+<script src="js/pikabu-purchases.js?v=2-session"></script>
 <script src="js/sprites.js?v=18815"></script>
 <script src="js/core.js?v=18815"></script>
 <script src="js/experience.js?v=165"></script>
 <script>window.MB_FORGE_ENABLED=true;</script>
 <script src="js/forge.js?v=183"></script>
 
-<script src="js/active-session.js?v=1"></script>
-<script src="js/net.js?v=18707-session-qa"></script>
+<script src="js/active-session.js?v=2"></script>
+<script src="js/net.js?v=18816-session-platforms"></script>
 <script src="js/sprite-geometry.js?v=18701"></script>
 <script src="js/abyss-sprite-settings.js?v=18701"></script>
 <script src="js/abyss-level-settings.js?v=18701"></script>
@@ -137,6 +140,6 @@
 <script src="js/tutorial.js?v=18705"></script>
 <script src="js/expedition.js?v=172"></script>
 <script src="js/new-year-promo.js?v=3"></script>
-<script src="js/ui.js?v=18815-session-qa"></script>
+<script src="js/ui.js?v=platforms-18815-session-qa"></script>
 </body>
 </html>

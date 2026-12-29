@@ -373,7 +373,6 @@
     s.energy = {val: enVal, ts: ts};
     MB.HERO_ORDER.forEach(k => { if (!s.heroes[k]) s.heroes[k] = d.heroes[k]; const h = s.heroes[k]; if (!h.tr) { h.tr = MB.newTree(); delete h.pts; } if (h.xp == null) h.xp = 0; });
     s.bag.forEach(i => { if (i.rank == null) i.rank = 0; i.up = Math.min(i.up || 0, MB.RARITY[i.r].maxUp); i.rank = Math.min(i.rank, MB.rankCap(i)); });
-    MB.HERO_ORDER.forEach(k=>{const eq=s.heroes[k].equip||{};for(const sl of MB.SLOTS){const it=eq[sl]&&MB.findItem(s,eq[sl]);if(it?.heroOnly&&it.heroOnly!==k)delete eq[sl];}});
     if (MB.ensureClan) MB.ensureClan(s);
     return s;
   }
@@ -436,31 +435,69 @@
     }
   }
   if(activeSession?.enabled)activeSession.onChange=sessionStateChanged;
+  const recoveryIntentKey=()=>SAVE_KEY+'_session_recovery_intent';
+  function sessionRecoveryIntent(){
+    try{return MB.net.cloud.parseRecoveryCode(sessionStorage.getItem(recoveryIntentKey())||'');}catch{return null;}
+  }
+  function cancelSessionRecovery(){try{sessionStorage.removeItem(recoveryIntentKey());}catch{}location.reload();}
   async function prepareActiveSession(){
-    if(!activeSession?.enabled||!netOn())return true;
+    if(!activeSession?.enabled)return true;
+    if(!netOn()){sessionNotice('Сервер недоступен','Игра приостановлена: не удалось проверить активную сессию.',()=>location.reload());return false;}
     // Resolve platform identity before changing local storage or starting any network gameplay.
     await Promise.all([window.VKP?.ready,window.VKG?.ready,window.PKBAUTH?.ready]);
     if((window.VKP?.uid&&!window.VKP.key)||(window.VKG?.active&&!window.VKG.key)){
       sessionNotice('Не удалось подтвердить аккаунт','Обновите игру. Сохранение не изменено.',()=>location.reload());return false;
     }
+    const intent=activeSession.negotiated?sessionRecoveryIntent():null;
+    if(intent){
+      if(!/^plr_/i.test(intent.id)||window.PKBAUTH?.key||window.VKP?.uid||window.VKG?.uid||window.ASTORIA_YA?.key){
+        sessionNotice('Восстановление недоступно','Войдите в соответствующий аккаунт площадки.',cancelSessionRecovery,'Отмена');return false;
+      }
+      save=Object.assign(MBExperience.newGuidedSave(MB),{playerId:intent.id,cloudKey:intent.key,authSource:'guest',authVerified:false});
+    }
+    const previousId=save.playerId;
     const profile=MB.net.getPlayerProfile(save);
+    if(previousId&&previousId!==profile.id){
+      try{const raw=localStorage.getItem(SAVE_KEY);if(raw)localStorage.setItem(SAVE_KEY+'_backup_'+previousId,raw);}
+      catch{sessionNotice('Хранилище недоступно','Не удалось сохранить резервную копию.',()=>location.reload());return false;}
+      const identity={playerId:profile.id,cloudKey:save.cloudKey,authSource:profile.source,authVerified:profile.verified,name:profile.name};
+      save=Object.assign(MBExperience.newGuidedSave(MB),identity);
+    }
     if(!save.cloudKey||!profile.id){sessionNotice('Аккаунт не найден','Не удалось получить ключ для теста. Прогресс не изменён.',()=>location.reload());return false;}
     let busyRetries=0;
     for(;;){
       try{
         sessionNotice('Подключение','Проверяем активную сессию и облачное сохранение…');
         const info=await activeSession.claim(profile.id,save.cloudKey);
-        if(!info.required){sessionNoticeClear();return true;}
-        const remote=await MB.net.cloud.prepareSession(save);
-        const next=normalizeLoaded(JSON.parse(JSON.stringify(remote.data)));
-        if(!next||(remote.data.playerId&&remote.data.playerId!==profile.id))throw Error('session_invalid_save');
+        if(!info.required){
+          if(intent){
+            const r=await MB.net.cloud.fetchByCode(MB.net.cloud.recoveryCode(save));
+            if(!r.remote.found)throw Error('session_cloud_save_required');
+            const loaded=normalizeLoaded(JSON.parse(JSON.stringify(r.remote.data)));
+            if(!loaded||loaded.playerId&&loaded.playerId!==profile.id)throw Error('session_invalid_save');
+            const raw=localStorage.getItem(SAVE_KEY);
+            if(raw)localStorage.setItem(SAVE_KEY+'_backup_'+Date.now(),raw);
+            save=Object.assign(loaded,{playerId:intent.id,cloudKey:intent.key,authSource:'guest',authVerified:false});
+            MB.net.cloud.acceptBoss(r.remote);
+            localStorage.setItem(SAVE_KEY,JSON.stringify(save));
+            sessionStorage.removeItem(recoveryIntentKey());
+          }
+          sessionNoticeClear();return true;
+        }
+        const remote=await MB.net.cloud.prepareSession(save,!intent&&info.bootstrap===true);
+        const first=remote.found===false&&info.bootstrap===true;
+        const next=normalizeLoaded(JSON.parse(JSON.stringify(first?save:remote.data)));
+        if(!next||(!first&&remote.data.playerId&&remote.data.playerId!==profile.id))throw Error('session_invalid_save');
         // Never start from a higher-scoring stale local copy after a session transfer.
         const existing=localStorage.getItem(SAVE_KEY);
         if(existing){let parsed;try{parsed=JSON.parse(existing);}catch{}const backupId=parsed?.playerId||profile.id;const backupKey=SAVE_KEY+'_session_backup_'+backupId;const old=localStorage.getItem(backupKey);if(!old)localStorage.setItem(backupKey,existing);else if(old!==existing)localStorage.setItem(backupKey+'_'+Date.now(),existing);}
         Object.assign(next,{playerId:profile.id,cloudKey:save.cloudKey,authSource:profile.source,authVerified:profile.verified});
+        if(first)await MB.net.cloud.createSessionSave(next);
         await activeSession.ready();
         if(sessionBlocked())return false;
-        save=next;syncSkins();sessionNoticeClear();return true;
+        save=next;
+        if(intent){localStorage.setItem(SAVE_KEY,JSON.stringify(save));sessionStorage.removeItem(recoveryIntentKey());}
+        syncSkins();sessionNoticeClear();return true;
       }catch(e){
         if(e.code==='session_replaced'||e.code==='session_conflict'){activeSession.revoke();return false;}
         if(e.code==='session_busy'){
@@ -468,6 +505,7 @@
           else await new Promise(resolve=>sessionNotice('Сохранение на другом устройстве','Операция пока не завершилась. Повторите проверку, не закрывая это окно.',resolve,'Повторить'));
           continue;
         }
+        if(intent){sessionNotice('Не удалось восстановить аккаунт','Прежнее локальное сохранение не изменено. Отмените восстановление и проверьте код.',cancelSessionRecovery,'Отменить восстановление');return false;}
         sessionNotice('Не удалось подготовить сессию','Облачное сохранение не изменено. Попробуйте открыть игру заново.',()=>location.reload());return false;
       }
     }
@@ -599,10 +637,10 @@
   function handleCloudRestore(remote) {
     const go = () => {
       if(sessionBlocked())return;
-      if (Number(remote.data?._bossRev||0)<Number(save._bossRev||0) || Number(remote.data?._petRev||0)<Number(save._petRev||0) || Number(remote.data?._forgeRev||0)<Number(save._forgeRev||0) || Number(remote.data?._newYear2027||0)<Number(save._newYear2027||0)) return;
-      if (!gameAssetsReady || BV || trainingStarting || petBusy || forgeBusy || expeditionPending || newYearBusy) { setTimeout(go, 5000); return; }          // бой не прерываем
+      if (Number(remote.data?._pikabuCreditRev||0)<Number(save._pikabuCreditRev||0) || Number(remote.data?._yooCreditRev||0)<Number(save._yooCreditRev||0) || Number(remote.data?._bossRev||0)<Number(save._bossRev||0) || Number(remote.data?._petRev||0)<Number(save._petRev||0) || Number(remote.data?._forgeRev||0)<Number(save._forgeRev||0) || Number(remote.data?._newYear2027||0)<Number(save._newYear2027||0)) return;
+      if (!gameAssetsReady || BV || trainingStarting || petBusy || forgeBusy || expeditionPending || newYearBusy || pkbBillingBusy) { setTimeout(go, 5000); return; }          // бой не прерываем
       if (save._tutorialSettled && remote.data?._tutorialAttempt?.id === save._tutorialSettled &&
-          Number(remote.data._yooCreditRev||0)<=Number(save._yooCreditRev||0) &&
+          Number(remote.data._pikabuCreditRev||0)<=Number(save._pikabuCreditRev||0) && Number(remote.data._yooCreditRev||0)<=Number(save._yooCreditRev||0) &&
           Number(remote.data._bossRev||0)<=Number(save._bossRev||0) && Number(remote.data._petRev||0)<=Number(save._petRev||0) && Number(remote.data._forgeRev||0)<=Number(save._forgeRev||0) && Number(remote.data._newYear2027||0)<=Number(save._newYear2027||0) &&
           MB.net.cloud.progressScore(remote.data)<=MB.net.cloud.progressScore(save)) { persist(); return; }
       if (applyRemoteSave(remote.data, 'cloud')) {
@@ -1695,7 +1733,7 @@
     const act = opts.act || 'item';
     const extraCls = opts.cls ? ' ' + opts.cls : '';
     const lockBadge = it.locked ? '<span class="lock-ic" title="Заблокировано от разборки">' + ic('lock') + '</span>' : '';
-    return '<div class="slot' + extraCls + (MB.isExclusiveItem(it) ? ' exclusive-slot' : '') + '" style="' + slotBg(it) + '" data-act="' + act + '" data-id="' + it.id + '">' + ART.itemIcon(it, opts.hero || own || heroTab) +
+    return '<div class="slot' + extraCls + '" style="' + slotBg(it) + '" data-act="' + act + '" data-id="' + it.id + '">' + ART.itemIcon(it, opts.hero || own || heroTab) +
       lockBadge +
       (it.up ? '<u>+' + it.up + '</u>' : '') + (it.rank ? '<b class="rk">' + '★'.repeat(it.rank) + '</b>' : '') + (own && !opts.noOwner ? '<q style="' + ART.ptStyle(own, 20) + '" title="' + T('Надето: ', 'Equipped: ') + heroLoc(own, 'name') + '"></q>' : '') + '</div>';
   }
@@ -2806,7 +2844,7 @@
       const st = ART.ptState(ptSel, 240);
       const nx = Math.max(0, Math.min(st.w - st.sz, drag.sx - (e.clientX - drag.x) / drag.k));
       const ny = Math.max(0, Math.min(st.h - st.sz, drag.sy - (e.clientY - drag.y) / drag.k));
-      ART.PT[ART.heroArt[ptSel] || ptSel] = [nx, ny, st.zoom];
+      ART.PT[ptSel] = [nx, ny, st.zoom];
       big.setAttribute('style', ART.ptStyle(ptSel, 240));
     });
     const end = () => { if (drag) { drag = null; ART.savePT(); } };
@@ -2816,7 +2854,7 @@
       e.preventDefault();
       const st = ART.ptState(ptSel, 240);
       const z = Math.min(4, Math.max(0.4, st.zoom * (e.deltaY > 0 ? 0.94 : 1.06)));
-      ART.PT[ART.heroArt[ptSel] || ptSel] = [st.sx, st.sy, z];
+      ART.PT[ptSel] = [st.sx, st.sy, z];
       ART.savePT();
       big.setAttribute('style', ART.ptStyle(ptSel, 240));
     }, { passive: false });
@@ -3597,7 +3635,7 @@
         lines += '<li class="' + (d >= 0 ? 'up' : 'down') + '">' + (d >= 0 ? '▲ +' + d : '▼ −' + (-d)) + ' к силе героя ' + heroLoc(heroKey, 'name') + '</li>'; }
       void ci;
     }
-    return '<div class="card"><div class="slot big' + (MB.isExclusiveItem(it) ? ' exclusive-slot' : '') + '" style="' + slotBg(it) + ';cursor:default">' + ART.itemIcon(it, heroKey) + '</div><div><b style="font-size:22px">' + MB.itemName(it, heroKey) + (it.up ? ' +' + it.up : '') + '</b>' +
+    return '<div class="card"><div class="slot big" style="' + slotBg(it) + ';cursor:default">' + ART.itemIcon(it, heroKey) + '</div><div><b style="font-size:22px">' + MB.itemName(it, heroKey) + (it.up ? ' +' + it.up : '') + '</b>' +
       '<div style="color:' + R.color + ';font-weight:800;-webkit-text-stroke:.4px #3a2414">' + R.name + ' · глава ' + it.ch + '</div><ul>' + lines + '</ul></div></div>';
   }
 
@@ -3624,7 +3662,7 @@
     const items = save.bag.filter(i => bagFilter === 'all' || i.slot === bagFilter).sort((a, b) => b.r - a.r || MB.itemScore(b) - MB.itemScore(a));
     const filt = [['all', T('Все', 'All')]].concat(MB.SLOTS.map(x => [x, I18N.lang === 'en' ? (SLOT_EN[x] || MB.SLOT_NAME[x]) : MB.SLOT_NAME[x]])).map(f => '<button class="btn small ' + (bagFilter === f[0] ? 'on' : '') + '" data-act="filter" data-f="' + f[0] + '">' + f[1] + '</button>').join('');
     ui.innerHTML = topbar(t('heroes'), showHeroes.back || 'hub') + '<div class="inv"><div class="panel invL"><div class="tabs">' + tabs + '</div>' +
-      '<div class="doll"><div class="col">' + slot('weapon') + slot('helmet') + slot('chest') + '</div><div class="fig"><img src="' + ART.url(k, 'idle') + '" alt=""' + (ART.inventorySkinStyle(k) ? ' style="' + ART.inventorySkinStyle(k) + '"' : '') + '></div><div class="col">' + slot('gloves') + slot('boots') + slot('amulet') + '</div></div>' +
+      '<div class="doll"><div class="col">' + slot('weapon') + slot('helmet') + slot('chest') + '</div><div class="fig"><img src="' + ART.url(k, 'idle') + '" alt=""' + (ART.skinScale(k) !== 1 ? ' style="transform:scale(' + ART.skinScale(k) + ');transform-origin:50% 100%"' : '') + '></div><div class="col">' + slot('gloves') + slot('boots') + slot('amulet') + '</div></div>' +
       '<div class="hname"><b class="out">' + heroLoc(k, 'full') + '</b><span class="pw out">' + ic('power') + T('Сила ', 'Power ') + s.power + '</span>' +
       (save.skins && save.skins[k] ? '<button class="btn small gold skinbtn" data-act="skin" title="Переключить облик героя">ОБЛИК</button>' : '') +
       '<span>' + heroLoc(k, 'role') + (ART.isPlaceholder(k) ? T(' · временная картинка', ' · placeholder art') : '') + '</span></div>' +
@@ -3980,11 +4018,10 @@
         '<div class="shopcard-btns"><button class="btn small green" data-act="gift" ' + (left ? '' : 'disabled') + '>' + (left ? T('Забрать', 'Claim') : T('Получено', 'Claimed')) + '</button></div></div>';
     }
     if (shopTab === 'heroes') {
-      gridCls = 'shopgrid heroes-grid';
       MB.SKIN_PACKS.forEach(p => {
-        const owned = save.skins && save.skins[p.hero] === p.id;
-        cards += '<div class="shopcard pack '+(p.hero==='knight'?'solar-pack':'')+'">' + '<img class="packimg" src="assets/sprites/' + p.id + '_idle.webp" onerror="this.src=ART.url(\'' + p.id + '\',\'idle\')" alt="">' + '<b>' + p.name + '</b><span>' + (p.hero==='viking'?'5 эксклюзивных легендарных вещей и золотой облик. Только для Торвальда.':p.desc) + '</span><div class="shopcard-btns">' +
-          (owned ? '<span class="owned pack-owned">✔ Куплено<br><small>Облик в меню героя</small></span>' : price(p.gems, add({ gems: p.gems, pack: p.id }))) + '</div></div>';
+        const owned = save.skins && save.skins[p.hero];
+        cards += '<div class="shopcard wide pack">' + '<img class="packimg" src="assets/sprites/' + p.id + '_idle.webp" onerror="this.src=ART.url(\'' + p.id + '\',\'idle\')" alt="">' + '<b>' + p.name + '</b><span>' + p.desc + '</span><div class="shopcard-btns">' +
+          (owned ? '<span class="owned">✔ Куплено — облик переключается в меню героя</span>' : price(p.gems, add({ gems: p.gems, pack: p.id }))) + '</div></div>';
       });
       MB.HERO_ORDER.filter(k => MB.HEROES[k].shop).forEach(k => {
         const H = MB.HEROES[k], own = save.unlocked.indexOf(k) >= 0;
@@ -4049,17 +4086,6 @@
 
   function buy(i) {
     const o = showShop.items[i]; if (!o) return;
-    if (o.pack) {
-      const items=MB.buySkinPack(save,o.pack),p=MB.SKIN_PACKS.find(x=>x.id===o.pack);
-      if(!items){showShop();return;}
-      persist(); syncSkins(); pushRating(true);
-      openModal('<div class="panel win" style="width:720px"><h2 class="out">' + p.name + '</h2><div class="paper" style="text-align:center">' +
-        '<div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap">' + items.map(it => '<div class="slot big' + (MB.isExclusiveItem(it) ? ' exclusive-slot' : '') + '" style="' + slotBg(it) + '" title="' + MB.itemName(it, p.hero) + '">' + ART.itemIcon(it, p.hero) + '</div>').join('') + '</div>' +
-        '<p style="font-weight:700;margin-top:10px">Золотой облик ' + heroLoc(p.hero, 'name') + ' уже включён — переключить его можно кнопкой в меню героя.</p>' +
-        '<p class="note" style="margin-top:6px">Вещи лежат в сумке на экране «Герои» и подходят только ' + (p.heroDat || heroLoc(p.hero, 'name')) + '.</p></div>' +
-        '<div class="foot"><button class="btn green" data-act="closeopen">Отлично</button></div></div>');
-      return;
-    }
     if(o.kind==='key'&&netOn()){secureBossBuy();return;}
     if (o.cc) { if ((save.ccoin || 0) < o.cc) return; save.ccoin -= o.cc; }
     else if (o.gems) { if (save.gems < o.gems) return; save.gems -= o.gems; }
@@ -4069,6 +4095,15 @@
     if (o.ore) { save.ore += o.ore; toast('+' + o.ore + ' Руды'); }
     if (o.pot) { save.potions[o.pot]++; toast(T('Куплено: ', 'Purchased: ') + potionName(o.pot)); }
     persist();
+    if (o.pack) {
+      const items = MB.grantSkinPack(save, o.pack), p = MB.SKIN_PACKS.find(x => x.id === o.pack); persist(); syncSkins();
+      openModal('<div class="panel win" style="width:720px"><h2 class="out">' + p.name + '</h2><div class="paper" style="text-align:center">' +
+        '<div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap">' + items.map(it => '<div class="slot big" style="' + slotBg(it) + '" title="' + MB.itemName(it, p.hero) + '">' + ART.itemIcon(it, p.hero) + '</div>').join('') + '</div>' +
+        '<p style="font-weight:700;margin-top:10px">Золотой облик ' + heroLoc(p.hero, 'name') + ' уже включён — переключить его можно кнопкой в меню героя.</p>' +
+        '<p class="note" style="margin-top:6px">Вещи лежат в сумке на экране «Герои» и подходят только ' + (p.heroDat || heroLoc(p.hero, 'name')) + '.</p></div>' +
+        '<div class="foot"><button class="btn green" data-act="closeopen">Отлично</button></div></div>');
+      return;
+    }
     if (o.chest) { const it = grantChest(MB.topChapter(save), o.chest); persist(); openModal('<div class="panel win" style="width:640px"><h2 class="out">' + (I18N.lang==='en' && CHEST_EN[o.chest] ? CHEST_EN[o.chest] : MB.CHESTS[o.chest].name) + '</h2><div class="paper">' + itemCardHtml(it, save.team[0], false) + '<p class="note" style="margin-top:6px">Вещь лежит в сумке на экране «Герои».</p></div><div class="foot"><button class="btn green" data-act="closeopen">Отлично</button></div></div>'); }
     else showShop();
   }
@@ -4146,56 +4181,93 @@
       toast(map[e.code] || (T('Не удалось открыть оплату, попробуйте позже', 'Could not open the payment window, try again later') + ' (' + ((e && (e.code || e.message)) || '?') + ')'));
     });
   }
+  let pkbBillingBusy=false, pkbRecoverPolling=false, pkbBilling=null, pkbBillingSdk=null;
+  function pkbSession(){
+    const a=window.PKBAUTH;
+    return a?.expected&&a.key&&save?.playerId===a.id?{id:a.id,key:a.key}:null;
+  }
+  const pikabuSessionPaymentAllowed=()=>!sessionPilot()||window.MB_NET_CONFIG?.pikabuSessionPayments===true;
+  function pkbProvider(){
+    if(!pikabuSessionPaymentAllowed())return null;
+    const sdk=window.PikabuSDK;
+    if(!pkbSession()||!sdk?.store||!window.MBPikabuPurchases)return null;
+    if(pkbBilling&&pkbBillingSdk===sdk)return pkbBilling;
+    pkbBillingSdk=sdk;
+    pkbBilling=MBPikabuPurchases.create({
+      sdk,getPlayer:pkbSession,
+      request:(path,body,key)=>MB.net.api('POST',path,body,{key,timeoutMs:40000,retries:0}),
+      apply:async remote=>{
+        if(!pkbSession()||sessionBlocked())return false;
+        if(sessionPilot()&&!await activeSession.check())return false;
+        if(sessionBlocked()||remote.rev<MB.net.cloud.status().rev||!applyRemoteSave(remote.data,'pikabu-credit'))return false;
+        MB.net.cloud.acceptBoss(remote);persist();return true;
+      }
+    });
+    return pkbBilling;
+  }
+  function pkbSafe(){
+    return !sessionBlocked()&&pikabuSessionPaymentAllowed()&&gameAssetsReady&&!BV&&!trainingStarting&&!petBusy&&!forgeBusy&&!expeditionPending&&!newYearBusy&&!abyssBusy&&!pkbBillingBusy;
+  }
+  async function pikabuBuy(productId){
+    if(!pkbSafe())return;
+    const provider=pkbProvider();
+    if(!provider){toast('Войдите в аккаунт Пикабу и перезапустите игру перед покупкой.');return;}
+    pkbBillingBusy=true;let locked=false;
+    try{
+      locked=await MB.net.cloud.lockBoss(true);
+      if(!locked){toast('Не удалось синхронизировать прогресс. Оплата не открыта.');return;}
+      const r=await provider.checkout(productId);
+      if(!r.success){
+        if(r.reason==='NON_CONSUMABLE_ALREADY_OWNED'){toast('Восстанавливаем приобретённого героя.');setTimeout(pikabuRecover,500);}
+        else if(r.reason!=='USER_CANCELLED')toast('Покупка не завершена: '+(r.reason||'ошибка'));
+        return;
+      }
+      if(sessionBlocked())return;
+      toast('Покупка начислена и сохранена.');SFX.play('gem_gain',0.74);showShop();
+    }catch(e){
+      if(e&&e.code==='already_owned')toast('Этот герой уже в вашем отряде.');
+      else toast('Не удалось подтвердить покупку. Если оплата прошла, товар будет восстановлен автоматически.');
+      setTimeout(pikabuRecover,1500);
+    }finally{if(locked)MB.net.cloud.unlockBoss();pkbBillingBusy=false;}
+  }
+  async function pikabuRecover(){
+    const canRecover=()=>pkbSafe()&&!document.hidden&&!modal?.classList.contains('on')&&(scene.mode==='hub'||!!document.querySelector('.shop'));
+    if(pkbRecoverPolling||!canRecover())return;
+    const provider=pkbProvider();if(!provider||!MB.net.cloud.status().rev)return;
+    pkbRecoverPolling=true;let locked=false,handling=false;
+    try{
+      // Reading the SDK list must not block playing if nothing is pending.
+      const list=await provider.list();
+      if(!list.length||!canRecover())return;
+      handling=true;pkbBillingBusy=true;
+      locked=await MB.net.cloud.lockBoss(true);
+      if(!locked)return;
+      // One receipt per pass keeps the UI responsive even on a slow network.
+      try{
+        const r=await provider.claim(list[0]);
+        if(r.changed)toast('Покупка восстановлена.');
+        if(document.querySelector('.shop'))showShop();else refreshTop();
+        if(list.length>1)setTimeout(pikabuRecover,500);
+      }catch(e){ /* Keep the SDK receipt pending. Next visible session will retry. */ }
+    }catch(e){ /* Network unavailable; no entitlement lost. */ }
+    finally{if(locked)MB.net.cloud.unlockBoss();if(handling)pkbBillingBusy=false;pkbRecoverPolling=false;}
+  }
+  if(window.PKBAUTH?.expected){
+    window.addEventListener('online',()=>void pikabuRecover());
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden)void pikabuRecover();});
+    setInterval(pikabuRecover,30000);
+  }
   function buyReal(d) {
     if(sessionBlocked())return;
-    if(sessionPilot()){toast(T("Реальные покупки отключены в тесте сессий.","Real purchases are disabled in the session pilot."));return;}
+    if(sessionPilot()&&!(pkbSession()&&pikabuSessionPaymentAllowed())){toast(T("Реальные покупки отключены в тесте сессий.","Real purchases are disabled in the session pilot."));return;}
     if (vkgOn()) { vkgBuy(d); return; }
     if (window.VKP && VKP.active) { vkpBuy(d); return; }
     const sdk = window.PikabuSDK;
     if (sdk && sdk.store && typeof sdk.store.purchase === 'function') {
-      const productId = d.hero
-        ? (d.hero === 'archer' ? 'hero_yarra' : d.hero === 'boar' ? 'hero_pig' : 'hero_' + d.hero)
-        : ('gems_' + MB.SHOP.gems[+d.g].gems);
-      sdk.store.purchase({ productId: productId, developerPayload: 'astoria-notify-v1' }).then(result => {
-        if (!result.success) {
-          console.log('Purchase failed:', result.reason, 'productId:', productId);
-          if (result.reason === 'NON_CONSUMABLE_ALREADY_OWNED' && d.hero) {
-            if (save.unlocked.indexOf(d.hero) < 0) {
-              save.unlocked.push(d.hero);
-              persist();
-              toast(heroLoc(d.hero, 'full') + ' уже куплен — добавлен в отряд');
-              showShop();
-            }
-            return;
-          }
-          if (result.reason !== 'USER_CANCELLED') toast('Покупка не завершена: ' + (result.reason || 'ошибка'));
-          return;
-        }
-        if (d.hero) {
-          if (save.unlocked.indexOf(d.hero) < 0) {
-            save.unlocked.push(d.hero);
-            setTimeout(() => SFX.play('hero_unlock', 0.84), 220);
-          }
-          toast(heroLoc(d.hero, 'full') + ' в вашем отряде!');
-        } else {
-          const amt = MB.SHOP.gems[+d.g].gems;
-          save.gems += amt;
-          setTimeout(() => SFX.play('gem_gain', 0.74), 180);
-          toast('+' + amt + ' Изумрудов');
-        }
-        persist();
-        // Capture the signed receipt before consuming it; sending to Telegram is asynchronous.
-        const capture = window.PKBAUTH && typeof PKBAUTH.recordPurchase === 'function'
-          ? PKBAUTH.recordPurchase(result.purchase) : Promise.resolve();
-        Promise.resolve(capture).catch(() => {}).then(() => {
-          if (result.purchase && result.purchase.isConsumable && typeof sdk.store.consumePurchase === 'function') {
-            sdk.store.consumePurchase(result.purchase.purchaseId).catch(() => {});
-          }
-        });
-        showShop();
-      }).catch(() => toast('Ошибка покупки'));
-      return;
+      const productId=d.hero?(d.hero==='archer'?'hero_yarra':d.hero==='boar'?'hero_pig':'hero_'+d.hero):('gems_'+MB.SHOP.gems[+d.g].gems);
+      void pikabuBuy(productId);return;
     }
+    if(window.PKBAUTH?.expected){toast('Магазин Пикабу пока недоступен. Попробуйте позже.');return;}
     const what = d.hero ? heroLoc(d.hero, 'full') + ' — ' + MB.HEROES[d.hero].shop.price + ' ₽' : MB.SHOP.gems[+d.g].gems + ' Изумрудов — ' + MB.SHOP.gems[+d.g].rub + ' ₽';
     buyReal.d = d;
     openModal('<div class="panel win" style="width:600px"><h2 class="out">Покупка</h2><div class="paper" style="text-align:center;font-weight:700">' + what + '<p class="note" style="margin-top:8px">Тестовая покупка: деньги не списываются. В опубликованной игре здесь откроется оплата площадки.</p></div>' +
@@ -5382,7 +5454,7 @@
       el.select(); try { document.execCommand('copy'); done(); } catch (e) { toast(T('Выделите код и скопируйте вручную', 'Select the code and copy it manually')); }
     },
     cloudrestore: () => {
-      if(sessionPilot()){toast(T("Для смены аккаунта завершите тестовую сессию и перезапустите игру.","Restart the game to change accounts in the pilot."));return;}
+      if(sessionPilot()&&!activeSession.negotiated){toast(T("Для смены аккаунта завершите тестовую сессию и перезапустите игру.","Restart the game to change accounts in the pilot."));return;}
       openModal('<div class="panel win" style="position:relative;width:520px"><button class="x" data-act="close">✕</button><h2 class="out">' + T('Восстановить по коду', 'Restore by code') + '</h2>' +
         '<div class="paper" style="font-weight:700"><p style="margin-bottom:8px">' + T('Вставьте код восстановления с другого устройства.', 'Paste the recovery code from another device.') + '</p>' +
         '<textarea id="cloudcodein" rows="3" placeholder="HOA1-…" style="width:100%;font-size:14px;word-break:break-all"></textarea></div>' +
@@ -5390,6 +5462,13 @@
     },
     cloudrestorego: () => {
       const el = document.getElementById('cloudcodein'); if (!el) return;
+      if(activeSession?.negotiated){
+        const code=el.value.trim(),parsed=MB.net.cloud.parseRecoveryCode(code);
+        if(!parsed||!/^plr_/i.test(parsed.id)){toast(T('Неверный код','Invalid code'));return;}
+        if(window.PKBAUTH?.key||window.VKP?.uid||window.VKG?.uid||window.ASTORIA_YA?.key){toast(T('Используйте аккаунт площадки','Use your platform account'));return;}
+        ACT._pendingSessionRecovery={code,id:parsed.id};
+        openModal('<div class="panel win" style="width:520px"><h2 class="out">Перенос игровой сессии</h2><div class="paper">Войти в указанный аккаунт на этом устройстве? Предыдущее локальное сохранение останется в резервной копии. Если аккаунт активен на другом устройстве, сеанс будет перенесён.</div><div class="foot"><button class="btn gold" data-act="cloudrestoresession">Продолжить</button><button class="btn" data-act="close">Отмена</button></div></div>');return;
+      }
       toast(T('Ищем сохранение…', 'Looking for the save…'));
       MB.net.cloud.fetchByCode(el.value).then(r => {
         if (!r.remote.found) { toast(T('Сохранение не найдено', 'Save not found')); return; }
@@ -5401,6 +5480,14 @@
           '<p style="margin-top:8px">' + T('Текущее сохранение будет заменено (копия останется на устройстве).', 'The current save will be replaced (a backup copy stays on the device).') + '</p></div>' +
           '<div class="foot"><button class="btn red" data-act="cloudrestoreapply">' + T('Восстановить', 'Restore') + '</button><button class="btn" data-act="close">' + T('Отмена', 'Cancel') + '</button></div></div>');
       }).catch(e => toast(e && e.code === 'bad_code' ? T('Неверный код', 'Invalid code') : (e && e.status === 403 ? T('Код не подходит', 'Code does not match') : errText(e))));
+    },
+    cloudrestoresession: () => {
+      const r=ACT._pendingSessionRecovery;if(!r||!activeSession?.negotiated)return;
+      try{
+        sessionStorage.setItem(recoveryIntentKey(),r.code);
+        sessionStorage.removeItem('mb_active_session_generation_'+r.id);
+        location.reload();
+      }catch{toast('Не удалось сохранить запрос восстановления.');}
     },
     cloudrestoreapply: () => {
       const r = ACT._pendingRestore; if (!r || !r.remote || !r.remote.found) return;
@@ -6022,7 +6109,7 @@
     filter: d => { bagFilter = d.f; showHeroes(null, true); }, slotfilter: d => { bagFilter = d.sl; showHeroes(null, true); },
     item: d => showItem(+d.id),
     equip: d => { const id = +d.id, it = MB.findItem(save, id), own = MB.ownerOf(save, id);
-      if (!MB.canEquipItem(save,heroTab,it)) { if(it?.heroOnly)toast('Эту вещь может носить только ' + heroLoc(it.heroOnly, 'name')); return; }
+      if (it.heroOnly && it.heroOnly !== heroTab) { toast('Эту вещь может носить только ' + heroLoc(it.heroOnly, 'name')); return; }
       if (own) delete save.heroes[own].equip[it.slot]; save.heroes[heroTab].equip[it.slot] = id; SFX.play('equip_item', 0.76); persist(); closeModal(); showHeroes(); },
     skin: () => { const k = heroTab; if (!save.skins || !save.skins[k]) return; save.skinUse = save.skinUse || {};
       if (save.skinUse[k]) delete save.skinUse[k]; else save.skinUse[k] = save.skins[k];
@@ -6099,7 +6186,7 @@
     fgdone: () => { showHub(); },
     ptedit: () => showPtEditor(),
     ptpick: d => { ptSel = d.k; showPtEditor(); },
-    ptreset: () => { delete ART.PT[ART.heroArt[ptSel] || ptSel]; ART.savePT(); showPtEditor(); },
+    ptreset: () => { delete ART.PT[ptSel]; ART.savePT(); showPtEditor(); },
     ptdone: () => { ART.savePT(); closeModal(); }
   };
   function leave(c) { if(c.type==='abyss')showAbyss(true); else if (c.type === 'ev') showEvent(); else if (c.type === 'clan') showClanHall(); else if (c.type === 'lair') showLair(); else if (c.type === 'col') showColiseum(); else showCampaign(c.ch); }
@@ -6112,7 +6199,7 @@
   function onClick(e) {
     if(sessionBlocked())return;
     const el = e.target.closest('[data-act]');
-    if (!el || el.disabled || abyssBusy || petBusy || forgeBusy || expeditionPending || newYearBusy || !ACT[el.dataset.act]) return;
+    if (!el || el.disabled || abyssBusy || petBusy || forgeBusy || expeditionPending || newYearBusy || pkbBillingBusy || !ACT[el.dataset.act]) return;
     const a = el.dataset.act;
     if(!MBExperience.allowed(save,a,el.dataset)){toast(T('Откроется после следующих побед в кампании','Unlocks after more campaign victories'));return;}
     const isTab = /^(herotab|filter|clantab|ratetab|treetab|shoptab|fgloc|fgsel|ptpick)$/.test(a);
@@ -6170,7 +6257,7 @@
   }
   function onCanvas(e) {
     if(sessionBlocked())return;
-    if (scene.mode === 'fg' || (BV && BV.edit)) return;
+    if (pkbBillingBusy || scene.mode === 'fg' || (BV && BV.edit)) return;
     if (!BV || !BV.waiting || !BV.pick) return;
     const r = cv.getBoundingClientRect(), x = (e.clientX - r.left) * W / r.width, y = (e.clientY - r.top) * H / r.height;
     let best = null;
@@ -6688,25 +6775,27 @@ cv.addEventListener('click', onCanvas); cv.addEventListener('pointerdown', onDow
     const qaLogin=window.MB_SESSION_QA_READY?await window.MB_SESSION_QA_READY:null;
     save = loadSave();
     if(qaLogin)Object.assign(save,{playerId:qaLogin.playerId,cloudKey:qaLogin.cloudKey,name:qaLogin.name,authSource:'guest',authVerified:false});
-    if (!activeSession?.enabled && pkb && pkb.key && save.playerId && save.playerId !== pkb.id) {
+    if (pkb && pkb.key && save.playerId && save.playerId !== pkb.id) {
       try { localStorage.setItem(SAVE_KEY + '_backup_' + save.playerId, JSON.stringify(save)); } catch(e) { ui.textContent='Не удалось создать резервную копию. Перезагрузите игру.'; return; }
       save = MBExperience.newGuidedSave(MB);
     }
     if (pkb && pkb.key) {
       save.playerId=pkb.id; save.cloudKey=pkb.key; save.authSource='platform'; save.authVerified=true;
-      if(!activeSession?.enabled)try {
+    }
+    if(!await prepareActiveSession())return;
+    if (pkb && pkb.key && !sessionPilot()) {
+      try {
         const remote = await MB.net.cloud.fetchByCode(MB.net.cloud.recoveryCode(save));
         if (remote.remote.found) {
           const r=remote.remote.data;
           const pts=x=>x.ev && x.ev.id===MB.EVENT.id ? (+x.ev.pts||0) : 0;
-          if ((Number(r._newYear2027)||0)>(Number(save._newYear2027)||0) || pts(r)>pts(save) || (pts(r)===pts(save) && (MB.net.cloud.progressScore(r)>MB.net.cloud.progressScore(save) || (MB.net.cloud.progressScore(r)===MB.net.cloud.progressScore(save) && remote.remote.updatedAt >= (save._ts||0))))) {
+          if ((Number(r._pikabuCreditRev)||0)>(Number(save._pikabuCreditRev)||0) || (Number(r._yooCreditRev)||0)>(Number(save._yooCreditRev)||0) || (Number(r._newYear2027)||0)>(Number(save._newYear2027)||0) || pts(r)>pts(save) || (pts(r)===pts(save) && (MB.net.cloud.progressScore(r)>MB.net.cloud.progressScore(save) || (MB.net.cloud.progressScore(r)===MB.net.cloud.progressScore(save) && remote.remote.updatedAt >= (save._ts||0))))) {
             try {localStorage.setItem(SAVE_KEY+'_backup',JSON.stringify(save));} catch(e){}
             save=normalizeLoaded(r); save.playerId=pkb.id; save.cloudKey=pkb.key; save.authSource='platform'; save.authVerified=true;
           }
         }
       } catch(e) { save=undefined; ui.innerHTML='<div class="loading"><div class="load-label">Не удалось загрузить облачное сохранение. <button id="pkbRetry">Повторить</button></div></div>'; $('#pkbRetry').onclick=()=>location.reload(); return; }
     }
-    if(!await prepareActiveSession())return;
     syncSkins();
     // SDK-хранилище площадки: подхватываем более продвинутое сохранение (асинхронно, без блокировки запуска)
     if (!sessionPilot() && !(pkb && pkb.key)) cloudSaveGet().then(remote => {
@@ -6774,7 +6863,7 @@ cv.addEventListener('click', onCanvas); cv.addEventListener('pointerdown', onDow
         } }, { unlocked: save.unlocked || ['viking', 'knight'], topChapter: Math.max(1, topCh || 1) }).then(() => {
         gameAssetsReady = true; showHub(); resumeTrainingPrep(); requestAnimationFrame(frame);
         if (window.PikabuSDK && typeof window.PikabuSDK.gameStarted === 'function') {
-          window.PikabuSDK.gameStarted();
+          window.PikabuSDK.gameStarted();setTimeout(pikabuRecover,1500);
         }
         if(!DEV_DEBUG)return;
         if (location.hash === '#battle') { save.seenIntro = true; openPrep({ type: 'stage', ch: 1, st: 1 }); ACT.fight(); }

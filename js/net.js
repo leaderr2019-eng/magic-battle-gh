@@ -385,6 +385,9 @@
   }
   async function api(method, path, body, opts) {
     const rid = requestPlayerId(path, body);
+    // Signed provider reconciliation alone is session-independent. All other paths
+    // including checkout preparation and cloud writes require the active token.
+    const receipt=method==='POST'&&/^\/(pikabu|yandex)\/reconcile$/.test(path);
     const pkb = root.PKBAUTH;
     if (pkb && pkb.expected) {
       await pkb.ready;
@@ -409,19 +412,19 @@
     }
     const init = { method: method };
     if (body !== undefined && body !== null) { init.headers = { 'Content-Type': 'application/json' }; init.body = JSON.stringify(body); }
-    if(session?.enabled && rid) init.headers=Object.assign({},init.headers,session.headers(rid));
+    if(!receipt&&session?.enabled && rid) init.headers=Object.assign({},init.headers,session.headers(rid));
     let res;
-    try{res=await netFetch(path,init,opts);}catch(e){if(session?.isPilot()&&rid===session.state.id&&method!=='GET')session.requireResync();throw e;}
+    try{res=await netFetch(path,init,opts);}catch(e){if(!receipt&&session?.isPilot()&&rid===session.state.id&&method!=='GET')session.requireResync();throw e;}
     let data = null;
     try { data = await res.json(); } catch (e) { data = null; }
     if (!res.ok) {
       const err = new Error((data && data.error) || ('HTTP ' + res.status));
       err.status = res.status; err.code = data && data.error; err.data = data;
-      if(session?.enabled && rid===session.state.id)session.observe(err.code);
+      if(!receipt&&session?.enabled && rid===session.state.id)session.observe(err.code);
       if (res.status === 403 && (err.code === 'bad_key' || err.code === 'auth_required') && typeof NET.onAuthProblem === 'function') NET.onAuthProblem(err.code);
       throw err;
     }
-    if(session?.isPilot()&&rid===session.state.id&&session.state.status==='replaced')throw Object.assign(new Error('session_replaced'),{code:'session_replaced',status:409});
+    if(!receipt&&session?.isPilot()&&rid===session.state.id&&session.state.status==='replaced')throw Object.assign(new Error('session_replaced'),{code:'session_replaced',status:409});
     return data;
   }
   async function apiPost(path, body) { if (!cfg.apiUrl) return null; return api('POST', path, body || {}); }
@@ -524,7 +527,7 @@
         const remote = await cloudGet(save.playerId, effKey(save));
         CLOUD.started = true;
         if (remote.found) CLOUD.rev = remote.rev;
-        if (remote.found && ((Number(remote.data._yooCreditRev)||0) > (Number(save._yooCreditRev)||0) || (Number(remote.data._bossRev)||0) > (Number(save._bossRev)||0) || (Number(remote.data._petRev)||0) > (Number(save._petRev)||0) || (Number(remote.data._forgeRev)||0) > (Number(save._forgeRev)||0) || (Number(remote.data._newYear2027)||0) > (Number(save._newYear2027)||0) || (eventCompare(remote.data, save) > 0 || (eventCompare(remote.data, save) === 0 && (remote.score > progressScore(save) || (remote.data.ev && remote.updatedAt >= (save._ts || 0))))))) {
+        if (remote.found && ((Number(remote.data._pikabuCreditRev)||0) > (Number(save._pikabuCreditRev)||0) || (Number(remote.data._yooCreditRev)||0) > (Number(save._yooCreditRev)||0) || (Number(remote.data._bossRev)||0) > (Number(save._bossRev)||0) || (Number(remote.data._petRev)||0) > (Number(save._petRev)||0) || (Number(remote.data._forgeRev)||0) > (Number(save._forgeRev)||0) || (Number(remote.data._newYear2027)||0) > (Number(save._newYear2027)||0) || (eventCompare(remote.data, save) > 0 || (eventCompare(remote.data, save) === 0 && (remote.score > progressScore(save) || (remote.data.ev && remote.updatedAt >= (save._ts || 0))))))) {
           CLOUD.state = 'ok'; CLOUD.score = remote.score; CLOUD.rev = remote.rev;
           if (CLOUD.hooks.onRestore) CLOUD.hooks.onRestore(remote, { reason: 'startup' });
           return;
@@ -541,11 +544,17 @@
   }
   const cloudApi = {
     // Initial pilot restore is completed before gameplay or any storage write.
-    async prepareSession(save){
+    async prepareSession(save,allowBootstrap=false){
       const remote=await cloudGet(save.playerId,effKey(save));
+      if(!remote.found&&allowBootstrap)return {found:false};
       if(!remote.found)throw Object.assign(new Error('session_cloud_save_required'),{code:'session_cloud_save_required'});
       CLOUD.rev=remote.rev;CLOUD.score=remote.score;CLOUD.state='ok';CLOUD.primed=true;CLOUD.lastOkAt=Date.now();
       return remote;
+    },
+    async createSessionSave(save){
+      const r=await api('PUT','/saves/'+encodeURIComponent(save.playerId),{data:cloudBlob(save),score:progressScore(save),baseRev:0,force:false},{key:effKey(save),timeoutMs:40000,retries:0});
+      if(!r?.ok||!Number.isSafeInteger(r.rev)||r.rev<1)throw Error('session_initial_save_failed');
+      CLOUD.rev=r.rev;CLOUD.score=r.score;CLOUD.state='ok';CLOUD.primed=true;CLOUD.lastOkAt=Date.now();
     },
     async refresh() {
       const save = CLOUD.getSave && CLOUD.getSave();

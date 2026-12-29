@@ -7,7 +7,7 @@ if(!/^https:\/\/astoria-session-qa-server(?:-[a-z0-9]+)?\.onrender\.com$/.test(a
 let h=fs.readFileSync(file,'utf8');
 if(!h.includes('activeSessionPilot: false')||!h.includes('https://magic-battle-server.onrender.com'))throw Error('unexpected source index');
 h=h.replaceAll('https://magic-battle-server.onrender.com',api).replaceAll('wss://magic-battle-server.onrender.com/ws',api.replace(/^https/,'wss')+'/ws')
-  .replace('activeSessionPilot: false // enable only on the isolated QA build/server','activeSessionPilot: true, sessionQa: true');
+  .replace('activeSessionPilot: false, // strict standalone QA','activeSessionPilot: true, sessionQa: true,');
 const a=h.indexOf('<!-- VK Games:'),b=h.indexOf('<script src="js/sprites.js',a);
 if(a<0||b<a)throw Error('SDK boundary changed');
 // Do not initialize any real platform SDK, checkout or ad on this standalone QA surface.

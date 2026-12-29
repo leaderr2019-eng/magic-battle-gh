@@ -1,7 +1,8 @@
 /* One active session, pilot only. Tokens are generated per document and never stored in localStorage. */
 (function(root){
   'use strict';
-  const cfg=root.MB_NET_CONFIG||{}, enabled=cfg.activeSessionPilot===true;
+  const cfg=root.MB_NET_CONFIG||{}, strict=cfg.activeSessionPilot===true;
+  const negotiated=cfg.activeSessionMode==='negotiated', enabled=strict||negotiated;
   const state={status:enabled?'starting':'off',id:'',required:false,generation:null};
   let token='', key='', timer=0, inFlight=null, stopped=false, previousGeneration=null;
   const markerKey=()=> 'mb_active_session_generation_'+state.id;
@@ -20,7 +21,7 @@
   async function rpc(action,generation){
     const ctrl=new AbortController(),timeout=setTimeout(()=>ctrl.abort(),action==='start'?55000:12000);
     try{
-      const r=await fetch(apiBase()+'/session/'+action,{method:'POST',headers:{'Content-Type':'application/json','x-player-key':key,'x-game-session':token},body:JSON.stringify({playerId:state.id,...(generation?{generation}: {})}),signal:ctrl.signal,cache:'no-store'});
+      const r=await fetch(apiBase()+'/session/'+action,{method:'POST',headers:{'Content-Type':'application/json','x-player-key':key,'x-game-session':token},body:JSON.stringify({playerId:state.id,...(generation?{generation}: {}),...(action==='start'&&negotiated?{bootstrap:true}:{})}),signal:ctrl.signal,cache:'no-store'});
       let d;try{d=await r.json();}catch{throw error('session_storage_unavailable');}
       if(!r.ok)throw error(d?.error||'session_storage_unavailable',d);
       if(d?.ok!==true||typeof d.required!=='boolean')throw error('session_storage_unavailable');
@@ -37,8 +38,14 @@
     state.id=id; key=cloudKey; if(!token){previousGeneration=reloadHint();token=makeToken();}set('starting');
     try{
       const res=await rpc('start',previousGeneration);
-      state.required=res.required;state.generation=res.generation||null;
-      if(!res.required)throw error('session_not_enabled');
+      if(!res.required){
+        // Only an explicit session-aware API reply allows legacy operation.
+        // Never downgrade a previously admitted or previously seen generation.
+        if(strict||state.required||previousGeneration)throw error('session_not_enabled');
+        state.required=false;state.generation=null;set('off');return res;
+      }
+      if(typeof res.generation!=='string'||!res.generation)throw error('session_storage_unavailable');
+      state.required=true;state.generation=res.generation;
       storeHint();markGeneration();set('loading');return res;
     }catch(e){if(revokedCodes.has(e.code))revoke();else if(e.code==='session_busy')set('busy');else set('unavailable');throw e;}
   }
@@ -70,7 +77,7 @@
     if(!['active','loading'].includes(state.status))throw error(state.status==='replaced'?'session_replaced':'session_unavailable');
     return {'x-game-session':token};
   }
-  const session=root.MBActiveSession={enabled,state,claim,ready,check,observe,headers,revoke,requireResync,continueHere,
+  const session=root.MBActiveSession={enabled,strict,negotiated,state,claim,ready,check,observe,headers,revoke,requireResync,continueHere,
     onChange:null,blocked:()=>enabled&&(!['off','active'].includes(state.status)||(state.required&&!sameLocalGeneration())),
     canPersist:()=>!session.blocked(),isPilot:()=>state.required,
     isSessionError:code=>sessionCodes.has(code)||['session_unavailable','session_account_changed'].includes(code)};

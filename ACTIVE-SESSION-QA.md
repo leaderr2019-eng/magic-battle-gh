@@ -8,3 +8,5 @@ This branch is paired with `magic-battle-server` branch `qa/active-session-20261
 - Real payments, pending legacy acknowledgements and ads are intentionally disabled for opted-in testers, so the existing paid-credit and consume/ack workflows must be jointly tested in the next stage. Other accounts/builds are unchanged.
 
 Test: `node test/active-session.test.js` (24 assertions, VM browser scripts + mocked server). Use two separate profiles/devices and test actual full game UI, battle completion, app suspend/resume and network interruption in the isolated QA deployment before enabling anything in production.
+
+For the cross-platform follow-up see SESSION-PLATFORMS-RC2.md.
