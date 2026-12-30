@@ -630,10 +630,10 @@
   function handleCloudRestore(remote) {
     const go = () => {
       if(sessionBlocked())return;
-      if (Number(remote.data?._bossRev||0)<Number(save._bossRev||0) || Number(remote.data?._petRev||0)<Number(save._petRev||0) || Number(remote.data?._forgeRev||0)<Number(save._forgeRev||0) || Number(remote.data?._newYear2027||0)<Number(save._newYear2027||0)) return;
-      if (!gameAssetsReady || BV || trainingStarting || petBusy || forgeBusy || expeditionPending || newYearBusy) { setTimeout(go, 5000); return; }          // бой не прерываем
+      if (Number(remote.data?._pikabuCreditRev||0)<Number(save._pikabuCreditRev||0) || Number(remote.data?._bossRev||0)<Number(save._bossRev||0) || Number(remote.data?._petRev||0)<Number(save._petRev||0) || Number(remote.data?._forgeRev||0)<Number(save._forgeRev||0) || Number(remote.data?._newYear2027||0)<Number(save._newYear2027||0)) return;
+      if (!gameAssetsReady || BV || trainingStarting || petBusy || forgeBusy || expeditionPending || newYearBusy || pkbBillingBusy) { setTimeout(go, 5000); return; }          // бой не прерываем
       if (save._tutorialSettled && remote.data?._tutorialAttempt?.id === save._tutorialSettled &&
-          Number(remote.data._yooCreditRev||0)<=Number(save._yooCreditRev||0) &&
+          Number(remote.data._pikabuCreditRev||0)<=Number(save._pikabuCreditRev||0) && Number(remote.data._yooCreditRev||0)<=Number(save._yooCreditRev||0) &&
           Number(remote.data._bossRev||0)<=Number(save._bossRev||0) && Number(remote.data._petRev||0)<=Number(save._petRev||0) && Number(remote.data._forgeRev||0)<=Number(save._forgeRev||0) && Number(remote.data._newYear2027||0)<=Number(save._newYear2027||0) &&
           MB.net.cloud.progressScore(remote.data)<=MB.net.cloud.progressScore(save)) { persist(); return; }
       if (applyRemoteSave(remote.data, 'cloud')) {
@@ -1838,7 +1838,7 @@
   const petAdCount=p=>p.day===petDay()?p.ads:0;
   // One platform provider for all reward buttons. No paid reward without SDK confirmation.
   function rewardProvider(){
-    if(sessionPilot()||sessionBlocked())return null;
+    if(sessionBlocked()||(sessionPilot()&&!pkbSession()))return null;
     if(adsOff())return null;
     if(vkgOn())return async()=>await VKG.rewarded()==='ok';
     if(window.__IS_VK)return null; // never fall through to another SDK inside VK Games
@@ -1911,6 +1911,7 @@
     finally{if(locked)MB.net.cloud.unlockBoss();petBusy=false;if(save.playerId===pid&&!BV){petRender();}}
   }
   async function watchPetAd(){
+    if(sessionPilot()){void pikabuAd('pet');return;}
     if(petBusy||normalAdBusy||BV||!petAdAvailable()||petJournal()||petAdCount(MB.petState(save))>=5)return;
     const pid=save.playerId;petBusy=true;let locked=false;petRender();
     try{
@@ -4178,9 +4179,149 @@
       toast(map[e.code] || (T('Не удалось открыть оплату, попробуйте позже', 'Could not open the payment window, try again later') + ' (' + ((e && (e.code || e.message)) || '?') + ')'));
     });
   }
+  let pkbBillingBusy=false, pkbRecoverPolling=false, pkbBilling=null, pkbBillingSdk=null;
+  function pkbSession(){
+    const a=window.PKBAUTH;
+    return a?.expected&&a.key&&save?.playerId===a.id?{id:a.id,key:a.key}:null;
+  }
+  // Protected accounts alone use this bridge. Legacy users retain the old checkout.
+  const pikabuSessionPaymentAllowed=()=>sessionPilot()&&!!pkbSession();
+  async function pikabuCheckoutReady(){
+    try{const r=await MB.net.api('GET','/pikabu/checkout-status',undefined,{retries:0});return r?.ok===true&&r.available===true;}catch{return false;}
+  }
+  function pkbProvider(){
+    if(!pikabuSessionPaymentAllowed())return null;
+    const sdk=window.PikabuSDK;
+    if(!pkbSession()||!sdk?.store||!window.MBPikabuPurchases)return null;
+    if(pkbBilling&&pkbBillingSdk===sdk)return pkbBilling;
+    pkbBillingSdk=sdk;
+    pkbBilling=MBPikabuPurchases.create({
+      sdk,getPlayer:pkbSession,
+      request:(path,body,key)=>MB.net.api('POST',path,body,{key,timeoutMs:40000,retries:0}),
+      apply:async remote=>{
+        return applyPikabuCredit(remote);
+      }
+    });
+    return pkbBilling;
+  }
+  function pkbSafe(){
+    return !sessionBlocked()&&pikabuSessionPaymentAllowed()&&gameAssetsReady&&!BV&&!trainingStarting&&!petBusy&&!forgeBusy&&!expeditionPending&&!newYearBusy&&!abyssBusy&&!evSyncBusy&&!normalAdBusy&&!pkbBillingBusy;
+  }
+  async function pikabuBuy(productId){
+    if(!pkbSafe())return;
+    const provider=pkbProvider();
+    if(!provider){toast('Войдите в аккаунт Пикабу и перезапустите игру перед покупкой.');return;}
+    pkbBillingBusy=true;let locked=false;
+    try{
+      locked=await MB.net.cloud.lockBoss(true);
+      if(!locked){toast('Не удалось синхронизировать прогресс. Оплата не открыта.');return;}
+      if(!await pikabuCheckoutReady()||sessionBlocked()){toast('Защищённая оплата пока недоступна.');return;}
+      const r=await provider.checkout(productId);
+      if(!r.success){
+        if(r.reason==='NON_CONSUMABLE_ALREADY_OWNED'){toast('Восстанавливаем приобретённого героя.');setTimeout(pikabuRecover,500);}
+        else if(r.reason!=='USER_CANCELLED')toast('Покупка не завершена: '+(r.reason||'ошибка'));
+        return;
+      }
+      if(sessionBlocked())return;
+      toast('Покупка начислена и сохранена.');SFX.play('gem_gain',0.74);showShop();
+    }catch(e){
+      if(e&&e.code==='already_owned')toast('Этот герой уже в вашем отряде.');
+      else toast('Не удалось подтвердить покупку. Если оплата прошла, товар будет восстановлен автоматически.');
+      setTimeout(pikabuRecover,1500);
+    }finally{if(locked)MB.net.cloud.unlockBoss();pkbBillingBusy=false;}
+  }
+  async function pikabuRecover(){
+    const canRecover=()=>pkbSafe()&&!document.hidden&&!modal?.classList.contains('on')&&(scene.mode==='hub'||!!document.querySelector('.shop'));
+    if(pkbRecoverPolling||!canRecover())return;
+    const provider=pkbProvider();if(!provider||!MB.net.cloud.status().rev)return;
+    pkbRecoverPolling=true;let locked=false,handling=false;
+    try{
+      // Reading the SDK list must not block playing if nothing is pending.
+      const list=await provider.list();
+      if(!list.length||!canRecover())return;
+      handling=true;pkbBillingBusy=true;
+      locked=await MB.net.cloud.lockBoss(true);
+      if(!locked)return;
+      // One receipt per pass keeps the UI responsive even on a slow network.
+      try{
+        const r=await provider.claim(list[0]);
+        if(r.changed)toast('Покупка восстановлена.');
+        if(document.querySelector('.shop'))showShop();else refreshTop();
+        if(list.length>1)setTimeout(pikabuRecover,500);
+      }catch(e){ /* Keep the SDK receipt pending. Next visible session will retry. */ }
+    }catch(e){ /* Network unavailable; no entitlement lost. */ }
+    finally{if(locked)MB.net.cloud.unlockBoss();if(handling)pkbBillingBusy=false;pkbRecoverPolling=false;}
+  }
+  if(window.PKBAUTH?.expected){
+    window.addEventListener('online',()=>void pikabuRecover());
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden)void pikabuRecover();});
+    setInterval(()=>{void recoverPikabuAds().then(pikabuRecover);},30000);
+  }
+
+  const pkbAdPrefix=id=>'mb_pikabu_ad_outcome_v1_'+id+'_';
+  async function applyPikabuCredit(remote){
+    if(!pkbSession()||sessionBlocked()||!await activeSession.check())return false;
+    const prefs=Object.fromEntries(['auto','speed','musicMuted','musicVol','sfxVol','sfxMuted','lang'].map(k=>[k,save[k]]));
+    if(sessionBlocked()||remote.rev<MB.net.cloud.status().rev||!applyRemoteSave(remote.data,'pikabu-credit'))return false;
+    Object.assign(save,prefs);MB.net.cloud.acceptBoss(remote);persist();return true;
+  }
+  async function finishPikabuAd(p,ticket,kind,rewarded){
+    const journal=pkbAdPrefix(p.id)+ticket;
+    // Confirmation from SDK is persisted before request; no guessed rewards.
+    try{localStorage.setItem(journal,JSON.stringify({id:ticket,kind,rewarded}));}catch{/* Still submit confirmed SDK result if storage becomes unavailable. */}
+    const r=await MB.net.api('POST','/pikabu/ad-finish',{playerId:p.id,id:ticket,kind,rewarded},{key:p.key,timeoutMs:40000,retries:0});
+    if(!r?.ok||r.id!==ticket||r.kind!==kind||r.state!==(rewarded?'credited':'cancelled'))throw Error('ad_storage_unavailable');
+    try{localStorage.removeItem(journal);}catch{}
+    if(rewarded&&!sessionBlocked()){
+      if(!await applyPikabuCredit(r)){activeSession.requireResync();return false;}
+    }
+    return true;
+  }
+  async function pikabuAd(kind){
+    if(!pkbSafe()||!['sparks','pot','pet'].includes(kind))return;
+    if(kind==='sparks'&&!adsLeft()||kind==='pot'&&!potAdsLeft()||kind==='pet'&&petAdCount(MB.petState(save))>=5)return;
+    const p=pkbSession(),provider=rewardProvider();if(!provider){toast('Реклама сейчас недоступна');return;}
+    const ticket=bossUuid(),journal=pkbAdPrefix(p.id)+ticket;
+    pkbBillingBusy=true;let locked=false;
+    try{
+      // Check persistence before showing an ad, then keep local game writes paused.
+      localStorage.setItem(journal,JSON.stringify({id:ticket,kind,watching:true}));
+      locked=await MB.net.cloud.lockBoss(true);
+      if(!locked||sessionBlocked())throw Error('cloud_sync_required');
+      const started=await MB.net.api('POST','/pikabu/ad-start',{playerId:p.id,id:ticket,kind},{key:p.key,timeoutMs:40000,retries:0});
+      if(!started?.ok||started.id!==ticket||started.state!=='pending')throw Error('ad_storage_unavailable');
+      if(sessionBlocked()){await finishPikabuAd(p,ticket,kind,false);return;}
+      audioLifecycle.set('rewarded',true);
+      let awarded=false;
+      try{awarded=await provider();}catch(e){if(e.message!=='no_ads')throw e;}
+      const done=await finishPikabuAd(p,ticket,kind,awarded===true);
+      if(!sessionBlocked()&&done){
+        toast(awarded?(kind==='pet'?'+10 элементальной энергии':kind==='pot'?'+1 зелье энергии':'+100 Искр'):'Реклама не просмотрена или недоступна');
+        if(kind==='pet')petRender();else showShop('free');
+      }
+    }catch(e){if(!sessionBlocked())toast('Не удалось завершить рекламу. Подтверждённая награда будет восстановлена при подключении.');}
+    finally{audioLifecycle.set('rewarded',false);if(locked)MB.net.cloud.unlockBoss();pkbBillingBusy=false;}
+  }
+  async function recoverPikabuAds(){
+    if(!pkbSafe()||document.hidden||modal?.classList.contains('on'))return;
+    const p=pkbSession(),prefix=pkbAdPrefix(p.id);
+    let records=[];
+    try{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k?.startsWith(prefix)){const r=JSON.parse(localStorage.getItem(k));if(typeof r?.rewarded==='boolean')records.push(r);}}}catch{return;}
+    if(!records.length)return;
+    pkbBillingBusy=true;let locked=false;
+    try{
+      locked=await MB.net.cloud.lockBoss(true);if(!locked)return;
+      const r=records[0];await finishPikabuAd(p,r.id,r.kind,r.rewarded);
+      if(!sessionBlocked()){if(document.querySelector('.shop'))showShop(shopTab);else if(ui.querySelector('.pet-page'))petRender();else refreshTop();}
+    }catch{}finally{if(locked)MB.net.cloud.unlockBoss();pkbBillingBusy=false;}
+  }
   function buyReal(d) {
     if(sessionBlocked())return;
-    if(sessionPilot()){toast(T("Реальные покупки временно отключены для проверки сессии.","Real purchases are temporarily disabled for the session pilot."));return;}
+    if(sessionPilot()){
+      if(!pkbSession()){toast('Защищённая покупка недоступна');return;}
+      const productId=d.hero?(d.hero==='archer'?'hero_yarra':d.hero==='boar'?'hero_pig':'hero_'+d.hero):('gems_'+MB.SHOP.gems[+d.g].gems);
+      void pikabuBuy(productId);return;
+    }
     if (vkgOn()) { vkgBuy(d); return; }
     if (window.VKP && VKP.active) { vkpBuy(d); return; }
     const sdk = window.PikabuSDK;
@@ -4242,7 +4383,8 @@
   function adReward() { return MB.SHOP.ads.reward || 100; }
   let normalAdBusy=false;
   async function watchAd(kind) {
-    if(sessionBlocked()||sessionPilot())return;
+    if(sessionBlocked())return;
+    if(sessionPilot()){void pikabuAd(kind);return;}
     if(normalAdBusy||petBusy||adsOff())return;
     const isPot=kind==='pot';
     if(isPot ? !potAdsLeft() : !adsLeft())return;
@@ -6217,7 +6359,7 @@
   function onClick(e) {
     if(sessionBlocked())return;
     const el = e.target.closest('[data-act]');
-    if (!el || el.disabled || (sessionPilot()&&evSyncBusy) || abyssBusy || petBusy || forgeBusy || expeditionPending || newYearBusy || !ACT[el.dataset.act]) return;
+    if (!el || el.disabled || pkbBillingBusy || (sessionPilot()&&evSyncBusy) || abyssBusy || petBusy || forgeBusy || expeditionPending || newYearBusy || !ACT[el.dataset.act]) return;
     const a = el.dataset.act;
     if(!MBExperience.allowed(save,a,el.dataset)){toast(T('Откроется после следующих побед в кампании','Unlocks after more campaign victories'));return;}
     const isTab = /^(herotab|filter|clantab|ratetab|treetab|shoptab|fgloc|fgsel|ptpick)$/.test(a);
@@ -6278,7 +6420,7 @@
     fgSave();
   }
   function onCanvas(e) {
-    if(sessionBlocked()||(sessionPilot()&&evSyncBusy))return;
+    if(sessionBlocked()||pkbBillingBusy||(sessionPilot()&&evSyncBusy))return;
     if (scene.mode === 'fg' || (BV && BV.edit)) return;
     if (!BV || !BV.waiting || !BV.pick) return;
     const r = cv.getBoundingClientRect(), x = (e.clientX - r.left) * W / r.width, y = (e.clientY - r.top) * H / r.height;
@@ -6810,7 +6952,7 @@ cv.addEventListener('click', onCanvas); cv.addEventListener('pointerdown', onDow
         if (remote.remote.found) {
           const r=remote.remote.data;
           const pts=x=>x.ev && x.ev.id===MB.EVENT.id ? (+x.ev.pts||0) : 0;
-          if ((Number(r._yooCreditRev)||0)>(Number(save._yooCreditRev)||0) || (Number(r._newYear2027)||0)>(Number(save._newYear2027)||0) || pts(r)>pts(save) || (pts(r)===pts(save) && (MB.net.cloud.progressScore(r)>MB.net.cloud.progressScore(save) || (MB.net.cloud.progressScore(r)===MB.net.cloud.progressScore(save) && remote.remote.updatedAt >= (save._ts||0))))) {
+          if ((Number(r._pikabuCreditRev)||0)>(Number(save._pikabuCreditRev)||0) || (Number(r._yooCreditRev)||0)>(Number(save._yooCreditRev)||0) || (Number(r._newYear2027)||0)>(Number(save._newYear2027)||0) || pts(r)>pts(save) || (pts(r)===pts(save) && (MB.net.cloud.progressScore(r)>MB.net.cloud.progressScore(save) || (MB.net.cloud.progressScore(r)===MB.net.cloud.progressScore(save) && remote.remote.updatedAt >= (save._ts||0))))) {
             try {localStorage.setItem(SAVE_KEY+'_backup',JSON.stringify(save));} catch(e){}
             save=normalizeLoaded(r); save.playerId=pkb.id; save.cloudKey=pkb.key; save.authSource='platform'; save.authVerified=true;
           }
