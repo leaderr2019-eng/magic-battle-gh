@@ -459,10 +459,12 @@
         sessionNotice('Подключение','Проверяем активную сессию и облачное сохранение…');
         const info=await activeSession.claim(playerId,pkb.key,confirmedGeneration);
         if(!info.required){sessionNoticeClear();return true;}
-        // This live pilot is only for an existing account. Never create a save during transfer.
-        const remote=await MB.net.cloud.prepareSession(save,false);
-        const next=normalizeLoaded(JSON.parse(JSON.stringify(remote.data)));
-        if(!next||(remote.data.playerId&&remote.data.playerId!==playerId))throw Error('session_invalid_save');
+        // A server-confirmed missing save is the only permitted bootstrap.
+        // Never replace an existing cloud save with a new local character.
+        const remote=await MB.net.cloud.prepareSession(save,info.bootstrap===true);
+        const bootstrap=remote.found===false&&info.bootstrap===true;
+        const next=normalizeLoaded(JSON.parse(JSON.stringify(bootstrap?save:remote.data)));
+        if(!next||(!bootstrap&&remote.data.playerId&&remote.data.playerId!==playerId))throw Error('session_invalid_save');
         const existing=localStorage.getItem(SAVE_KEY);
         if(existing){
           const backupKey=SAVE_KEY+'_session_backup_'+playerId;
@@ -471,6 +473,7 @@
           else if(previous!==existing)localStorage.setItem(backupKey+'_'+Date.now(),existing);
         }
         Object.assign(next,{playerId,cloudKey:pkb.key,authSource:'platform',authVerified:true});
+        if(bootstrap)await MB.net.cloud.createSessionSave(next);
         await activeSession.ready();
         if(sessionBlocked())return false;
         save=next;syncSkins();sessionNoticeClear();return true;

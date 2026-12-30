@@ -1,4 +1,4 @@
-/* One active session, pilot only. Tokens are generated per document and never stored in localStorage. */
+/* One active session, negotiated rollout. Tokens are generated per document and never stored in localStorage. */
 (function(root){
   'use strict';
   const cfg=root.MB_NET_CONFIG||{}, strict=cfg.activeSessionPilot===true;
@@ -51,7 +51,7 @@
   async function rpc(action,generation){
     const ctrl=new AbortController(),timeout=setTimeout(()=>ctrl.abort(),action==='start-confirmed'?55000:12000);
     try{
-      const r=await fetch(apiBase()+'/session/'+action,{method:'POST',headers:{'Content-Type':'application/json','x-player-key':key,'x-game-session':token},body:JSON.stringify({playerId:state.id,...(generation?{generation,confirmed:true}: {}),...(action==='start-confirmed'&&negotiated?{bootstrap:true}:{})}),signal:ctrl.signal,cache:'no-store'});
+      const r=await fetch(apiBase()+'/session/'+action,{method:'POST',headers:{'Content-Type':'application/json','x-player-key':key,'x-game-session':token},body:JSON.stringify({playerId:state.id,...(generation?{generation,confirmed:true}: {}),...(action==='start-confirmed'&&negotiated?{bootstrap:true,rollout:2}:{})}),signal:ctrl.signal,cache:'no-store'});
       let d;try{d=await r.json();}catch{throw error('session_storage_unavailable');}
       if(!r.ok)throw error(d?.error||'session_storage_unavailable',d);
       if(d?.ok!==true||typeof d.required!=='boolean')throw error('session_storage_unavailable');
@@ -120,7 +120,13 @@
     return inFlight;
   }
   function observe(code){
-    if(!state.required||stopped)return;
+    if(stopped)return;
+    if(!state.required){
+      // A newer tab enrolled this account while the current upgraded client
+      // was still in compatibility mode. Stop instead of playing offline.
+      if(state.id&&code==='session_required')revoke();
+      return;
+    }
     if(revokedCodes.has(code)||code==='bad_key'||code==='account_banned')revoke();
     else if(code==='session_storage_unavailable')set('uncertain');
   }
