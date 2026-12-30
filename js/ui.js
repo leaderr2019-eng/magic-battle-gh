@@ -437,7 +437,7 @@
       clearTimeout(persistTimer);persistTimer=0;MB.net?.stopSessionNetwork?.();
       try{MUSIC.setSuspended(true);SFX.setSuspended(true);}catch{}
       if(st.status==='resync')sessionNotice('Облачный прогресс изменился','Игра приостановлена, чтобы не перезаписать новые данные сервера. Откройте игру заново для загрузки актуального сохранения.',()=>location.reload(),'Загрузить сохранение');
-      else sessionNotice('Сессия завершена','В ваш аккаунт выполнен вход с другого устройства.\n\nЧтобы избежать перезаписи прогресса, текущая сессия приостановлена. В Ледяном штурме сохраняются подтверждённые волны.',()=>{if(activeSession.continueHere())location.reload();else sessionNotice('Хранилище недоступно','Разрешите хранение данных вкладки и повторите вход.',()=>location.reload());},'Продолжить на этом устройстве');
+      else sessionNotice('Сессия завершена','В ваш аккаунт выполнен вход с другого устройства.\n\nЧтобы избежать перезаписи прогресса, текущая сессия приостановлена.',()=>{if(activeSession.continueHere())location.reload();else sessionNotice('Хранилище недоступно','Разрешите хранение данных вкладки и повторите вход.',()=>location.reload());},'Продолжить на этом устройстве');
     }else if(st.status==='uncertain'){
       try{MUSIC.setSuspended(true);SFX.setSuspended(true);}catch{}
       sessionNotice('Проверка соединения','Игра временно приостановлена. Проверяем, что эта сессия всё ещё активна. Прогресс не отправляется.');
