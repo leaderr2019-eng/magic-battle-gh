@@ -2175,7 +2175,7 @@
     finally{if(write)frameBusy=false;}
   }
   function showFrameAward(){
-    if(!currentFrames().notify||scene.mode!=='hub'||modal.classList.contains('on')||!save.name||!save.seenIntro)return;
+    if(!currentFrames().notify||scene.mode!=='hub'||modal.classList.contains('on')||document.querySelector('.ny-announcement')||!save.name||!save.seenIntro)return;
     openModal('<div class="panel win frame-award" style="width:430px;text-align:center"><h2 class="out">'+T('Новое достижение!','Achievement unlocked!')+'</h2><div class="paper">'+
       abyssPortrait(MB.avatarHero(save),'lich','',136)+'<h2>'+frameLabel('lich')+'</h2><p>'+T('Ваш клан победил Лича, а вы нанесли больше всех урона за неделю! Рамка и значок теперь ваши навсегда.','Your clan defeated the Lich and you dealt the most damage this week! The frame and badge are yours to keep.')+'</p></div><button class="btn gold" data-act="frameok">'+T('Великолепно!','Great!')+'</button></div>');
   }
@@ -5203,7 +5203,7 @@
     if (out.levels.length) { persist(); toast(T('Награды события начислены автоматически!', 'Event rewards granted automatically!')); if (out.hero) ART.ensureSprites(heroSprites(out.hero)); }
   }
   function evNotice() {
-    if (!save || !save.name || !evOn() || scene.mode !== 'hub' || !modal || modal.classList.contains('on')) return;
+    if (!save || !save.name || !evOn() || scene.mode !== 'hub' || !modal || modal.classList.contains('on') || document.querySelector('.ny-announcement')) return;
     if (!save.seenIntro && !localStorage.getItem('magicbattle_tutorial_done_v1')) return;
     const e = MB.eventState(save);
     if (e.announcementSeen) return;
@@ -7014,6 +7014,21 @@ cv.addEventListener('click', onCanvas); cv.addEventListener('pointerdown', onDow
     // 1) Сначала показываем экран загрузки и ждём его картинку — только потом ART.load
     ui.innerHTML = '<div class="loading"><img class="loading-bg" src="assets/ui/loading_screen.webp?v=18807" alt="" fetchpriority="high" decoding="sync"><div class="bar"><i id="ld" style="width:0"></i><div class="load-label">0%</div></div><img class="studio-mark" src="assets/ui/alex-leader-games.webp" alt="Alex Leader Games"></div>';
     applyUILang();
+    // Account-specific notice; its independent storage is never part of save/cloud writes.
+    window.MBNewYearAnnouncement?.install({
+      getApiUrl:()=>MB.net.config.apiUrl,
+      getContext:()=>{
+        if(!gameAssetsReady||!save?.playerId||!netOn()||sessionBlocked())return null;
+        const id=save.playerId,pk=window.PKBAUTH;
+        if(pk?.expected&&!pk.guest&&(!pk.key||pk.id!==id))return null;
+        const key=(pk?.id===id&&pk.key)||(/^vkp_/.test(id)&&window.VKP?.key)||(/^vk_/.test(id)&&window.VKG?.key)||save.cloudKey;
+        if(!key)return null;
+        const canShow=scene.mode==='hub'&&!BV&&!document.hidden&&!!save.name&&
+          (save.seenIntro||window.MBTutorial?.isDone())&&!document.querySelector('#tutorial-overlay.on')&&
+          !modal.classList.contains('on')&&!trainingStarting&&!pkbBillingBusy;
+        return {id,key,canShow};
+      }
+    });
     const startAssetLoad = () => {
       // аккаунт VK Play (если открыты на платформе) должен быть известен до привязки облака и рейтинга
       Promise.all([window.VKP ? window.VKP.ready : null, window.VKG ? window.VKG.ready : null, window.PKBAUTH ? window.PKBAUTH.ready : null]).then(() => {
