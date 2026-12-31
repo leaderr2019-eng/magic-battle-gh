@@ -2070,3 +2070,32 @@ html.vkplay-ui-safe .act.cd b { color: #cfcbc2; }
 .ny-announcement-x:focus-visible,.ny-announcement-ok:focus-visible{outline:3px solid #fff4ad!important;outline-offset:3px}
 .ny-announcement-x:hover,.ny-announcement-ok:hover{box-shadow:0 0 15px 4px #ffef9a66!important}
 .ny-announcement-live{position:absolute;left:40.1%;top:44.9%;width:20%;height:5.3%;display:flex;align-items:center;justify-content:center;background:radial-gradient(ellipse closest-side,#201e3d 85%,#201e3d 100%);color:#fff4d7;font:800 25px/1 'Fira Sans',Arial,sans-serif;letter-spacing:-.3px;text-shadow:0 2px 3px #201329;pointer-events:none;border-radius:10px}
+
+/* V16: the approved 16:9 illustrations have no embedded UI.
+   Keep the title, live progress and studio badge above the artwork. */
+.loading.loading-art {
+  background: radial-gradient(ellipse at 50% 32%,#68472d 0%,#2b1d16 64%,#170e0a 100%);
+}
+.loading-art .loading-bg { z-index: 0; object-fit: cover; }
+.loading-art .loading-logo {
+  position: absolute; z-index: 2; pointer-events: none;
+  width: 43%; height: auto; top: 4.2%; left: 50%; transform: translateX(-50%);
+  filter: drop-shadow(0 3px 4px rgba(37,13,9,.5));
+}
+.loading-art .loading-bar {
+  position: absolute; z-index: 3; left: 50%; top: 90.3%;
+  transform: translateX(-50%); width: 37%; height: 5.5%;
+  border: 3px solid #dca75d; border-radius: 8px; overflow: hidden;
+  background: linear-gradient(#1b101c,#392335 55%,#211222);
+  box-shadow: 0 0 0 2px #4e2918, 0 2px 6px #000b, inset 0 0 0 1px #fff1bd44;
+}
+.loading-art .loading-bar i {
+  display:block; height:100%; width:0;
+  background:linear-gradient(#e08a23 4%,#fffda5 14%,#ffda48 28%,#ffb126 55%,#b45b07 96%);
+  box-shadow:inset -2px 0 #fff8ac;
+}
+.loading-art .loading-bar .load-label {
+  color:#fffce3; font:bold 18px Arial,sans-serif; text-shadow:0 2px 2px #351200;
+  -webkit-text-stroke:3px #44200d; paint-order:stroke fill;
+}
+.loading-art .studio-mark { z-index:3; }

@@ -3035,7 +3035,7 @@
     const name = 'sk_' + u.key + '_' + (i + 1);
     return ART.FX_NAMES.indexOf(name) >= 0 ? ART.fxUrl(name) : '';
   }
-  function preloadSkillIcons(units) {
+  function preloadSkillIcons(units, onProgress) {
     const urls = new Set();
     units.forEach(u => {
       if (!u.skills) return;
@@ -3049,9 +3049,15 @@
         if (s.melee) urls.add('assets/ui/w_' + u.key + '.webp');
       });
     });
+    let settled=0;
+    if(!urls.size&&onProgress)onProgress(1);
     return Promise.all(Array.from(urls).map(src => new Promise(resolve => {
       const img = new Image();
-      const done = () => { clearTimeout(timer); img.onload = img.onerror = null; resolve(); };
+      let finished=false;
+      const done = () => {
+        if(finished)return;finished=true;clearTimeout(timer);img.onload=img.onerror=null;
+        settled++;if(onProgress)onProgress(settled/urls.size);resolve();
+      };
       const timer = setTimeout(done, 4000);
       img.onload = img.onerror = done;
       img.src = src;
@@ -3117,8 +3123,17 @@
     const C = MB.CHAPTERS[ctx.ch - 1], b = recovered?recovered.b:ctx.type === 'ev' ? MB.createEventBattle(save, ctx.run) : ctx.session ? MB.clanSessionBattle(ctx.session) : MB.createBattle(save, fighters, ctx.enemies);
     if(ctx.type==='abyss')ctx=recovered.ctx;
     if(ctx.training)b.pet=null; // keep first tutorial flow unchanged
-    ui.innerHTML = '<div class="loading"><img class="loading-bg" src="assets/ui/loading_screen.webp?v=18807" alt=""><div class="bar"><i style="width:30%"></i><div class="load-label">' + T('Подготовка боя...', 'Preparing battle...') + '</div></div><img class="studio-mark" src="assets/ui/alex-leader-games.webp" alt="Alex Leader Games"></div>';
-    return preloadSkillIcons(b.units).then(() => {
+    const loadingScreen=window.MBLoadingArt.show(ui,'battle',T('Подготовка боя…','Preparing battle…'));
+    let iconProgress=0,artProgress=0;
+    // Show completion only when both actual preparation and the viewing interval have finished.
+    const battleLoadProgress=()=>window.MBLoadingArt.update(loadingScreen,Math.min(iconProgress,artProgress)===1?1:Math.min(.99,iconProgress,artProgress));
+    return Promise.all([
+      preloadSkillIcons(b.units,p=>{iconProgress=p;battleLoadProgress();}),
+      window.MBLoadingArt.waitForBattleArt(loadingScreen,p=>{artProgress=p;battleLoadProgress();})
+    ]).then(async () => {
+      // The session overlay remains authoritative during the new viewing interval.
+      while (sessionBlocked() && activeSession?.state?.status==='uncertain') await new Promise(resolve=>setTimeout(resolve,200));
+      if (sessionBlocked()) return;
       if (ctx.training && (!trainingStarting || trainingOwner !== ctx || save._tutorialAttempt?.id !== ctx.trainingId)) { if (trainingOwner === ctx) { trainingStarting = false; trainingOwner = null; } return; }
       const BGS = MB.CHAPTERS.map(c => c.bg);
       const cleared = isBattleCleared(ctx);
@@ -6932,7 +6947,8 @@
 cv.addEventListener('click', onCanvas); cv.addEventListener('pointerdown', onDown); cv.addEventListener('pointermove', onMove); cv.addEventListener('pointerup', onUp); cv.addEventListener('pointercancel', onUp); cv.addEventListener('wheel', onWheel, { passive: false });
     const pkb = window.PKBAUTH;
     if (pkb && pkb.expected) {
-      ui.innerHTML = '<div class="loading"><div class="load-label">Подключение к аккаунту Пикабу…</div></div>';
+      const authLoading=window.MBLoadingArt.show(ui,'startup','');
+      authLoading.label.textContent='Подключение к аккаунту Пикабу…';
       await pkb.ready;
       if (!pkb.key && !pkb.guest) {
         ui.innerHTML = '<div class="loading"><div class="load-label">Не удалось подтвердить аккаунт Пикабу. Прогресс не изменён. <button id="pkbRetry">Повторить</button></div></div>';
@@ -7012,8 +7028,9 @@ cv.addEventListener('click', onCanvas); cv.addEventListener('pointerdown', onDow
     ['pointerdown', 'keydown'].forEach(evName => window.addEventListener(evName, () => MUSIC.resumeOnGesture(), { once: true })); if (MB.net && typeof MB.net.attachContext === 'function') MB.net.attachContext(save, persist);
     if (DEV_DEBUG && (['#nointro', '#battle', '#heroes', '#coliseum', '#clans', '#clanhall', '#lair'].indexOf(location.hash) >= 0 || location.hash.indexOf('#fgeditor') === 0)) { save.seenIntro = true; const w = MB.weekInfo(new Date()); save.daily = { week: w.week, claimed: [true, true, true, true, true, true, true] }; }
     // 1) Сначала показываем экран загрузки и ждём его картинку — только потом ART.load
-    ui.innerHTML = '<div class="loading"><img class="loading-bg" src="assets/ui/loading_screen.webp?v=18807" alt="" fetchpriority="high" decoding="sync"><div class="bar"><i id="ld" style="width:0"></i><div class="load-label">0%</div></div><img class="studio-mark" src="assets/ui/alex-leader-games.webp" alt="Alex Leader Games"></div>';
-    applyUILang();
+    // No translation pass over the already-localized loader: it would replace its DOM nodes.
+    const loadingScreen=window.MBLoadingArt.show(ui,'startup','');
+    syncGuideStage();
     // Account-specific notice; its independent storage is never part of save/cloud writes.
     window.MBNewYearAnnouncement?.install({
       getApiUrl:()=>MB.net.config.apiUrl,
@@ -7037,11 +7054,7 @@ cv.addEventListener('click', onCanvas); cv.addEventListener('pointerdown', onDow
         vkpClaimPending();
       });
       const topCh = (typeof MB.topChapter === 'function') ? MB.topChapter(save) : 1;
-      ART.load(p => { const b = $('#ld'); if (b) {
-          const value = Math.round(p * 100) + '%';
-          b.style.width = value;
-          b.nextElementSibling.textContent = value;
-        } }, { unlocked: save.unlocked || ['viking', 'knight'], topChapter: Math.max(1, topCh || 1) }).then(() => {
+      ART.load(p => window.MBLoadingArt.update(loadingScreen,p), { unlocked: save.unlocked || ['viking', 'knight'], topChapter: Math.max(1, topCh || 1) }).then(() => {
         gameAssetsReady = true; showHub(); resumeTrainingPrep(); requestAnimationFrame(frame);
         if(iceRecoveryMessage){toast(iceRecoveryMessage);iceRecoveryMessage='';}
         if (window.PikabuSDK && typeof window.PikabuSDK.gameStarted === 'function') {
@@ -7057,13 +7070,7 @@ cv.addEventListener('click', onCanvas); cv.addEventListener('pointerdown', onDow
         else if (location.hash.indexOf('#fgeditor') === 0) { save.seenIntro = true; showFgEditor(location.hash.split('-')[1] || 'fon_polyana'); }
       });
     };
-    const bgImg = ui.querySelector('.loading-bg');
-    if (bgImg && !bgImg.complete) {
-      bgImg.addEventListener('load', startAssetLoad, { once: true });
-      bgImg.addEventListener('error', startAssetLoad, { once: true });
-    } else {
-      startAssetLoad();
-    }
+    window.MBLoadingArt.waitForArt(loadingScreen,2000).then(startAssetLoad);
   });
   MB.lang = () => I18N.lang;                                   // язык интерфейса для обучения (tutorial.js)
   if(DEV_DEBUG) MB.debug = { get save() { return save; }, set save(s) { save = s; persist(); }, hub: showHub, get bv() { return BV; }, clock: clock };

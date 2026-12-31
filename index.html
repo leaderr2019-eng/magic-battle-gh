@@ -5,13 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Heroes of Astoria — Magic Battle</title>
 <!-- Сначала экран загрузки — до спрайтов и скриптов UI -->
-<link rel="preload" as="image" href="assets/ui/loading_screen.webp?v=18807" type="image/webp" fetchpriority="high">
+<link id="astoria-loading-preload" rel="preload" as="image" href="assets/loading/07-lich.webp?v=18826-loading-art" type="image/webp" fetchpriority="high">
+<script src="js/loading-art.js?v=18826-loading-art"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Fira+Sans:wght@500;600;700;800;900&family=Lilita+One&display=swap" rel="stylesheet">
 <!-- соединение с API поднимаем заранее -->
 <link rel="preconnect" href="https://magic-battle-server.onrender.com" crossorigin>
-<link rel="stylesheet" href="style.css?v=18824-ny-announcement">
+<link rel="stylesheet" href="style.css?v=18826-loading-art">
 </head>
 <body>
 <div id="stage">
@@ -19,6 +20,17 @@
   <div id="ui"></div>
   <div id="modal"></div>
 </div>
+<script>
+  // Initial fit before the platform SDKs and full UI initialize.
+  (function () {
+    const st = document.getElementById('stage');
+    const k = Math.min(window.innerWidth / 1280, window.innerHeight / 720);
+    st.style.transformOrigin = 'center center';
+    st.style.left = st.style.top = '50%';
+    st.style.transform = 'translate(-50%, -50%) scale(' + k + ')';
+    window.MBLoadingArt.show(document.getElementById('ui'),'startup','');
+  })();
+</script>
 <script>
   window.MB_NET_CONFIG = {
     mode: 'remote',
@@ -141,6 +153,6 @@
 <script src="js/new-year-promo.js?v=3"></script>
 <script src="js/new-year-announcement.js?v=1"></script>
 <script src="js/pikabu-purchases.js?v=18821-monetization"></script>
-<script src="js/ui.js?v=18825-profile-skins"></script>
+<script src="js/ui.js?v=18826-loading-art"></script>
 </body>
 </html>
