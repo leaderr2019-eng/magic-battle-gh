@@ -5714,7 +5714,7 @@
         if (!p) { toast('Профиль не найден'); return; }
         const heroes = (p.unlocked || []).map(k => {
           const heroLvl = (p.heroLevels && p.heroLevels[k]) || 1;
-          return '<div style="display:inline-block;margin:6px;text-align:center;vertical-align:top">' + pt(k, '', '<b>' + heroLvl + '</b>', 56, id === save.playerId ? undefined : MB.publicAvatarSkin(p,k)) + '<br><span style="font-size:12px">' + heroLoc(k, 'name') + '</span></div>';
+          return '<div style="display:inline-block;margin:6px;text-align:center;vertical-align:top">' + pt(k, '', '<b>' + heroLvl + '</b>', 56, id === save.playerId ? MB.ownedActiveSkin(save,k) : MB.publicHeroSkin(p,k)) + '<br><span style="font-size:12px">' + heroLoc(k, 'name') + '</span></div>';
         }).join('');
         openModal('<div class="panel win" style="width:420px;position:relative"><button class="x" data-act="close">✕</button><h2 class="out">' + esc(p.name || 'Игрок') + '</h2><div class="paper" style="text-align:center">' +
           '<div style="margin-bottom:8px">' + abyssPortrait(MB.publicAvatarHero(p),frameOf(p),'<b>'+(p.level||1)+'</b>',frameOf(p)?92:64,MB.publicAvatarSkin(p)) + '</div>'+(frameOf(p)?'<p class="abyss-profile-title">'+abyssTitleIcon(frameOf(p))+frameLabel(frameOf(p))+'</p>':'') +

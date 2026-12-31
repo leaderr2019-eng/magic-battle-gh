@@ -1,0 +1,14 @@
+'use strict';
+const assert=require('node:assert/strict');
+const MB=require('../js/core.js');
+const p={avatar:'knight',avatarSkin:'knight_leg',heroSkins:{viking:'viking_leg',knight:'knight_leg'}};
+assert.equal(MB.publicHeroSkin(p,'viking'),'viking_leg');
+assert.equal(MB.publicHeroSkin(p,'knight'),'knight_leg');
+assert.equal(MB.publicHeroSkin({...p,heroSkins:{}},'viking'),null);
+assert.equal(MB.publicHeroSkin({...p,heroSkins:{}},'knight'),null);
+assert.equal(MB.publicHeroSkin({...p,heroSkins:{viking:'knight_leg'}},'viking'),null);
+assert.equal(MB.publicHeroSkin({avatar:'knight',avatarSkin:'knight_leg'},'viking'),null);
+assert.equal(MB.publicHeroSkin({avatar:'knight',avatarSkin:'knight_leg'},'knight'),'knight_leg');
+assert.equal(MB.publicHeroSkin({...p,heroSkins:{viking:'https://example.test/x'}},'viking'),null);
+assert.equal(MB.ownedActiveSkin({unlocked:['viking','knight'],skins:{viking:'viking_leg'},skinUse:{}},'viking'),null);
+console.log('Public profile skin regression: 9 assertions passed');
