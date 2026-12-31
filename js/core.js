@@ -221,6 +221,12 @@
   };
   MB.publicAvatarHero = p => MB.HERO_ORDER.includes(p?.avatar) ? p.avatar : 'viking';
   MB.publicAvatarSkin = (p, hero = p?.avatar) => hero === p?.avatar ? MB.validAvatarSkin(hero, p?.avatarSkin) : null;
+  // Detailed profiles carry an explicit map, even when no skin is equipped. Missing maps are legacy API responses.
+  MB.publicHeroSkin = (p, hero) => {
+    const skins = p?.heroSkins;
+    if (skins && typeof skins === 'object' && !Array.isArray(skins)) return MB.validAvatarSkin(hero, Object.hasOwn(skins, hero) ? skins[hero] : null);
+    return MB.publicAvatarSkin(p, hero);
+  };
   MB.avatarAppearance = s => { const avatar = MB.avatarHero(s); return { avatar, avatarSkin: MB.ownedActiveSkin(s, avatar) }; };
 
 
