@@ -2416,7 +2416,11 @@
     const loot=bv.abyssLoot||{gems:0,energy:0,items:[]};
     const rewardSummary=abyssResultLoot(loot);
 
-    openModal('<div class="panel win abyss-modal" style="width:650px"><h2 class="out">'+(complete?'Бездна покорена!':expired?'Сезон завершён':bv.abyssSaveError?'Ошибка сохранения':'Забег завершён')+'</h2><div class="paper abyss-result"><h3>Пройдено за забег: '+(bv.abyssCleared||0)+'</h3><p>Покорено в текущем месяце: '+a.depth+'/100</p><p>'+(expired?'Начался новый месяц. Уже полученные награды остаются.':bv.abyssSaveError?'Последняя награда не сохранена. Предыдущий прогресс сохранён.':'Награды за пройденные глубины сохранены.')+'</p>'+rewardSummary+(complete?'<p>Сезонные награды получены. Повторные забеги доступны по лимиту.</p>':AB.attempts(save)?'<p>Новая бесплатная попытка доступна.</p>':'<p>Следующая бесплатная попытка в 00:00 UTC. Повторных забегов: '+AB.paidLeft(save)+'/10.</p>')+(complete&&abyssOwnTitle()?'<p><b>'+AB.TITLE+'</b></p>':'')+'</div><div class="foot"><button class="btn green" data-act="abyss">В Бездну</button><button class="btn" data-act="abysshub">В лагерь</button></div></div>');
+    openModal('<div class="panel win abyss-modal" style="width:650px"><h2 class="out">'+(complete?'Бездна покорена!':expired?'Сезон завершён':bv.abyssSaveError?'Ошибка сохранения':'Забег завершён')+'</h2><div class="paper abyss-result"><h3>Пройдено за забег: '+(bv.abyssCleared||0)+'</h3><p>Покорено в текущем месяце: '+a.depth+'/100</p><p>'+(expired?'Начался новый месяц. Уже полученные награды остаются.':bv.abyssSaveError?'Последняя награда не сохранена. Предыдущий прогресс сохранён.':'Награды за пройденные глубины сохранены.')+'</p>'+rewardSummary+(complete?'<p>Сезонные награды получены. Повторные забеги доступны по лимиту.</p>':AB.attempts(save)?'<p>Новая бесплатная попытка доступна.</p>':'<p>Следующая бесплатная попытка в 00:00 UTC. Повторных забегов: '+AB.paidLeft(save)+'/10.</p>')+(complete&&abyssOwnTitle()?'<p><b>'+AB.TITLE+'</b></p>':'')+'</div><div class="foot"><button class="btn green" data-act="abyssreturn">В Бездну</button><button class="btn" data-act="abysshub">В лагерь</button></div></div>');
+  }
+  function abyssReturn(){
+    // A completed run is already settled. Return to its menu, not the hub portal.
+    if(BV?.ctx.type==='abyss'&&BV.abyssFinished)showAbyss(true);
   }
   function abyssPause(bv){
     bv.skipping=true;if(bv.waiting)bv.waiting.cancel();
@@ -5497,7 +5501,7 @@
     newyearbuy:()=>{const stage=newYearConfirmStage;newYearConfirmStage=null;if(stage!==null)nyClaim(false,stage);},
     newyearretry:()=>nyClaim(true),
 
-    abyss:enterAbyss,abysscomic:()=>abyssComicOpen(false),abysscomicprev:()=>abyssComicMove(-1),abysscomicnext:()=>abyssComicMove(1),abysscomicfinish:abyssComicFinish,abysshub:()=>{closeModal();showHub();},abysschestnext:d=>abyssChestNext(d.id),
+    abyss:enterAbyss,abyssreturn:abyssReturn,abysscomic:()=>abyssComicOpen(false),abysscomicprev:()=>abyssComicMove(-1),abysscomicnext:()=>abyssComicMove(1),abysscomicfinish:abyssComicFinish,abysshub:()=>{closeModal();showHub();},abysschestnext:d=>abyssChestNext(d.id),
     abyssenemy:d=>abyssEnemy(+d.i),
     abysscurrent:()=>showAbyss(true),
     abysspick:d=>{if(AB.recoverable(save)){toast('Состав сохранённого забега изменить нельзя');return;}const k=d.k;if(!AB.available(save,k))return;const ks=AB.team(save);if(ks.includes(k)){if(ks.length===1){toast('Оставьте хотя бы одного героя');return;}ks.splice(ks.indexOf(k),1);}else if(ks.length<3)ks.push(k);else{toast('Сначала уберите одного героя');return;}AB.chooseTeam(save,ks);showAbyss();},
