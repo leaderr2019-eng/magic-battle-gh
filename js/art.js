@@ -20,7 +20,7 @@
     const base = { ...m, ax: o.ax != null ? o.ax : m.ax, ay: o.ay != null ? o.ay : m.ay, s: o.s != null ? o.s : m.s };
     const tuned = SG.resolve({[k]:base}, k, ABYSS_TUNE);
     cache[k] = { img: im, ...tuned };
-    im.src = 'assets/sprites/' + k + '.webp' + (k === 'boar_special' ? '?v=18828-boar-special-original' : '');
+    im.src = 'assets/sprites/' + k + '.webp' + (k === 'boar_special' ? '?v=18829-boar-special-4dd050b5' : '');
     return im;
   }
   function putBg(k) {
