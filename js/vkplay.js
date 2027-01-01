@@ -22,7 +22,10 @@
     try {
       const res = await fetch(cfgOf().apiUrl + '/auth/vkplay', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ uid: VKP.uid, hash: VKP.hash }) });
       const d = await res.json();
-      if (res.ok && d && d.key) { VKP.key = d.key; VKP.playerId = d.playerId; }
+      if (res.ok && d && d.key && d.playerId === 'vkp_' + VKP.uid) {
+        VKP.key = d.key; VKP.playerId = d.playerId;
+        root.dispatchEvent(new CustomEvent('mb-vkp-authenticated'));
+      }
       else console.warn('[vkp] /auth/vkplay', res.status, d && d.error);
     } catch (e) { console.warn('[vkp] auth failed', e); }
   }

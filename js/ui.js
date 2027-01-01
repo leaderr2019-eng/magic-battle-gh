@@ -402,7 +402,8 @@
     try { const st = sdkStorage(); if (st) Promise.resolve(st.set('save', data)).catch(() => {}); } catch (e) { /* SDK недоступен */ }
   }
   const activeSession=window.MBActiveSession;
-  const sessionBlocked=()=>!!activeSession?.blocked();
+  let vkIdentityChanged=false;
+  const sessionBlocked=()=>vkIdentityChanged||!!activeSession?.blocked();
   const sessionPilot=()=>!!activeSession?.isPilot();
   // Overlay is outside the VK canvas compositor and captures all gameplay input.
   let sessionOverlay=null;
@@ -617,6 +618,8 @@
   function applyRemoteSave(remote, source, opts) {
     if(sessionBlocked())return false;
     opts = opts || {};
+    const vk=window.VKP;
+    if(vk?.key && ((remote?.playerId && remote.playerId!==vk.playerId) || (opts.identity && opts.identity.id!==vk.playerId)))return false;
     let n = null;
     try { n = normalizeLoaded(JSON.parse(JSON.stringify(remote))); } catch (e) { n = null; }
     if (!n) return false;
@@ -6959,7 +6962,44 @@ cv.addEventListener('click', onCanvas); cv.addEventListener('pointerdown', onDow
         $('#pkbRetry').onclick = () => location.reload(); return;
       }
     }
+    // Do not load/attach local progress under a different authenticated VK Play identity.
+    if(!pkb?.expected && window.VKP){
+      await window.VKP.ready;
+      if(window.VKP.active && window.VKP.loginStatus>0 && !window.VKP.key){
+        vkIdentityChanged=true;
+        sessionNotice('Подключение к VK Play','Не удалось подтвердить аккаунт. Прогресс не изменён.',()=>location.reload(),'Повторить');
+        return;
+      }
+    }
     save = loadSave();
+    if(!pkb?.expected && window.VKP?.key){
+      try{
+        save=await MB.net.prepareVkPlayAccount(save,{
+          backup:(id,snapshot)=>{
+            const key=SAVE_KEY+'_vkplay_backup_'+id;
+            const prior=localStorage.getItem(key), raw=JSON.stringify(snapshot);
+            if(prior&&prior!==raw)localStorage.setItem(key+'_'+Date.now(),prior);
+            localStorage.setItem(key,raw);
+          },
+          readBackup:id=>{try{return normalizeLoaded(JSON.parse(localStorage.getItem(SAVE_KEY+'_vkplay_backup_'+id)));}catch(e){return null;}},
+          fresh:()=>MBExperience.newGuidedSave(MB),
+          normalize:normalizeLoaded
+        });
+      }catch(e){
+        vkIdentityChanged=true;
+        sessionNotice('Облачное сохранение VK Play','Не удалось безопасно загрузить аккаунт. Старое сохранение не изменено.',()=>location.reload(),'Повторить');
+        return;
+      }
+    }
+    // A delayed SDK reply or account change must stop gameplay/network writes rather than relabel a save.
+    const checkVkIdentity=()=>{
+      if(pkb?.expected || !window.VKP?.key || !save?.playerId || save.playerId===window.VKP.playerId)return;
+      vkIdentityChanged=true;clearTimeout(persistTimer);persistTimer=0;MB.net?.stopSessionNetwork?.();
+      sessionNotice('Аккаунт VK Play изменился','Чтобы не смешивать прогресс разных аккаунтов, откройте игру заново.',()=>location.reload(),'Загрузить аккаунт');
+    };
+    window.addEventListener('mb-vkp-authenticated',checkVkIdentity);
+    checkVkIdentity();
+    if(vkIdentityChanged)return;
     if (pkb && pkb.key && save.playerId && save.playerId !== pkb.id) {
       try { localStorage.setItem(SAVE_KEY + '_backup_' + save.playerId, JSON.stringify(save)); } catch(e) { ui.textContent='Не удалось создать резервную копию. Перезагрузите игру.'; return; }
       save = MBExperience.newGuidedSave(MB);
@@ -7053,6 +7093,7 @@ cv.addEventListener('click', onCanvas); cv.addEventListener('pointerdown', onDow
     const startAssetLoad = () => {
       // аккаунт VK Play (если открыты на платформе) должен быть известен до привязки облака и рейтинга
       Promise.all([window.VKP ? window.VKP.ready : null, window.VKG ? window.VKG.ready : null, window.PKBAUTH ? window.PKBAUTH.ready : null]).then(() => {
+        checkVkIdentity();if(vkIdentityChanged)return;
         if (MB.net && typeof MB.net.attachContext === 'function') MB.net.attachContext(save, persist);
         bootNetwork();
         vkpClaimPending();

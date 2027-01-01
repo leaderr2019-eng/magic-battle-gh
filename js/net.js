@@ -72,7 +72,7 @@
     // VK Play: аккаунт платформы (js/vkplay.js). id вида vkp_<uid> одинаков на всех устройствах игрока.
     try {
       const v = root.VKP;
-      if (v && v.uid) return { id: 'vkp_' + v.uid, name: sanitizeName(v.nick || ''), avatar: v.avatar || '', source: 'sdk' };
+      if (v && v.key && v.playerId === 'vkp_' + v.uid) return { id: v.playerId, name: sanitizeName(v.nick || ''), avatar: v.avatar || '', source: 'sdk' };
     } catch (e) { /* */ }
     // VK Games: аккаунт ВКонтакте (js/vkgames.js), подтверждён сервером по подписи параметров запуска. id вида vk_<uid>.
     try {
@@ -192,11 +192,42 @@
     return true;
   }
 
+  // On a confirmed VK Play identity change, never relabel another platform account's save.
+  // The UI performs this before any network/cloud activity and supplies storage/normalization.
+  async function prepareVkPlayAccount(save, hooks) {
+    const vk = root.VKP;
+    if (!vk?.key || vk.playerId !== 'vkp_' + vk.uid) return save;
+    const id = vk.playerId, key = vk.key;
+    if (save.playerId === id) return Object.assign(save, {cloudKey: key, authSource: 'platform', authVerified: true});
+    const previous = save.playerId;
+    if (previous) hooks.backup(previous, save);
+    // Do not upload until the target account's existing cloud state has been checked.
+    const remote = await cloudGet(id, key);
+    let next;
+    if (remote.found) {
+      if (!remote.data || (remote.data.playerId && remote.data.playerId !== id)) throw Error('vkplay_save_identity_mismatch');
+      next = hooks.normalize(remote.data);
+      if (!next) throw Error('vkplay_invalid_cloud_save');
+    } else {
+      if (previous && !isGuestId(previous)) {
+        const cached = hooks.readBackup(id);
+        next = cached && cached.playerId === id ? cached : hooks.fresh();
+      } else next = save; // preserve the intentional first guest-to-platform registration
+    }
+    if (root.VKP?.playerId !== id || root.VKP?.key !== key) throw Error('vkplay_account_changed');
+    Object.assign(next, { playerId: id, cloudKey: key, authSource: 'platform', authVerified: true });
+    if ((!next.name || next.name === 'Игрок') && vk.nick) next.name = sanitizeName(vk.nick);
+    return next;
+  }
+
   // Адаптер профиля игрока: SDK площадки → доверенный ID; иначе гость.
   function resolvePlayerProfile(save) {
     const v = validateAccount(save || {});
     if(session?.isPilot() && session.state.id!==v.id){session.revoke();throw Object.assign(new Error('session_account_changed'),{code:'session_account_changed'});}
     if (save) {
+      if (save.playerId && save.playerId !== v.id && !isGuestId(save.playerId) && (/^vkp_/.test(save.playerId) || /^vkp_/.test(v.id))) {
+        throw Object.assign(new Error('vkplay_account_changed'), {code:'vkplay_account_changed'});
+      }
       // Аккаунт VK Play: ключ выдаёт сервер и он одинаков на всех устройствах игрока (иначе прогресс не переходит между устройствами)
       if (platformKey(v.id)) save.cloudKey = platformKey(v.id);
       else if (!save.cloudKey) save.cloudKey = randomKey();
@@ -343,7 +374,7 @@
   // Ключ аккаунта, подтверждённого платформой: VK Play (VKP.key) или Пикабу (PKBAUTH.key)
   const platformKey = id => {
     if (!id) return '';
-    const pa = platAcct(id); if (pa && pa.key) return pa.key;
+    const pa = platAcct(id); if (pa && pa.key && (!isVkpId(id) || pa.playerId === String(id))) return pa.key;
     if (root.PKBAUTH && root.PKBAUTH.key && root.PKBAUTH.id === String(id)) return root.PKBAUTH.key;
     return '';
   };
@@ -397,6 +428,7 @@
       }
     }
     const rpa = platAcct(rid);
+    if (isVkpId(rid) && root.VKP?.key && root.VKP.playerId !== rid) throw Object.assign(new Error('vkplay_account_changed'), {code:'vkplay_account_changed'});
     if (rid && rpa && !(opts && opts.key !== undefined)) {
       if (!rpa.key) { try { await rpa.ready; } catch (e) { /* */ } }
       if (rpa.key) opts = Object.assign({}, opts, { key: rpa.key });   // для платформенного аккаунта (VK Play / VK Games) — всегда ключ, выданный сервером
@@ -728,6 +760,7 @@
     config: cfg,
     isRemote: isRemoteEnabled,
     getPlayerProfile: resolvePlayerProfile,
+    prepareVkPlayAccount,
     /** Проверка подлинности текущего/переданного аккаунта */
     validateAccount: validateAccount,
     /** Аккаунт подтверждён площадкой (SDK) */
