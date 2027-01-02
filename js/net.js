@@ -544,7 +544,7 @@
         if(!r.powerCards||(r.powerCardsPilot!==true&&r.powerCardsEnabled!==true)||!Number.isSafeInteger(r.powerCardsGems))throw Error('power_cards_unconfirmed');
         save._powerCards=r.powerCards;save.gems=r.powerCardsGems;
       }
-      if(Object.hasOwn(r,'powerCards')&&r.powerCardsEnabled===true)cardSnapshot(save,{_powerCards:r.powerCards,_powerCardsSpendRev:r.powerCardsSpendRev});
+      if(Object.prototype.hasOwnProperty.call(r,'powerCards')&&r.powerCardsEnabled===true)cardSnapshot(save,{_powerCards:r.powerCards,_powerCardsSpendRev:r.powerCardsSpendRev});
       CLOUD.rev = r.rev; CLOUD.score = r.score; CLOUD.lastOkAt = Date.now(); CLOUD.lastPushAt = Date.now(); CLOUD.state = 'ok'; CLOUD.lastError = null; CLOUD.dirty = !!(session?.isPilot() && CLOUD.changeSeq!==sentSeq);
       return true;
     } catch (e) {
@@ -626,7 +626,7 @@
       const r=await api('PUT','/saves/'+encodeURIComponent(save.playerId),{data:cloudBlob(save),score:progressScore(save),baseRev:0,force:false},{key:effKey(save),timeoutMs:40000,retries:0});
       if(!r?.ok||!Number.isSafeInteger(r.rev)||r.rev<1)throw Error('session_initial_save_failed');
       cardCapability(save.playerId,r);
-      if(Object.hasOwn(r,'powerCards')&&r.powerCardsEnabled===true)cardSnapshot(save,{_powerCards:r.powerCards,_powerCardsSpendRev:r.powerCardsSpendRev});
+      if(Object.prototype.hasOwnProperty.call(r,'powerCards')&&r.powerCardsEnabled===true)cardSnapshot(save,{_powerCards:r.powerCards,_powerCardsSpendRev:r.powerCardsSpendRev});
       CLOUD.rev=r.rev;CLOUD.score=r.score;CLOUD.state='ok';CLOUD.primed=true;CLOUD.lastOkAt=Date.now();
     },
     // Lock the ordinary saving pipeline BEFORE changing the attempt/reward journal.

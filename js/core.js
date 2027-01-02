@@ -224,7 +224,7 @@
   // Detailed profiles carry an explicit map, even when no skin is equipped. Missing maps are legacy API responses.
   MB.publicHeroSkin = (p, hero) => {
     const skins = p?.heroSkins;
-    if (skins && typeof skins === 'object' && !Array.isArray(skins)) return MB.validAvatarSkin(hero, Object.hasOwn(skins, hero) ? skins[hero] : null);
+    if (skins && typeof skins === 'object' && !Array.isArray(skins)) return MB.validAvatarSkin(hero, Object.prototype.hasOwnProperty.call(skins, hero) ? skins[hero] : null);
     return MB.publicAvatarSkin(p, hero);
   };
   MB.avatarAppearance = s => { const avatar = MB.avatarHero(s); return { avatar, avatarSkin: MB.ownedActiveSkin(s, avatar) }; };
