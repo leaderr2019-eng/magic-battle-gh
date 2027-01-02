@@ -1120,6 +1120,7 @@
   }, 250);
   function openModal(html) { modal.innerHTML = HT(html); modal.classList.add('on'); SFX.play('ui_open', 0.65); }
   function closeModal(startingBattle = false) {
+    if(modal?.querySelector('.pc-drop-modal')&&pcEnabled()&&PC.state(save).pendingReveal)return;
     const wasOpen = modal && modal.classList.contains('on');
     modal.classList.remove('on'); modal.innerHTML = '';
     // A next-level preparation is still part of the current musical battle sequence.
@@ -2032,7 +2033,9 @@
   window.__skipVkPlayTutorial = skipVkPlayTutorial;
   let bestiaryTab='all';
   function bestiaryMenuButton(){
-    return '<button class="btn copper hb bestiary-menu-btn" data-act="bestiary" aria-label="Бестиарий" title="Бестиарий"><img class="mb-ic" src="assets/ui/bestiary_book.webp" alt=""></button>';
+    const enabled=pcVisible(),name=enabled?T('Энциклопедия','Encyclopedia'):T('Бестиарий','Bestiary');
+    const n=enabled?PC.state(save).unread.length:0,label=name+(n?' · '+T('Новые карточки: ','New cards: ')+n:'');
+    return '<button class="btn copper hb bestiary-menu-btn" data-act="bestiary" aria-label="'+esc(label)+'" title="'+esc(label)+'"><img class="mb-ic" src="assets/ui/bestiary_book.webp" alt="">'+(n?'<span class="dot pc-book-dot" aria-hidden="true">'+n+'</span>':'')+'</button>';
   }
   function bestiaryTrack(bv){
     const BB=window.MBBestiary;
@@ -2040,22 +2043,55 @@
     // A defeat entry grants no items or currency, and repeated scans are idempotent.
     try{persistTraining();}catch(e){persist();}
   }
-  function showBestiary(tab='all'){
+  // The encyclopedia reads the existing card save; it never grants or equips cards.
+  function pcBookContent(){
+    const q=PC.state(save),owned=new Set(q.owned),entries=PC.CATALOG.filter(c=>owned.has(c.id));
+    const cards=entries.map(c=>'<button type="button" class="pc-book-card" data-act="pcbookcard" data-id="'+esc(c.id)+'" aria-label="'+esc(heroLoc(c.hero,'name')+' · '+pcTitle(c))+'"><img loading="lazy" decoding="async" src="'+esc(c.art)+'" alt=""><b>'+esc(heroLoc(c.hero,'name'))+'</b><small>'+esc(pcTitle(c))+'</small></button>').join('');
+    const header='<header class="bestiary-header"><div><h2>'+T('Карточки силы','Power cards')+'</h2><p>'+T('Ваша коллекция полученных карточек','Your collected power cards')+'</p></div></header>';
+    const empty='<div class="bestiary-empty"><b>'+T('Карточек пока нет','No cards yet')+'</b></div>';
+    return header+'<div class="bestiary-scroll pc-book-scroll" tabindex="0" aria-label="'+T('Полученные карточки силы','Collected power cards')+'">'+(cards?'<div class="pc-book-grid">'+cards+'</div>':empty)+'</div>';
+  }
+  function showPCBookCard(id){
+    if(!pcVisible()||bestiaryTab!=='cards'||!PC.state(save).owned.includes(id))return;
+    const c=PC.BY_ID[id];if(!c)return;
+    openModal('<div class="panel win pc-book-detail"><button class="x" data-act="close" aria-label="'+T('Закрыть','Close')+'">✕</button><h2 class="out">'+esc(heroLoc(c.hero,'name'))+'</h2><img class="pc-book-detail-art" src="'+esc(c.art)+'" alt="'+esc(pcTitle(c))+'"><b>'+esc(pcTitle(c))+'</b><p>'+esc(pcDescription(c))+'</p><div class="foot"><button class="btn green" data-act="close">'+T('Готово','Done')+'</button></div></div>');
+  }
+  async function showBestiary(tab='all'){
     if(!save.bosses?.[1]){toast('Бестиарий откроется после прохождения первой главы');return;}
     if(guideStage()<1||!window.MBBestiary)return;
-    const BB=window.MBBestiary;
-    bestiaryTab='all';
-    if(BB.migrate(save)){try{persistTraining();}catch(e){persist();}}
+    const BB=window.MBBestiary,withPC=pcVisible();
+    bestiaryTab=withPC&&tab==='cards'?'cards':'all';
     closeModal();scene={mode:'menu',bg:'fon_menu'};BV=null;MUSIC.sync('menu');clock.speed=1;
-    const entries=BB.filter(save,'all');
-    const cards=entries.map(e=>'<article class="bestiary-card '+(e.abyss?'from-abyss':'')+(e.boss?' is-boss':'')+'"><div class="bestiary-creature"><img loading="lazy" src="assets/sprites/'+esc(e.art)+'_idle.webp" alt="'+esc(e.name)+'"></div><div class="bestiary-card-copy"><div class="bestiary-region">'+esc(e.region)+(e.boss?' · Босс':'')+'</div><h3>'+esc(e.name)+'</h3><p>'+esc(e.lore)+'</p></div></article>').join('');
-    ui.innerHTML=topbar('Бестиарий','hub')+'<section class="bestiary-page"><header class="bestiary-header"><div><h2>Летопись Астории</h2><p>'+esc(BB.WORLD)+'</p></div></header><div class="bestiary-scroll" tabindex="0" aria-label="Побеждённые существа">'+(cards?'<div class="bestiary-grid">'+cards+'</div>':'<div class="bestiary-empty"><b>Пока нет записей</b><p>Победите существо в бою, чтобы его карточка появилась в летописи.</p></div>')+'</div></section>';
+    // Mark new cards as viewed only on the power-card page, never when
+    // opening the creature list or revealing the boss reward. Save atomically.
+    if(bestiaryTab==='cards'&&PC.state(save).unread.length)await pcStore({kind:'seen'});
+    const unread=withPC?PC.state(save).unread.length:0;
+    const tabs=withPC?'<nav class="bestiary-tabs" aria-label="'+T('Разделы энциклопедии','Encyclopedia sections')+'"><button class="btn small '+(bestiaryTab==='all'?'gold':'')+'" data-act="bestiarytab" data-k="all" aria-pressed="'+(bestiaryTab==='all')+'">'+T('Бестиарий','Bestiary')+'</button><button class="btn small '+(bestiaryTab==='cards'?'gold':'')+'" data-act="bestiarytab" data-k="cards" aria-pressed="'+(bestiaryTab==='cards')+'">'+T('Карточки силы','Power cards')+(unread?'<span class="pc-tab-dot" aria-label="'+T('Новые карточки: ','New cards: ')+unread+'">'+unread+'</span>':'')+'</button></nav>':'';
+    let content;
+    if(bestiaryTab==='cards')content=pcBookContent();
+    else{
+      if(BB.migrate(save)){try{persistTraining();}catch(e){persist();}}
+      const entries=BB.filter(save,'all');
+      const cards=entries.map(e=>'<article class="bestiary-card '+(e.abyss?'from-abyss':'')+(e.boss?' is-boss':'')+'"><div class="bestiary-creature"><img loading="lazy" src="assets/sprites/'+esc(e.art)+'_idle.webp" alt="'+esc(e.name)+'"></div><div class="bestiary-card-copy"><div class="bestiary-region">'+esc(e.region)+(e.boss?' · Босс':'')+'</div><h3>'+esc(e.name)+'</h3><p>'+esc(e.lore)+'</p></div></article>').join('');
+      content='<header class="bestiary-header"><div><h2>Летопись Астории</h2><p>'+esc(BB.WORLD)+'</p></div></header><div class="bestiary-scroll" tabindex="0" aria-label="Побеждённые существа">'+(cards?'<div class="bestiary-grid">'+cards+'</div>':'<div class="bestiary-empty"><b>Пока нет записей</b><p>Победите существо в бою, чтобы его карточка появилась в летописи.</p></div>')+'</div>';
+    }
+    ui.innerHTML=topbar(pcVisible()?T('Энциклопедия','Encyclopedia'):T('Бестиарий','Bestiary'),'hub')+'<section class="bestiary-page">'+tabs+content+'</section>';
     applyUILang();
     const list=ui.querySelector('.bestiary-scroll');if(!list)return;
     let y=null;
     list.addEventListener('touchstart',e=>{if(e.touches.length===1){y=e.touches[0].clientY;e.stopPropagation();}},{passive:true});
     list.addEventListener('touchmove',e=>{if(e.touches.length!==1||y===null){y=null;return;}const ny=e.touches[0].clientY,scale=list.getBoundingClientRect().height/list.clientHeight||1;list.scrollTop+=(y-ny)/scale;y=ny;e.preventDefault();e.stopPropagation();},{passive:false});
     for(const type of ['touchend','touchcancel'])list.addEventListener(type,()=>{y=null;});
+    if(bestiaryTab==='cards'){
+      // The stage dispatches touch/pen actions on pointerup. A swipe must not
+      // accidentally open a card underneath the touch point.
+      let down=null,suppress=false;
+      list.addEventListener('pointerdown',e=>{down={id:e.pointerId,x:e.clientX,y:e.clientY};suppress=false;});
+      list.addEventListener('pointermove',e=>{if(down?.id===e.pointerId&&Math.hypot(e.clientX-down.x,e.clientY-down.y)>8)suppress=true;});
+      list.addEventListener('pointerup',e=>{if(down?.id===e.pointerId&&Math.hypot(e.clientX-down.x,e.clientY-down.y)>8)suppress=true;down=null;if(suppress){e.preventDefault();e.stopImmediatePropagation();}});
+      list.addEventListener('pointercancel',()=>{down=null;suppress=true;});
+      list.addEventListener('click',e=>{if(suppress){suppress=false;e.preventDefault();e.stopImmediatePropagation();}},true);
+    }
   }
   const AB=window.MBAbyss;
   let abyssBusy=false,abyssStarting=false,abyssRefresh=null,abyssAlarm;
@@ -3550,6 +3586,7 @@
     return out;
   }
   async function finishBattle(bv) {
+    if(bv.pcSettled)return;
     if (bv.ctx.type === 'ev') { await eventDone(bv); return; }
     const c = bv.ctx, win = bv.b.result === 'win', C = MB.CHAPTERS[c.ch - 1], out = { sparks: 0, ore: 0, items: [], notes: [] };
     clock.speed = 1;
@@ -3602,7 +3639,17 @@
     out.xp = xp;
     MB.grantXp(save, partKeys, xp).forEach(u => out.notes.push(heroLoc(u.key, 'name') + T(' достиг ', ' reached level ') + u.to + T(' уровня!', '!')));
     if (bv.training) { settleTraining(c); bv.trainingCommitted = true; clearInterval(bv.trainingWatch); }
-    if (win) bv.cleared = true; persist(); showResult(bv, out, win);
+    if (win) bv.cleared = true;
+    if(win&&c.type==='boss'&&pcEnabled()&&PC.remaining(save).length&&!bv.pcSettled){
+      bv.pcSettled=true;
+      const before=PC.state(save).pendingReveal;
+      const ok=await pcStore({kind:'victory',chapter:c.ch});
+      if(sessionBlocked())return;
+      const id=ok&&PC.state(save).pendingReveal;
+      if(id&&id!==before&&PC.BY_ID[id]){showPCDrop(PC.BY_ID[id],()=>showResult(bv,out,win));}
+      else {persist();showResult(bv,out,win);}
+    }else{persist();showResult(bv,out,win);}
+
     } catch(e) {
       if (trainingSnapshot && !bv.trainingCommitted) { save = JSON.parse(trainingSnapshot); if(MB.net?.attachContext) MB.net.attachContext(save,persist); }
       throw e;
@@ -3671,18 +3718,140 @@
       else parent.insertAdjacentHTML('beforeend', countDot(points, portrait));
     } else if (dot) dot.remove();
   }
+  const PC=MB.PowerCards, PC_BACK='assets/power-cards/back.webp';
+  const pcEnabled=()=>!!PC&&MB.net?.cloud?.powerCardsEnabled(save)===true;
+  const pcVisible=()=>pcEnabled()&&PC.state(save).owned.length>0;
+  let pcViewHero='viking',pcViewSlot=0,pcDropRun=null,pcBusy=false;
+  const pcTitle=c=>c.label+' +'+c.bonus+'%';
+  function pcDescription(c){
+    const labels={hp:'Максимальное здоровье',atk:'Итоговая атака',def:'Итоговая защита',spd:'Скорость хода',dodge:'Шанс уклонения (п.п., максимум 60%)',crit:'Шанс критического удара (п.п., максимум 75%)',critDmg:'Множитель критического урона (п.п.)',block:'Шанс блока (п.п., максимум 60%)',pierce:'Пробивание защиты (п.п., максимум 80%)',ctrl:'Стойкость к контролю (п.п., максимум 80%)',stun:'Шанс дополнительного оглушения при атаке (п.п., максимум 50%)',heal:'Лечение и здоровье при воскрешении от умений',shield:'Объём щитов от умений',spec:'Урон специальных атак',lifesteal:'Дополнительный вампиризм от нанесённого здоровью урона (п.п.)',support:'Сила алхимических эффектов и яда (с учётом лимитов)'};
+    return labels[c.stat]||c.label;
+  }
+  async function pcStore(action){
+    if(!pcEnabled()||pcBusy)return false;
+    pcBusy=true;
+    try{
+      const current=save;
+      const ok=await MB.net.cloud.commitPowerCards(current,{...action,id:bossUuid()});
+      if(!ok||save!==current||sessionBlocked()){if(!sessionBlocked())toast('Не удалось подтвердить карточку. Проверьте подключение.');return false;}
+      persist();return true;
+    }finally{pcBusy=false;}
+  }
+  function pcSlots(k){
+    if(!pcVisible())return '';
+    const q=PC.state(save);
+    return '<div class="pc-slots" role="group" aria-label="Карточки героя">'+q.equipped[k].map((id,i)=>{
+      const locked=i>=q.slots[k], c=PC.BY_ID[id];
+      return '<button class="pc-slot '+(locked?'locked':c?'occupied':'empty')+'" data-act="pcslot" data-i="'+i+'" title="'+esc(locked?'Разблокировать за 100 изумрудов':c?pcTitle(c):'Выбрать карточку')+'" aria-label="Слот '+(i+1)+': '+esc(locked?'заблокирован':c?pcTitle(c):'свободен')+'">'+
+      (locked?'<span class="pc-slot-silhouette" aria-hidden="true"></span><span class="pc-lock">'+ic('lock')+'<small>100 '+ic('gem')+'</small></span>':c?'<img class="pc-slot-art" src="'+c.art+'" alt="">':'<span class="pc-slot-silhouette" aria-hidden="true"></span><span class="pc-plus" aria-hidden="true">+</span>')+'</button>';
+    }).join('')+'</div>';
+  }
+  function pcProgress(q){
+    const paused=!PC.remaining(save,q).length;
+    if(paused)return '<div class="pc-progress"><b>'+T('Все карты открытых героев получены','All unlocked hero cards collected')+'</b><div><span>'+T('Новые карты появятся после открытия новых героев.','More cards become available when you unlock new heroes.')+'</span></div></div>';
+    // Show the allowed window, not the hidden random target.
+    return '<div class="pc-progress"><div><b>'+T('Побед над боссами после последней карты','Boss victories since the last card')+'</b><span>'+q.winsSinceDrop+'</span></div><div><span>'+T('Интервал между карточками: 150–200 побед','Interval between cards: 150–200 victories')+'</span></div></div>';
+  }
+  function pcGearCards(k){
+    if(!pcVisible())return '';
+    return '<section class="pc-equip-cards" data-card-layout="aligned-v2.12">'+pcSlots(k)+'<div class="pc-equip-title"><b class="out">Карточки</b></div></section>';
+  }
+  function showPCCollection(){
+    if(!pcVisible())return;
+    const q=PC.state(save);
+    openModal('<div class="panel win pc-collection"><button class="x" data-act="close">✕</button><h2 class="out">Карточки силы · '+q.owned.length+'/'+PC.CATALOG.length+'</h2>'+pcProgress(q)+
+      '<div class="paper pc-roster">'+MB.HERO_ORDER.map(k=>{const n=PC.CATALOG.filter(c=>c.hero===k&&q.owned.includes(c.id)).length;return '<button class="pc-roster-hero" data-act="pcherocol" data-k="'+k+'">'+pt(k,save.unlocked.includes(k)?'':'dim','',56)+'<b>'+heroLoc(k,'name')+'</b><small>'+n+'/3</small></button>';}).join('')+'</div>'+
+      '<div class="foot"><button class="btn green" data-act="close">Готово</button></div></div>');
+  }
+  function showPCHero(k=heroTab,index=0){
+    if(!pcVisible()||!MB.HEROES[k])return;
+    const q=PC.state(save), unlocked=save.unlocked.includes(k), available=q.slots[k];
+    pcViewHero=k;pcViewSlot=Math.min(available-1,Math.max(0,Number.isInteger(index)?index:0));
+    const entries=PC.CATALOG.filter(c=>c.hero===k);
+    const buttons=q.equipped[k].map((id,i)=>'<button class="btn small '+(i===pcViewSlot?'gold':'')+'" data-act="pcchoose" data-i="'+i+'" '+(!unlocked?'disabled':'')+'>'+(i>=available?'🔒 ':'')+'Слот '+(i+1)+(id?' ✓':'')+'</button>').join('');
+    const cards=entries.map(c=>{
+      const owned=q.owned.includes(c.id), eq=q.equipped[k].indexOf(c.id);
+      const action=eq===pcViewSlot?'<button class="btn small" data-act="pcunequip" data-i="'+eq+'">Снять</button>':eq>=0?'<button class="btn small" disabled>Слот '+(eq+1)+'</button>':owned&&unlocked?'<button class="btn small green" data-act="pcequip" data-id="'+c.id+'">'+(q.equipped[k][pcViewSlot]?'Заменить':'Установить')+'</button>':'<button class="btn small" disabled>'+(owned?'Герой закрыт':'Не получена')+'</button>';
+      const art=owned?'<img class="pc-card-art" src="'+c.art+'" alt="'+esc(pcTitle(c))+'"><b>'+esc(pcTitle(c))+'</b><small>'+esc(pcDescription(c))+'</small>':
+        '<img class="pc-card-art pc-card-back" src="'+PC_BACK+'" alt="'+esc(T('Рубашка неполученной карточки','Uncollected card back'))+'"><b>'+T('Бонус скрыт','Bonus hidden')+'</b><small aria-hidden="true"></small>';
+      return '<div class="pc-card-choice '+(owned?'':'unowned')+(eq>=0?' equipped':'')+'">'+art+action+'</div>';
+    }).join('');
+    openModal('<div class="panel win pc-hero-modal"><button class="x" data-act="close">✕</button><h2 class="out">Карточки силы: '+heroLoc(k,'name')+'</h2>'+
+      '<div class="pc-select-slots">'+buttons+'</div><div class="paper pc-choices">'+cards+'</div>'+
+      '<div class="foot"><button class="btn" data-act="pcall">Коллекция</button><button class="btn green" data-act="close">Готово</button>'+'</div></div>');
+  }
+  function showPCUnlock(k,index){
+    if(!pcVisible()||!save.unlocked.includes(k))return;
+    const q=PC.state(save);if(index<q.slots[k])return showPCHero(k,index);
+    const next=q.slots[k];if(next>=PC.MAX_SLOTS)return;
+    pcViewHero=k;
+    openModal('<div class="panel win pc-unlock"><button class="x" data-act="close">✕</button><h2 class="out">Открыть слот '+(next+1)+'</h2><div class="paper"><img src="'+PC_BACK+'" alt=""><div><b>'+heroLoc(k,'name')+'</b><p>Дополнительный слот останется открыт навсегда.</p>'+(index!==next?'<p>Сначала откройте предыдущий слот.</p>':'')+'<p>Стоимость: '+ic('gem')+' 100</p><p>Ваш баланс: '+ic('gem')+' '+save.gems+'</p></div></div><div class="foot"><button class="btn" data-act="pcbackhero">Отмена</button><button class="btn green" data-act="pcbuy" data-i="'+next+'" '+(save.gems<PC.SLOT_COST?'disabled':'')+'>Открыть за 100</button></div></div>');
+  }
+  function showPCDrop(card,after){
+    if(!pcEnabled()||!card)return after?.();
+    // The award was already saved in finishBattle. This interaction only reveals it;
+    // no click, animation event or reload can grant the card a second time.
+    const run={id:card.id,after,phase:'waiting',root:null};
+    pcDropRun=run;
+    openModal('<div class="panel win pc-drop-modal pc-awaiting"><h2 class="out">'+T('Новая карточка силы!','New power card!')+'</h2><div class="pc-drop-glow" aria-hidden="true"></div>'+
+      '<button type="button" class="pc-flip-wrap" data-act="pcreveal" aria-label="'+esc(T('Нажмите на карточку, чтобы открыть','Tap the card to reveal it'))+'"><span class="pc-flip"><span class="pc-flip-face pc-back"><img src="'+PC_BACK+'" alt="'+esc(T('Рубашка карточки','Card back'))+'"></span><span class="pc-flip-face pc-front" aria-hidden="true"></span></span></button>'+
+      '<div class="pc-drop-info" aria-live="polite"><b>'+T('Нажмите на карточку','Tap the card')+'</b><small>'+T('Чтобы узнать её бонус','To reveal its bonus')+'</small></div><div class="foot"><button class="btn green" data-act="pccontinue" disabled>'+T('Продолжить','Continue')+'</button></div></div>');
+    run.root=modal.querySelector('.pc-drop-modal');
+  }
+  function pcRevealDrop(){
+    const run=pcDropRun,root=run?.root;
+    if(!pcEnabled()||!run||run.phase!=='waiting'||!root?.isConnected||PC.state(save).pendingReveal!==run.id)return;
+    const card=PC.BY_ID[run.id],wrap=root.querySelector('[data-act="pcreveal"]'),flip=root.querySelector('.pc-flip'),front=root.querySelector('.pc-front'),info=root.querySelector('.pc-drop-info'),next=root.querySelector('[data-act="pccontinue"]');
+    if(!card||!wrap||!flip||!front||!info||!next)return;
+    run.phase='flipping';
+    wrap.disabled=true;
+    wrap.setAttribute('aria-label',T('Карточка открывается','Revealing card'));
+    // Insert the actual front only after the player taps; before then there is no
+    // bonus, name or face image to accidentally display, even without 3D CSS.
+    front.innerHTML='<img src="'+card.art+'" alt="'+esc(pcTitle(card))+'">';
+    info.innerHTML='<b>'+T('Карточка открывается…','Revealing card…')+'</b><small aria-hidden="true"></small>';
+    const complete=()=>{
+      if(pcDropRun!==run||run.phase!=='flipping'||!root.isConnected)return;
+      run.phase='revealed';
+      root.classList.remove('pc-flipping');
+      root.classList.add('pc-revealed');
+      front.removeAttribute('aria-hidden');
+      root.querySelector('.pc-back')?.setAttribute('aria-hidden','true');
+      wrap.setAttribute('aria-label',heroLoc(card.hero,'name')+' · '+pcTitle(card));
+      const slot=PC.state(save).equipped[card.hero].indexOf(card.id);
+      const note=slot>=0?T('Автоматически установлена в слот ','Automatically equipped in slot ')+(slot+1):T('Карточка добавлена в коллекцию','The card has been added to your collection');
+      info.innerHTML='<b>'+esc(heroLoc(card.hero,'name'))+' · '+esc(pcTitle(card))+'</b><small>'+esc(note)+'</small>';
+      next.disabled=false;
+      SFX.play('level_up',.7);
+    };
+    flip.addEventListener('animationend',e=>{if(e.target===flip&&e.animationName==='pc-flip')complete();},{once:true});
+    root.classList.remove('pc-awaiting');
+    root.classList.add('pc-flipping');
+    if(window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches)complete();
+    else setTimeout(complete,1450); // safe fallback if animationend is not delivered
+  }
+  async function pcContinueDrop(){
+    const run=pcDropRun;
+    if(!pcEnabled()||!run||run.phase!=='revealed'||!run.root?.isConnected||PC.state(save).pendingReveal!==run.id)return;
+    if(!await pcStore({kind:'ack',card:run.id}))return;
+    pcDropRun=null;
+    run.after?.();
+  }
+  function pcResumeReveal(){if(!pcEnabled())return;const id=PC.state(save).pendingReveal;if(id&&PC.BY_ID[id])showPCDrop(PC.BY_ID[id],()=>closeModal());}
+
+
   function showHeroes(key, resetBag = false) {
     const bagTop = resetBag ? 0 : ui.querySelector('.invR .bag')?.scrollTop || 0;
     if (key) heroTab = key; if (save.unlocked.indexOf(heroTab) < 0) heroTab = save.unlocked[0];
     scene = { mode: 'menu', bg: scene.bg };
     MUSIC.sync('menu'); BV = null;
-    const k = heroTab, h = save.heroes[k], D = MB.HEROES[k], s = MB.heroStats(save, k), free = MB.freePts(h);
+    const k = heroTab, h = save.heroes[k], D = MB.HEROES[k], s = MB.heroStats(save, k), free = MB.freePts(h),withCards=pcVisible();
     const tabs = MB.HERO_ORDER.map(x => { const un = save.unlocked.indexOf(x) >= 0; return '<span data-act="' + (un ? 'herotab' : 'lockedhero') + '" data-k="' + x + '" style="cursor:pointer">' + pt(x, (x === k ? 'sel ' : '') + (un ? '' : 'dim'), un ? '<b>' + save.heroes[x].lvl + '</b>' + countDot(MB.freePts(save.heroes[x]), true) : '', (x === 'ninja' || x === 'burum') ? 54 : undefined) + '</span>'; }).join('');
     const slot = sl => { const it = h.equip[sl] && MB.findItem(save, h.equip[sl]); return it ? itemCell(it, { hero: k, noOwner: true }) : '<div class="slot empty" data-act="slotfilter" data-sl="' + sl + '">' + ART.icon(sl === 'weapon' ? 'w_' + k : sl === 'chest' ? 'chestarmor' : sl, '#c9b08a') + '<em>' + (I18N.lang === 'en' ? (SLOT_EN[sl] || MB.SLOT_NAME[sl]) : MB.SLOT_NAME[sl]) + '</em></div>'; };
     const items = save.bag.filter(i => bagFilter === 'all' || i.slot === bagFilter).sort((a, b) => b.r - a.r || MB.itemScore(b) - MB.itemScore(a));
     const filt = [['all', T('Все', 'All')]].concat(MB.SLOTS.map(x => [x, I18N.lang === 'en' ? (SLOT_EN[x] || MB.SLOT_NAME[x]) : MB.SLOT_NAME[x]])).map(f => '<button class="btn small ' + (bagFilter === f[0] ? 'on' : '') + '" data-act="filter" data-f="' + f[0] + '">' + f[1] + '</button>').join('');
     ui.innerHTML = topbar(t('heroes'), showHeroes.back || 'hub') + '<div class="inv"><div class="panel invL"><div class="tabs">' + tabs + '</div>' +
-      '<div class="doll"><div class="col">' + slot('weapon') + slot('helmet') + slot('chest') + '</div><div class="fig"><img src="' + ART.url(k, 'idle') + '" alt=""' + (ART.inventorySkinStyle(k) ? ' style="' + ART.inventorySkinStyle(k) + '"' : '') + '></div><div class="col">' + slot('gloves') + slot('boots') + slot('amulet') + '</div></div>' +
+      (withCards?'<div class="pc-hero-details">':'') + '<div class="doll'+(withCards?' pc-doll':'')+'"><div class="col">' + slot('weapon') + slot('helmet') + slot('chest') + '</div><div class="fig"><img src="' + ART.url(k, 'idle') + '" alt=""' + (ART.inventorySkinStyle(k) ? ' style="' + ART.inventorySkinStyle(k) + '"' : '') + '></div><div class="col">' + slot('gloves') + slot('boots') + slot('amulet') + '</div>' + pcGearCards(k) + '</div>' +
       '<div class="hname"><b class="out">' + heroLoc(k, 'full') + '</b><span class="pw out">' + ic('power') + T('Сила ', 'Power ') + s.power + '</span>' +
       (save.skins && save.skins[k] ? '<button class="btn small gold skinbtn" data-act="skin" title="Переключить облик героя">ОБЛИК</button>' : '') +
       '<span>' + heroLoc(k, 'role') + (ART.isPlaceholder(k) ? T(' · временная картинка', ' · placeholder art') : '') + '</span></div>' +
@@ -3693,8 +3862,8 @@
         ['Уворот', s.dodge + '%'], ['Блок', s.block + '%'], ['Доп. атака', s.extra + '%'], ['Оглушение', s.stun + '%'], ['Пробивание', s.pierce + '%'], ['Урон по боссам', '+' + s.boss + '%'],
         ['Стойкость', s.ctrl + '%'], ['Спецатаки', '+' + s.specBonus + '%'], ['Лечение за ход', s.regenPct + '%']].map(r => '<div>' + r[0] + ' <span>' + r[1] + '</span></div>').join('') + '</div>' +
       '<div class="teamrow"><button class="btn small gold" data-act="team">Отряд</button><div class="teamicons">' +
-      save.team.slice(0, 3).map(tk => '<span data-act="herotab" data-k="' + tk + '" style="cursor:pointer">' + pt(tk, '', '<b>' + save.heroes[tk].lvl + '</b>', 54) + '</span>').join('') + '</div></div></div>' +
-      '<div class="panel invR"><div class="filters">' + filt + '</div><div class="bag">' + (items.length ? items.map(i => itemCell(i)).join('') : '<div class="bagempty">Здесь появятся вещи из сундуков.<br>Сундук выпадает после каждой победы.</div>') + '</div>' +
+      save.team.slice(0, 3).map(tk => '<span data-act="herotab" data-k="' + tk + '" style="cursor:pointer">' + pt(tk, '', '<b>' + save.heroes[tk].lvl + '</b>', 54) + '</span>').join('') + '</div></div>' + (withCards?'</div>':'') + '</div>' +
+      '<div class="panel invR'+(withCards?' pc-invR':'')+'"><div class="filters">' + filt + '</div><div class="bag">' + (items.length ? items.map(i => itemCell(i)).join('') : '<div class="bagempty">Здесь появятся вещи из сундуков.<br>Сундук выпадает после каждой победы.</div>') + '</div>' +
       '<div class="row" style="display:flex;justify-content:space-between;align-items:center"><span class="note">Вещей: ' + save.bag.length + '. Сумка общая на всех героев.</span><button class="btn small" data-act="openscrap" ' + (save.bag.length ? '' : 'disabled') + '>Разобрать</button></div></div></div>';
     applyUILang();
     const bag = ui.querySelector('.invR .bag');
@@ -5514,6 +5683,17 @@
     celestiarescue:celestiaConfirm,celestiarescueok:celestiaRescue,celestiabio:()=>showBio('celestia'),
     abyssrank:abyssRanking,abyssrewards:()=>abyssSeasonRewards(),abyssrewardsback:()=>abyssSeasonRewards(true),abyssrewardcurrent:abyssRewardCurrent,abyssrules:abyssRules,abyssblessings:abyssBlessings,
     bestiary:()=>showBestiary(),bestiarytab:d=>showBestiary(d.k),
+    pcbookcard:d=>showPCBookCard(d.id),
+    pcslot:d=>showPCUnlock(heroTab,+d.i),
+    pcall:()=>showPCCollection(),
+    pcherocol:d=>showPCHero(d.k,0),
+    pcchoose:d=>showPCUnlock(pcViewHero,+d.i),
+    pcbackhero:()=>showPCHero(pcViewHero,pcViewSlot),
+    pcbuy:async d=>{if(pcVisible()&&await pcStore({kind:'buy',hero:pcViewHero,slot:+d.i})){showHeroes(heroTab);showPCHero(pcViewHero,+d.i);}},
+    pcequip:async d=>{if(pcVisible()&&await pcStore({kind:'equip',hero:pcViewHero,slot:pcViewSlot,card:d.id})){SFX.play('equip_item',.76);showHeroes(heroTab);showPCHero(pcViewHero,pcViewSlot);}},
+    pcunequip:async d=>{if(pcVisible()&&await pcStore({kind:'unequip',hero:pcViewHero,slot:+d.i})){showHeroes(heroTab);showPCHero(pcViewHero,pcViewSlot);}},
+    pcreveal:()=>pcRevealDrop(),pccontinue:()=>pcContinueDrop(),
+
 
     expedition:()=>{if(!expEnabled())return;expSelected=[];expViewSlot=EX.slots(save).findIndex(x=>x?.route===expRoute);showExpedition();},
     exproute:d=>expSelectRoute(d.r), exphero:d=>expPickHero(d.k), expstart:()=>expStart(), expclaim:d=>expClaim(Number(d.i)), expcancel:d=>expCancelAsk(Number(d.i)), expcancelconfirm:d=>expCancelConfirm(Number(d.i),d.id), expretry:()=>expCommit(null,true),
@@ -5717,7 +5897,7 @@
     lairfight: d => openPrep({ type: 'lair', ch: +d.ch, diff: +d.d }),
     pick: d => { if(expBusy(d.k)){toast('Герой в экспедиции');return;} const i = save.team.indexOf(d.k); if (i >= 0) { if (save.team.length > 1) save.team.splice(i, 1); } else if (save.team.length < 3) save.team.push(d.k); else toast('В отряде уже 3 героя — сначала уберите одного'); openPrep(prep); },
     colpick: d => { if(expBusy(d.k)){toast('Герой в экспедиции');return;} if (!prep || prep.type !== 'col' || save.unlocked.indexOf(d.k) < 0) return; prep.hero = d.k; openPrep(prep); },
-    fight: () => { if (!prep || trainingStarting) return; if (isTrainingStage(prep)) { launchTraining(prep); return; } if (prep.type === 'clan') { if (netOn()) {secureBossStart(prep);return;} if (!MB.spendClanKey(save)) { toast('Нет ключей кланового босса — 2 новых дадут завтра, ещё можно купить в клановом магазине'); return; } prep.bossHp0 = save.clan.bossHp; persist(); startBattle(prep); return; } if (!MB.spendEnergy(save, Date.now())) { showEnergy(true); return; } persist(); startBattle(prep); },
+    fight: () => { if (!prep || trainingStarting) return; if(pcEnabled()&&PC.state(save).pendingReveal){pcResumeReveal();return;} if (isTrainingStage(prep)) { launchTraining(prep); return; } if (prep.type === 'clan') { if (netOn()) {secureBossStart(prep);return;} if (!MB.spendClanKey(save)) { toast('Нет ключей кланового босса — 2 новых дадут завтра, ещё можно купить в клановом магазине'); return; } prep.bossHp0 = save.clan.bossHp; persist(); startBattle(prep); return; } if (!MB.spendEnergy(save, Date.now())) { showEnergy(true); return; } persist(); startBattle(prep); },
     energy: () => showEnergy(false), drink: d => { if (save.potions[d.p] > 0) { save.potions[d.p]--; save.energy.val += MB.POTIONS[d.p].amt; SFX.play('potion_drink', 0.76); persist(); toast('+' + MB.POTIONS[d.p].amt + T(' энергии', ' energy')); refreshTop(); showEnergy(showEnergy.need); } },
     shop: () => { showShop.back = 'hub'; showShop(); },
     shoptab: d => { if (d.from === 'clankeys') showShop.back = 'clans'; showShop(d.t); if(d.focus==='key')ui.querySelector('.clan-grid .boss-key-product')?.scrollIntoView({block:'nearest'}); }, coliseum: () => { if (!MB.coliseumOpen(save)) { toast('Колизей откроется после победы над боссом главы ' + MB.COLISEUM.needBoss + ' и ' + MB.COLISEUM.needLvl + '-го уровня любого героя'); return; } showColiseum(); },
@@ -6384,7 +6564,7 @@
   function onClick(e) {
     if(sessionBlocked())return;
     const el = e.target.closest('[data-act]');
-    if (!el || el.disabled || pkbBillingBusy || (sessionPilot()&&evSyncBusy) || abyssBusy || petBusy || forgeBusy || expeditionPending || newYearBusy || !ACT[el.dataset.act]) return;
+    if (!el || el.disabled || pcBusy || pkbBillingBusy || (sessionPilot()&&evSyncBusy) || abyssBusy || petBusy || forgeBusy || expeditionPending || newYearBusy || !ACT[el.dataset.act]) return;
     const a = el.dataset.act;
     if(!MBExperience.allowed(save,a,el.dataset)){toast(T('Откроется после следующих побед в кампании','Unlocks after more campaign victories'));return;}
     const isTab = /^(herotab|filter|clantab|ratetab|treetab|shoptab|fgloc|fgsel|ptpick)$/.test(a);
@@ -7100,7 +7280,7 @@ cv.addEventListener('click', onCanvas); cv.addEventListener('pointerdown', onDow
       });
       const topCh = (typeof MB.topChapter === 'function') ? MB.topChapter(save) : 1;
       ART.load(p => window.MBLoadingArt.update(loadingScreen,p), { unlocked: save.unlocked || ['viking', 'knight'], topChapter: Math.max(1, topCh || 1) }).then(() => {
-        gameAssetsReady = true; showHub(); resumeTrainingPrep(); requestAnimationFrame(frame);
+        gameAssetsReady = true; showHub(); resumeTrainingPrep(); pcResumeReveal(); requestAnimationFrame(frame);
         if(iceRecoveryMessage){toast(iceRecoveryMessage);iceRecoveryMessage='';}
         if (window.PikabuSDK && typeof window.PikabuSDK.gameStarted === 'function') {
           window.PikabuSDK.gameStarted();

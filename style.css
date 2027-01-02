@@ -2099,3 +2099,131 @@ html.vkplay-ui-safe .act.cd b { color: #cfcbc2; }
   -webkit-text-stroke:3px #44200d; paint-order:stroke fill;
 }
 .loading-art .studio-mark { z-index:3; }
+
+/* Power cards pilot scoped styling */
+.bestiary-tabs{display:flex;gap:9px;flex-shrink:0;align-items:center;padding:0 6px}
+.bestiary-tabs .btn{min-width:125px;font-size:16px;white-space:nowrap}
+.bestiary-tabs .pc-tab-dot{display:inline-flex;flex:none;align-items:center;justify-content:center;min-width:25px;height:25px;padding:0 6px;border:2px solid #5a1410;border-radius:20px;background:radial-gradient(circle at 35% 30%,#ff6a5e,#d3231b);color:#fff;font-size:15px;font-weight:800;line-height:1;text-shadow:0 1px 0 #5a1410;box-shadow:inset 0 0 0 1px #ffb0967a}
+.bestiary-tabs .btn small{color:#f5dcad;margin-left:5px;font-size:14px}
+.pc-book-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:15px 12px;align-items:start}
+.pc-book-card{min-width:0;display:flex;flex-direction:column;align-items:center;gap:4px;padding:5px 3px 8px;text-align:center;background:none;border:0;border-radius:8px;color:#ffe7b5;box-shadow:none}
+.pc-book-card:hover,.pc-book-card:focus-visible{background:#e8bc5620;outline:1px solid #ac8559}
+.pc-book-card img{height:240px;width:auto;max-width:100%;object-fit:contain;display:block;filter:drop-shadow(0 3px 4px #0e0808b0);pointer-events:none}
+.pc-book-card b{font-size:17px;line-height:20px;max-width:100%;overflow-wrap:anywhere}
+.pc-book-card small{font-size:15px;line-height:19px;color:#ffdfa0;font-weight:700}
+.pc-book-detail{position:relative;width:470px;max-height:680px;display:flex;flex-direction:column;align-items:center;gap:6px;overflow:visible;text-align:center;padding:18px 22px}
+.pc-book-detail>.x{top:6px;right:6px;z-index:2}
+.pc-book-detail h2{max-width:calc(100% - 78px);margin:0 0 4px;line-height:1.15}
+.pc-book-detail-art{display:block;width:auto;height:425px;max-width:100%;object-fit:contain}
+.pc-book-detail>b{font-size:25px;color:#ffe5a7}
+.pc-book-detail>p{font-size:17px;color:#f5dfb6;line-height:1.25}
+.pc-book-detail>.foot{margin-top:5px;flex-shrink:0}
+.hubmenu .bestiary-menu-btn>.pc-book-dot{top:-5px;right:-7px;min-width:26px;height:26px;line-height:22px;z-index:8;pointer-events:none}
+/* V2.0 Power cards — local campaign prototype */
+/* V2.5: each card is aligned with the corresponding equipment icon.
+   The label is positioned under the rail, independently of its three rows. */
+.pc-invR{min-width:0}
+.pc-hero-details{display:flex;flex-direction:column;gap:5px;min-width:0;min-height:0;flex:1 1 auto}
+.pc-hero-details .pc-doll{--pc-gear-size:76px;--pc-gear-gap:7px;height:266px;gap:12px;flex:none;padding:2px 0 22px}
+.pc-hero-details .pc-doll .col{gap:var(--pc-gear-gap);flex:none}
+.pc-hero-details .pc-doll .slot{width:var(--pc-gear-size);height:var(--pc-gear-size)}
+.pc-hero-details .pc-doll .fig{width:242px;height:242px;flex:0 1 242px;padding-bottom:10px;min-width:0}
+.pc-hero-details .pc-doll .fig img{max-width:100%;max-height:228px}
+.pc-hero-details .hname{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:2px 6px;min-height:40px}
+.pc-hero-details .hname>b{font-size:20px;line-height:24px}
+.pc-hero-details .hname .pw{font-size:17px;margin-left:2px;white-space:nowrap;line-height:24px}
+.pc-hero-details .hname .pw svg,.pc-hero-details .hname .pw img{width:20px;height:20px}
+.pc-hero-details .hname .skinbtn{position:static;font-size:12px;min-height:26px;padding:2px 8px;line-height:16px}
+.pc-hero-details .hname>span:last-child{flex-basis:100%}
+.pc-hero-details .lvlrow{gap:6px;min-width:0}
+.pc-hero-details .lvlrow .lv{font-size:19px;white-space:nowrap}
+.pc-hero-details .lvlrow .expbar.xp{width:130px;min-width:80px}
+.pc-hero-details .lvlrow .btn.small{font-size:14px;min-height:36px;padding:3px 8px;white-space:nowrap}
+.pc-hero-details .stats{font-size:12.5px;line-height:16px;gap:1px 9px;padding:6px 9px}
+/* The 66px rail is wider than its 46.6px card art: shift by half that difference to match the left equipment margin. */
+.pc-equip-cards{display:flex;flex-direction:column;align-items:center;position:relative;left:10px;min-width:0;width:66px;flex:0 0 66px}
+.pc-equip-title{position:absolute;top:calc(100% + 3px);left:50%;transform:translateX(-50%);white-space:nowrap;line-height:16px}
+.pc-equip-title>b{font-size:14px;color:#ffe2a6;line-height:16px;white-space:nowrap}
+.pc-slots{display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:var(--pc-gear-gap);width:100%;min-width:0}
+.pc-slot{width:48px;height:var(--pc-gear-size);flex:0 0 var(--pc-gear-size);position:relative;display:flex;align-items:center;justify-content:center;border:0;padding:0;background:transparent;box-shadow:none;overflow:visible}
+ /* The existing art has small dark margins around the drawn gold frame.
+    82px image height + 2px vertical compensation keeps the visible card close to 76px. */
+.pc-slot-art{height:82px;width:auto;max-width:100%;object-fit:contain;display:block;pointer-events:none;border-radius:5px;transform:translateY(2px);clip-path:polygon(2% 5%,39% 2%,48% 0,58% 2%,98% 5%,100% 10%,100% 91%,96% 95%,58% 96%,50% 99%,42% 96%,4% 95%,0 91%,0 10%)}
+.pc-slot-silhouette{position:absolute;inset:0 2px;border:2px solid #ac8550;border-radius:5px;background:linear-gradient(155deg,#49301e,#342317);box-shadow:inset 0 1px 3px #24170d;pointer-events:none}
+.pc-slot.locked .pc-slot-silhouette{border-color:#765b3c;background:linear-gradient(155deg,#422d1e,#352518)}
+.pc-slot:hover{filter:brightness(1.13)}
+.pc-slot:active{transform:translateY(1px)}
+.pc-slot:focus-visible{outline:2px solid #ffe3a2;outline-offset:1px;border-radius:5px}
+.pc-lock,.pc-plus{position:absolute;display:flex;align-items:center;justify-content:center;color:#fff4dc;text-shadow:0 2px 2px #20120b;pointer-events:none}
+.pc-lock{inset:0;flex-direction:column;gap:3px;font-size:12px;font-weight:800}
+.pc-lock>svg,.pc-lock>img{width:22px;height:22px;object-fit:contain}
+.pc-lock small{display:flex;align-items:center;justify-content:center;gap:2px;font-size:12px;line-height:15px;white-space:nowrap;padding:1px 2px}
+.pc-lock small svg,.pc-lock small img{width:12px;height:12px;object-fit:contain;flex:none}
+.pc-plus{font-size:23px;inset:0;font-weight:800;color:#d8b274;opacity:.85}
+.pc-invR .filters{flex:none;gap:5px}
+.pc-invR .filters .btn.small{padding-inline:10px;min-height:36px;font-size:15px}
+.pc-invR .bag{min-height:0;grid-template-columns:repeat(6,minmax(0,1fr));grid-auto-rows:80px;gap:6px;padding:7px;overflow-x:hidden}
+.pc-invR .bag>.slot{width:100%;max-width:80px;justify-self:center}
+.pc-invR>.row{flex:none}
+.pc-collection,.pc-hero-modal,.pc-unlock,.pc-drop-modal{position:relative;flex:none;max-height:680px;overflow:visible}
+.pc-collection{width:870px}
+.pc-progress{margin:2px 4px 12px;color:#ffeac1;font-size:16px}
+.pc-progress>div{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.pc-progress>i{display:block;height:14px;border:2px solid #352115;border-radius:10px;background:#372418;overflow:hidden;margin-top:5px}
+.pc-progress>i>em{display:block;height:100%;background:linear-gradient(#ffe49b,#d68b21);border-radius:8px}
+.pc-roster{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:7px;padding:9px}
+.pc-roster-hero{min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:7px 2px;background:#d8c29a;color:#402919;border:2px solid transparent;border-radius:11px}
+.pc-roster-hero:hover{border-color:#b98737;background:#f8e9c9}
+.pc-roster-hero>b{font-size:13.5px;line-height:16px;text-align:center;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pc-roster-hero>small{font-size:12px;font-weight:800;color:#755326}
+.pc-hero-modal{width:840px}
+.pc-select-slots{display:flex;gap:8px;justify-content:center;margin:0 0 12px}
+.pc-select-slots .btn{min-width:140px}
+.pc-choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;padding:12px}
+.pc-card-choice{min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:5px;padding:5px 5px 8px;border:2px solid #c9ab73;border-radius:12px;background:#e9d8b2;text-align:center}
+.pc-card-choice.equipped{border-color:#65a338;box-shadow:inset 0 0 0 1px #65a338}
+.pc-card-choice.unowned .pc-card-back{filter:none}
+.pc-card-art{display:block;width:auto;height:300px;max-width:100%;object-fit:contain;border-radius:9px}
+.pc-card-choice>b{font-size:16px;line-height:19px}
+.pc-card-choice>small{min-height:34px;display:flex;align-items:center;justify-content:center;font-size:12.5px;font-weight:600;line-height:15px;opacity:.85}
+.pc-card-choice>.btn{width:100%;margin-top:auto;white-space:nowrap;padding-inline:5px}
+.pc-unlock{width:510px}
+.pc-unlock>.paper{display:flex;gap:20px;align-items:center;line-height:1.55}
+.pc-unlock>.paper>img{width:98px;height:auto;flex:none}
+.pc-unlock>.paper b{font-size:24px}
+.pc-unlock>.paper p{font-size:16px;margin-top:7px}
+.pc-unlock>.paper p svg,.pc-unlock>.paper p img{width:22px;height:22px;vertical-align:middle}
+/* Manual card reveal: the back remains stationary except for a periodic
+   inviting shake and one softly sweeping gold glint. The 3D flip is click-only. */
+.pc-drop-modal{width:500px;text-align:center;min-height:580px;background:radial-gradient(ellipse at 50% 45%,#966630,#674321 68%)}
+.pc-drop-modal h2{color:#ffe49a;font-size:30px}
+.pc-drop-glow{position:absolute;left:50%;top:46%;width:410px;height:410px;transform:translate(-50%,-50%);background:radial-gradient(circle,#ffdb6990,#ffb12236 47%,transparent 70%);opacity:.55;pointer-events:none}
+.pc-flip-wrap{display:block;width:228px;height:402px;perspective:1200px;position:relative;margin:4px auto;padding:0;border:0;border-radius:12px;background:transparent;box-shadow:none;filter:drop-shadow(0 9px 10px #22140b90);touch-action:manipulation}
+.pc-flip-wrap:focus-visible{outline:2px solid #fff0aa;outline-offset:5px}
+.pc-flip-wrap:disabled{cursor:default}
+.pc-flip{display:block;width:100%;height:100%;position:relative;transform-style:preserve-3d;transform:rotateY(0)}
+.pc-flip-face{position:absolute;inset:0;backface-visibility:hidden;-webkit-backface-visibility:hidden;display:flex;align-items:center;justify-content:center;pointer-events:none}
+.pc-flip-face img{width:100%;height:100%;object-fit:contain;border-radius:12px;pointer-events:none}
+.pc-front{transform:rotateY(180deg)}
+.pc-awaiting .pc-flip-wrap{animation:pc-invite 3.2s ease-in-out infinite}
+.pc-awaiting .pc-drop-glow{animation:pc-invite-glow 3.2s ease-in-out infinite}
+.pc-awaiting .pc-flip-wrap::after{content:"";position:absolute;inset:8px 7px;border-radius:9px;pointer-events:none;opacity:0;background:linear-gradient(112deg,transparent 36%,#fff5c144 47%,#fff9dcba 50%,#ffe89833 54%,transparent 65%);background-size:260% 100%;background-position:140% 0;mix-blend-mode:screen;animation:pc-invite-shine 3.2s ease-in-out infinite}
+.pc-awaiting .pc-flip-wrap:hover{outline:1px solid #ffe7a76b;outline-offset:3px}
+.pc-flipping .pc-flip{animation:pc-flip 1.15s cubic-bezier(.35,.03,.20,1) .08s both}
+.pc-flipping .pc-drop-glow{animation:pc-glow 1.35s ease both}
+.pc-revealed .pc-flip{transform:rotateY(180deg)}
+.pc-revealed .pc-drop-glow{opacity:.88}
+.pc-drop-info{position:relative;display:flex;flex-direction:column;justify-content:center;gap:4px;min-height:48px}
+.pc-drop-info>b{font-size:20px;color:#ffdf89}
+.pc-drop-info>small{font-size:14px;min-height:17px}
+.pc-revealed .pc-drop-info{animation:pc-show .35s ease both}
+.pc-drop-modal .foot{position:relative;margin-top:10px}
+.pc-drop-modal .foot .btn{min-width:225px}
+@keyframes pc-invite{0%,40%,100%{transform:translateX(0) rotate(0) scale(1);filter:drop-shadow(0 9px 10px #22140b90)}50%{transform:translateX(0) rotate(0) scale(1.025);filter:brightness(1.13) drop-shadow(0 0 15px #ffd67aaa)}55%{transform:translateX(-3px) rotate(-2.2deg) scale(1.025)}60%{transform:translateX(3px) rotate(2.2deg) scale(1.025)}65%{transform:translateX(-2px) rotate(-1.3deg) scale(1.02)}70%{transform:translateX(1px) rotate(.6deg) scale(1.015)}78%{transform:translateX(0) rotate(0) scale(1);filter:drop-shadow(0 9px 10px #22140b90)}}
+@keyframes pc-invite-glow{0%,32%,100%{opacity:.43;transform:translate(-50%,-50%) scale(.94)}55%{opacity:.98;transform:translate(-50%,-50%) scale(1.05)}82%{opacity:.48;transform:translate(-50%,-50%) scale(.96)}}
+@keyframes pc-invite-shine{0%,38%{opacity:0;background-position:140% 0}50%{opacity:.76}72%{opacity:.55;background-position:-40% 0}79%,100%{opacity:0;background-position:-40% 0}}
+@keyframes pc-flip{0%,12%{transform:rotateY(0)}100%{transform:rotateY(180deg)}}
+@keyframes pc-glow{0%{opacity:.45;transform:translate(-50%,-50%) scale(.90)}58%{opacity:1;transform:translate(-50%,-50%) scale(1.12)}100%{opacity:.88;transform:translate(-50%,-50%) scale(1)}}
+@keyframes pc-show{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){.pc-awaiting .pc-flip-wrap,.pc-awaiting .pc-flip-wrap::after,.pc-awaiting .pc-drop-glow,.pc-flipping .pc-flip,.pc-flipping .pc-drop-glow,.pc-revealed .pc-drop-info{animation:none}.pc-awaiting .pc-flip-wrap{outline:2px solid #e8ba63;outline-offset:3px}.pc-flipping .pc-flip,.pc-revealed .pc-flip{transform:rotateY(180deg)}}
+

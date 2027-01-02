@@ -494,7 +494,7 @@
   function eventCompare(a,b) { const x=eventRank(a), y=eventRank(b); for(let i=0;i<x.length;i++) if(x[i]!==y[i]) return x[i]-y[i]; return 0; }
   function cloudBlob(save) {
     const o = JSON.parse(JSON.stringify(save));
-    delete o.cloudKey; delete o._appliedClanTx;          // секрет и служебное в облако не уходят
+    delete o.cloudKey; delete o._appliedClanTx; delete o._powerCardsReceipt;          // секрет и служебное в облако не уходят
     return o;
   }
   const b64url = str => btoa(unescape(encodeURIComponent(str))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -512,20 +512,26 @@
   async function cloudGet(id, key) {
     try {
       const d = await api('GET', '/saves/' + encodeURIComponent(id), undefined, { key: key, retries: 2 });
+      if(session?.state?.id===id)CLOUD.powerCardsAccount=d.powerCardsPilot===true?id:null;
       return { found: true, rev: d.rev, score: d.score, data: d.data, updatedAt: d.updatedAt };
     } catch (e) { if (e.status === 404) return { found: false }; throw e; }
   }
-  function cloudPut(save, force, critical=false) {
-    return api('PUT', '/saves/' + encodeURIComponent(save.playerId), { data: cloudBlob(save), score: progressScore(save), force: !!force, baseRev: CLOUD.rev }, { timeoutMs: 40000, ...(critical?{key:effKey(save),retries:0}:{}) });
+  function cloudPut(save, force, critical=false,cardAction=null) {
+    return api('PUT', '/saves/' + encodeURIComponent(save.playerId), { data: cloudBlob(save), score: progressScore(save), force: !!force, baseRev: CLOUD.rev, ...(cardAction?{powerCardAction:cardAction}:{}) }, { timeoutMs: 40000, ...(critical?{key:effKey(save),retries:0}:{}) });
   }
-  async function cloudPush(force, eventSave=null) {
+  async function cloudPush(force, eventSave=null, cardAction=null) {
     const save = eventSave || (CLOUD.getSave && CLOUD.getSave());
     if (session?.blocked() || !save || !save.playerId || !effKey(save) || CLOUD.pushing || CLOUD.bossLocked || (CLOUD.eventLocked && !eventSave) || !isRemoteEnabled()) return false;
     CLOUD.pushing = true; CLOUD.state = 'syncing';
     const sentSeq=CLOUD.changeSeq;
     try {
-      const baseRev=CLOUD.rev, r = await cloudPut(save, force,!!eventSave);
+      const baseRev=CLOUD.rev, r = await cloudPut(save, force,!!eventSave,cardAction);
       if(eventSave&&(!r?.ok||!Number.isSafeInteger(r.rev)||r.rev!==baseRev+1))throw Error('ice_unconfirmed_save');
+      if(session?.state?.id===save.playerId)CLOUD.powerCardsAccount=r.powerCardsPilot===true?save.playerId:null;
+      if(cardAction){
+        if(!r.powerCards||r.powerCardsPilot!==true||!Number.isSafeInteger(r.powerCardsGems))throw Error('power_cards_unconfirmed');
+        save._powerCards=r.powerCards;save.gems=r.powerCardsGems;
+      }
       CLOUD.rev = r.rev; CLOUD.score = r.score; CLOUD.lastOkAt = Date.now(); CLOUD.lastPushAt = Date.now(); CLOUD.state = 'ok'; CLOUD.lastError = null; CLOUD.dirty = !!(session?.isPilot() && CLOUD.changeSeq!==sentSeq);
       return true;
     } catch (e) {
@@ -576,6 +582,23 @@
     CLOUD.started = true;          // сеть недоступна: работаем локально, облако догонит позже
   }
   const cloudApi = {
+    powerCardsEnabled(save){
+      return !!save?.authVerified && !!session?.isPilot() && !session.blocked() && session.state.id===save.playerId && CLOUD.powerCardsAccount===save.playerId;
+    },
+    async commitPowerCards(save,action){
+      if(!this.powerCardsEnabled(save)||CLOUD.eventLocked||CLOUD.bossLocked||!CLOUD.primed||!CLOUD.started)return false;
+      CLOUD.eventLocked=true;clearTimeout(CLOUD.timer);CLOUD.timer=0;
+      try{
+        for(let i=0;CLOUD.pushing&&i<400&&!session.blocked();i++)await sleep(100);
+        if(CLOUD.pushing||CLOUD.bossLocked||!this.powerCardsEnabled(save))return false;
+        // Buying or equipping must start with the actual synchronized save;
+        // a victory commits ordinary rewards and card progress in the same PUT.
+        if(action.kind!=='victory'&&!await cloudPush(false,save))return false;
+        if(!this.powerCardsEnabled(save))return false;
+        return await cloudPush(false,save,action);
+      }finally{CLOUD.eventLocked=false;if(CLOUD.dirty&&!session.blocked())cloudTouch();}
+    },
+
     // Initial pilot restore is completed before gameplay or any storage write.
     async prepareSession(save,allowBootstrap=false){
       const remote=await cloudGet(save.playerId,effKey(save));

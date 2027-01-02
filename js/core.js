@@ -762,7 +762,8 @@
       regenPct: amu.regen + B('regen'), sparksBonus: amu.sparks, first: !!B('first')
     };
     st.specPow = 1 + st.specBonus / 100; st.supPow = 1 + st.supBonus / 100; st.regen = st.regenPct / 100;
-    st.power = Math.round(st.atk * 4 + st.hp * 0.6 + st.def * 3 + st.spd * 2 + st.crit * 1.5 + st.dodge * 1.5 + (st.critDmg - 200) * 0.3 + st.extra * 2 + st.stun * 2 + st.block * 1.5 +
+    if(MB.net?.cloud?.powerCardsEnabled(save)&&save._powerCards)MB.PowerCards.applyStats(save,key,st);
+    st.power = Math.round((st.cardBonusPower||0) + st.atk * 4 + st.hp * 0.6 + st.def * 3 + st.spd * 2 + st.crit * 1.5 + st.dodge * 1.5 + (st.critDmg - 200) * 0.3 + st.extra * 2 + st.stun * 2 + st.block * 1.5 +
       st.pierce + st.boss + st.ctrl * 0.5 + st.specBonus * 0.8 + st.supBonus * 0.4 + st.regenPct * 4 + (st.first ? 10 : 0));
     return st;
   };
@@ -794,7 +795,7 @@
   function mkHeroUnit(save, key, slot, id) {
     const s = MB.heroStats(save, key), d = MB.HEROES[key];
     return { id: id, side: 'hero', slot: slot, key: key, name: d.name, lvl: save.heroes[key].lvl, maxHp: s.hp, hp: s.hp, atk: s.atk, def: s.def, spd: s.spd, crit: s.crit, dodge: s.dodge,
-      skills: d.skills, cds: [0, 0, 0], st: {}, shield: 0, shieldDur: 0, freezeImmune: 0, alive: true, specPow: s.specPow, supPow: s.supPow, regen: s.regen, perks: { critMult: s.critDmg / 100, first: s.first }, extra: s.extra, stun: s.stun, block: s.block, pierce: s.pierce, bossDmg: s.boss, ctrl: s.ctrl, nextCrit: false, turns: 0, def0: d };
+      skills: d.skills, cds: [0, 0, 0], st: {}, shield: 0, shieldDur: 0, freezeImmune: 0, alive: true, specPow: s.specPow, supPow: s.supPow, regen: s.regen, ...(s.cardSpec!==undefined?{cardSpec:s.cardSpec,cardHeal:s.cardHeal,cardShield:s.cardShield}:{}), perks: { critMult: s.critDmg / 100, first: s.first }, extra: s.extra, stun: s.stun, block: s.block, pierce: s.pierce, bossDmg: s.boss, ctrl: s.ctrl, nextCrit: false, turns: 0, def0: d };
   }
   // Клановый Лич — отдельные параметры. Его 5 млн HP — общий недельный запас, а не база для щита.
   MB.CLAN_LICH = Object.freeze({attack:250, pierce:40, minDamagePct:0.25, shield:450, shieldEvery:6, vortexEvery:3, vortexMult:0.8, poisonImmune:2});
@@ -943,7 +944,7 @@
     const crit = o.alwaysCrit || a.nextCrit || b.rng() * 100 < a.crit; if (a.nextCrit) a.nextCrit = false;
     const lich = b.clanBoss && a.side === 'enemy' && a.key === 'andoor';
     const newLich = lich && b.clanProtocol >= 3;
-    const raw = a.atk * mult * (o.special ? a.specPow : 1) * (newLich ? MB.clanRageMultiplier(b.round) : 1);
+    const raw = a.atk * mult * (o.special ? a.specPow : 1) * (o.cardSpecial ? (a.cardSpec||1) : 1) * (newLich ? MB.clanRageMultiplier(b.round) : 1);
     // Ярость усиливает удар ДО вычитания брони, а не умножает уже сведённый к единице урон.
     // Высокая броня по-прежнему даёт пользу. Минимум — 25% базового удара ДО уклонения/блока.
     let dmg = raw - t.def * (1 - a.pierce / 100) / 2;
@@ -1080,11 +1081,11 @@
     targets.forEach(t => {
       if (sk.mult) {
         const status = sk.reinforceBurn && t.st.burn?.dur > 0 ? {type:'burn',dur:MB.BURN.duration} : sk.status;
-        res.push(strike(b, u, t, sk.mult, {special:sk.special, alwaysCrit:sk.alwaysCrit, status}));
+        res.push(strike(b, u, t, sk.mult, {special:sk.special, cardSpecial:si>0||sk.special, alwaysCrit:sk.alwaysCrit, status}));
       }
-      else if (sk.revive) { t.hp=Math.max(1,Math.round(t.maxHp*sk.revive));t.alive=true;t.st={};t.shield=0;t.shieldDur=0;delete t.petShield;t.freezeImmune=0;t.nextCrit=false;b.queue=b.queue.filter(id=>id!==t.id);res.push({id:t.id,kind:'revive',amt:t.hp,snap:snap(t)}); }
-      else if (sk.heal) { if (t.st.noheal) { res.push({ id: t.id, kind: 'heal', amt: 0, blocked: true, snap: snap(t) }); } else { const h = Math.min(t.maxHp - t.hp, Math.round(t.maxHp * sk.heal * u.supPow)); t.hp += h; res.push({ id: t.id, kind: 'heal', amt: h, snap: snap(t) }); } }
-      else if (sk.shield) { const s = Math.round(t.maxHp * sk.shield * u.supPow); t.shield = Math.max(t.shield, s); t.shieldDur = 3; res.push({ id: t.id, kind: 'shield', amt: s, snap: snap(t) }); }
+      else if (sk.revive) { t.hp=Math.max(1,Math.min(t.maxHp,Math.round(t.maxHp*sk.revive*(u.cardHeal||1))));t.alive=true;t.st={};t.shield=0;t.shieldDur=0;delete t.petShield;t.freezeImmune=0;t.nextCrit=false;b.queue=b.queue.filter(id=>id!==t.id);res.push({id:t.id,kind:'revive',amt:t.hp,snap:snap(t)}); }
+      else if (sk.heal) { if (t.st.noheal) { res.push({ id: t.id, kind: 'heal', amt: 0, blocked: true, snap: snap(t) }); } else { const h = Math.min(t.maxHp - t.hp, Math.round(t.maxHp * sk.heal * u.supPow * (u.cardHeal||1))); t.hp += h; res.push({ id: t.id, kind: 'heal', amt: h, snap: snap(t) }); } }
+      else if (sk.shield) { const s = Math.round(t.maxHp * sk.shield * u.supPow * (u.cardShield||1)); t.shield = Math.max(t.shield, s); t.shieldDur = 3; res.push({ id: t.id, kind: 'shield', amt: s, snap: snap(t) }); }
       else if (sk.status) {
         const ok = applyStatus(b, t, sk.status.type, sk.status.dur, u);
         if (ok && t === u) t.st[sk.status.type].fresh = true;
