@@ -509,12 +509,24 @@
       return { id: p[0], key: p[1] };
     } catch (e) { return null; }
   }
+  // A confirmed capability is tied to the same cloud account, not to the
+  // platform-specific session rollout. Legacy active-session pilots still work.
+  function cardCapability(id,r){
+    const mode=r?.powerCardsEnabled===true?'all':r?.powerCardsPilot===true?'pilot':null;
+    CLOUD.powerCardsAccount=mode?id:null;CLOUD.powerCardsMode=mode;
+  }
+  function cardSnapshot(save,data){
+    if(!save||!data)return;
+    if(data._powerCards)save._powerCards=data._powerCards;else delete save._powerCards;
+    if(Number.isSafeInteger(data._powerCardsSpendRev)&&data._powerCardsSpendRev>0)save._powerCardsSpendRev=data._powerCardsSpendRev;
+    else delete save._powerCardsSpendRev;
+  }
   async function cloudGet(id, key) {
     try {
       const d = await api('GET', '/saves/' + encodeURIComponent(id), undefined, { key: key, retries: 2 });
-      if(session?.state?.id===id)CLOUD.powerCardsAccount=d.powerCardsPilot===true?id:null;
+      cardCapability(id,d);
       return { found: true, rev: d.rev, score: d.score, data: d.data, updatedAt: d.updatedAt };
-    } catch (e) { if (e.status === 404) return { found: false }; throw e; }
+    } catch (e) { if (e.status === 404) {if(CLOUD.powerCardsAccount===id)cardCapability(id,null);return { found: false };} throw e; }
   }
   function cloudPut(save, force, critical=false,cardAction=null) {
     return api('PUT', '/saves/' + encodeURIComponent(save.playerId), { data: cloudBlob(save), score: progressScore(save), force: !!force, baseRev: CLOUD.rev, ...(cardAction?{powerCardAction:cardAction}:{}) }, { timeoutMs: 40000, ...(critical?{key:effKey(save),retries:0}:{}) });
@@ -527,11 +539,12 @@
     try {
       const baseRev=CLOUD.rev, r = await cloudPut(save, force,!!eventSave,cardAction);
       if(eventSave&&(!r?.ok||!Number.isSafeInteger(r.rev)||r.rev!==baseRev+1))throw Error('ice_unconfirmed_save');
-      if(session?.state?.id===save.playerId)CLOUD.powerCardsAccount=r.powerCardsPilot===true?save.playerId:null;
+      cardCapability(save.playerId,r);CLOUD.primed=true;
       if(cardAction){
-        if(!r.powerCards||r.powerCardsPilot!==true||!Number.isSafeInteger(r.powerCardsGems))throw Error('power_cards_unconfirmed');
+        if(!r.powerCards||(r.powerCardsPilot!==true&&r.powerCardsEnabled!==true)||!Number.isSafeInteger(r.powerCardsGems))throw Error('power_cards_unconfirmed');
         save._powerCards=r.powerCards;save.gems=r.powerCardsGems;
       }
+      if(Object.hasOwn(r,'powerCards')&&r.powerCardsEnabled===true)cardSnapshot(save,{_powerCards:r.powerCards,_powerCardsSpendRev:r.powerCardsSpendRev});
       CLOUD.rev = r.rev; CLOUD.score = r.score; CLOUD.lastOkAt = Date.now(); CLOUD.lastPushAt = Date.now(); CLOUD.state = 'ok'; CLOUD.lastError = null; CLOUD.dirty = !!(session?.isPilot() && CLOUD.changeSeq!==sentSeq);
       return true;
     } catch (e) {
@@ -565,12 +578,13 @@
         CLOUD.state = 'syncing';
         const remote = await cloudGet(save.playerId, effKey(save));
         CLOUD.started = true;
-        if (remote.found) CLOUD.rev = remote.rev;
-        if (remote.found && ((Number(remote.data._pikabuCreditRev)||0) > (Number(save._pikabuCreditRev)||0) || (Number(remote.data._yooCreditRev)||0) > (Number(save._yooCreditRev)||0) || (Number(remote.data._bossRev)||0) > (Number(save._bossRev)||0) || (Number(remote.data._petRev)||0) > (Number(save._petRev)||0) || (Number(remote.data._forgeRev)||0) > (Number(save._forgeRev)||0) || (Number(remote.data._newYear2027)||0) > (Number(save._newYear2027)||0) || (eventCompare(remote.data, save) > 0 || (eventCompare(remote.data, save) === 0 && (remote.score > progressScore(save) || (remote.data.ev && remote.updatedAt >= (save._ts || 0))))))) {
+        if (remote.found){CLOUD.rev=remote.rev;CLOUD.primed=true;}
+        if (remote.found && ((Number(remote.data._powerCardsSpendRev)||0) > (Number(save._powerCardsSpendRev)||0) || (Number(remote.data._pikabuCreditRev)||0) > (Number(save._pikabuCreditRev)||0) || (Number(remote.data._yooCreditRev)||0) > (Number(save._yooCreditRev)||0) || (Number(remote.data._bossRev)||0) > (Number(save._bossRev)||0) || (Number(remote.data._petRev)||0) > (Number(save._petRev)||0) || (Number(remote.data._forgeRev)||0) > (Number(save._forgeRev)||0) || (Number(remote.data._newYear2027)||0) > (Number(save._newYear2027)||0) || (eventCompare(remote.data, save) > 0 || (eventCompare(remote.data, save) === 0 && (remote.score > progressScore(save) || (remote.data.ev && remote.updatedAt >= (save._ts || 0))))))) {
           CLOUD.state = 'ok'; CLOUD.score = remote.score; CLOUD.rev = remote.rev;
           if (CLOUD.hooks.onRestore) CLOUD.hooks.onRestore(remote, { reason: 'startup' });
           return;
         }
+        if(remote.found&&CLOUD.powerCardsAccount===save.playerId)cardSnapshot(save,remote.data);
         await cloudPush(false);
         return;
       } catch (e) {
@@ -583,7 +597,8 @@
   }
   const cloudApi = {
     powerCardsEnabled(save){
-      return !!save?.authVerified && !!session?.isPilot() && !session.blocked() && session.state.id===save.playerId && CLOUD.powerCardsAccount===save.playerId;
+      return !!save?.playerId&&!!effKey(save)&&isRemoteEnabled()&&!session?.blocked()&&CLOUD.powerCardsAccount===save.playerId&&
+        (CLOUD.powerCardsMode==='all'||(CLOUD.powerCardsMode==='pilot'&&!!save.authVerified&&session?.isPilot()&&session.state.id===save.playerId));
     },
     async commitPowerCards(save,action){
       if(!this.powerCardsEnabled(save)||CLOUD.eventLocked||CLOUD.bossLocked||!CLOUD.primed||!CLOUD.started)return false;
@@ -610,6 +625,8 @@
     async createSessionSave(save){
       const r=await api('PUT','/saves/'+encodeURIComponent(save.playerId),{data:cloudBlob(save),score:progressScore(save),baseRev:0,force:false},{key:effKey(save),timeoutMs:40000,retries:0});
       if(!r?.ok||!Number.isSafeInteger(r.rev)||r.rev<1)throw Error('session_initial_save_failed');
+      cardCapability(save.playerId,r);
+      if(Object.hasOwn(r,'powerCards')&&r.powerCardsEnabled===true)cardSnapshot(save,{_powerCards:r.powerCards,_powerCardsSpendRev:r.powerCardsSpendRev});
       CLOUD.rev=r.rev;CLOUD.score=r.score;CLOUD.state='ok';CLOUD.primed=true;CLOUD.lastOkAt=Date.now();
     },
     // Lock the ordinary saving pipeline BEFORE changing the attempt/reward journal.

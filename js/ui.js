@@ -636,14 +636,14 @@
   function handleCloudRestore(remote) {
     const go = () => {
       if(sessionBlocked())return;
-      if (Number(remote.data?._pikabuCreditRev||0)<Number(save._pikabuCreditRev||0) || Number(remote.data?._bossRev||0)<Number(save._bossRev||0) || Number(remote.data?._petRev||0)<Number(save._petRev||0) || Number(remote.data?._forgeRev||0)<Number(save._forgeRev||0) || Number(remote.data?._newYear2027||0)<Number(save._newYear2027||0)) return;
-      if (!gameAssetsReady || BV || trainingStarting || petBusy || forgeBusy || expeditionPending || newYearBusy || pkbBillingBusy) { setTimeout(go, 5000); return; }          // бой не прерываем
+      if (Number(remote.data?._powerCardsSpendRev||0)<Number(save._powerCardsSpendRev||0) || Number(remote.data?._pikabuCreditRev||0)<Number(save._pikabuCreditRev||0) || Number(remote.data?._bossRev||0)<Number(save._bossRev||0) || Number(remote.data?._petRev||0)<Number(save._petRev||0) || Number(remote.data?._forgeRev||0)<Number(save._forgeRev||0) || Number(remote.data?._newYear2027||0)<Number(save._newYear2027||0)) return;
+      if (!gameAssetsReady || BV || pcBusy || trainingStarting || petBusy || forgeBusy || expeditionPending || newYearBusy || pkbBillingBusy) { setTimeout(go, 5000); return; }          // бой не прерываем
       if (save._tutorialSettled && remote.data?._tutorialAttempt?.id === save._tutorialSettled &&
-          Number(remote.data._pikabuCreditRev||0)<=Number(save._pikabuCreditRev||0) && Number(remote.data._yooCreditRev||0)<=Number(save._yooCreditRev||0) &&
+          Number(remote.data._powerCardsSpendRev||0)<=Number(save._powerCardsSpendRev||0) && Number(remote.data._pikabuCreditRev||0)<=Number(save._pikabuCreditRev||0) && Number(remote.data._yooCreditRev||0)<=Number(save._yooCreditRev||0) &&
           Number(remote.data._bossRev||0)<=Number(save._bossRev||0) && Number(remote.data._petRev||0)<=Number(save._petRev||0) && Number(remote.data._forgeRev||0)<=Number(save._forgeRev||0) && Number(remote.data._newYear2027||0)<=Number(save._newYear2027||0) &&
           MB.net.cloud.progressScore(remote.data)<=MB.net.cloud.progressScore(save)) { persist(); return; }
       if (applyRemoteSave(remote.data, 'cloud')) {
-        persist(); closeModal(); showHub(); resumeTrainingPrep(); pushRating(true);
+        persist(); closeModal(); showHub(); resumeTrainingPrep(); pcResumeReveal(); pushRating(true);
         toast(T('Прогресс восстановлен из облака', 'Progress restored from the cloud'));
       }
     };
@@ -657,6 +657,7 @@
     MB.net.wake().then(() => { pushRating(true); healClan(); });
     MB.net.cloud.start(() => save, { onRestore: handleCloudRestore }).then(async()=>{
       if(!save.playerId||!MB.net.cloud.status().rev)return;
+      if(pcEnabled()){persist();if(gameAssetsReady&&!BV&&scene.mode==='hub'&&!modal.classList.contains('on')){showHub();pcResumeReveal();}}
       try{
         const j=bossJournal();
         if(j?.phase==='finish'||j?.phase==='buy'){
@@ -3643,7 +3644,7 @@
     if(win&&c.type==='boss'&&pcEnabled()&&PC.remaining(save).length&&!bv.pcSettled){
       bv.pcSettled=true;
       const before=PC.state(save).pendingReveal;
-      const ok=await pcStore({kind:'victory',chapter:c.ch});
+      const ok=await pcStore({kind:'victory',chapter:c.ch,chestId:out.items[0]?.id});
       if(sessionBlocked())return;
       const id=ok&&PC.state(save).pendingReveal;
       if(id&&id!==before&&PC.BY_ID[id]){showPCDrop(PC.BY_ID[id],()=>showResult(bv,out,win));}
