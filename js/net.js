@@ -194,11 +194,42 @@
 
   // On a confirmed VK Play identity change, never relabel another platform account's save.
   // The UI performs this before any network/cloud activity and supplies storage/normalization.
+  // The transfer endpoint validates both identities; never relabel a progressed
+  // guest snapshot locally once server ownership is enabled.
+  async function transferGuestToVkPlay(save, id, key, hooks, caps) {
+    if (!caps.guestMigration) throw Error('guest_migration_unavailable');
+    const previous=save.playerId;
+    if (!/^plr_[a-z0-9]+_[a-z0-9]+$/i.test(previous || '') || typeof save.cloudKey!=='string' || save.cloudKey.length<16)
+      throw Error('guest_migration_review_required');
+    if (!hooks.confirmGuest) throw Error('guest_migration_review_required');
+    if (!await hooks.confirmGuest()) return hooks.fresh();
+    // Only migrate a committed, current snapshot; never discard offline progress.
+    // Cloud saves with special/financial state are checked by the server.
+    const source=await cloudGet(previous,save.cloudKey);
+    if(!source.found || source.data?.playerId!==previous || !Number.isSafeInteger(source.rev) ||
+       source.score!==progressScore(save) || !Number.isFinite(Number(save._ts)) || Number(save._ts)<=0 || Number(save._ts)!==Number(source.data._ts))
+      throw Error('guest_migration_review_required');
+    if(root.VKP?.playerId!==id || root.VKP?.key!==key) throw Error('vkplay_account_changed');
+    let result;
+    try{
+      result=await api('POST','/account/migrate-guest',{playerId:id,sourceId:previous,sourceKey:save.cloudKey,sourceRev:source.rev},{key,retries:0,timeoutMs:40000});
+    }catch(e){
+      if(e.code!=='target_already_exists')throw e;
+      const target=await cloudGet(id,key);
+      if(!target.found)throw e;
+      result={save:target};
+    }
+    const data=result?.save?.data;
+    if(data?.playerId!==id || data._mbSaveOwner?.id!==id || !data._mbSaveOwner.token)throw Error('vkplay_save_identity_mismatch');
+    const next=hooks.normalize(data);
+    if(!next)throw Error('vkplay_invalid_cloud_save');
+    return next;
+  }
   async function prepareVkPlayAccount(save, hooks) {
     const vk = root.VKP;
     if (!vk?.key || vk.playerId !== 'vkp_' + vk.uid) return save;
     const id = vk.playerId, key = vk.key;
-    if (save.playerId === id) return Object.assign(save, {cloudKey: key, authSource: 'platform', authVerified: true});
+    if (save.playerId === id) { if(save._mbSaveOwner && save._mbSaveOwner.id!==id)throw Error('vkplay_save_identity_mismatch'); return Object.assign(save, {cloudKey: key, authSource: 'platform', authVerified: true}); }
     const previous = save.playerId;
     if (previous) hooks.backup(previous, save);
     // Do not upload until the target account's existing cloud state has been checked.
@@ -212,9 +243,24 @@
       if (previous && !isGuestId(previous)) {
         const cached = hooks.readBackup(id);
         next = cached && cached.playerId === id ? cached : hooks.fresh();
-      } else next = save; // preserve the intentional first guest-to-platform registration
+      } else if(previous) {
+        let caps=null;
+        try{caps=await api('GET','/account/identity-capabilities',undefined,{key,retries:0});}
+        catch(e){if(e.status!==404)throw e;}
+        if(caps?.ownerMode==='enforce-vkplay') next=await transferGuestToVkPlay(save,id,key,hooks,caps);
+        else if(save._mbSaveOwner) throw Error('guest_migration_unavailable');
+        else next=save; // legacy server fallback before ownership is enabled
+      } else {
+        // An old local save may predate account IDs. Never silently discard it.
+        if(save._mbSaveOwner || progressScore(save)>35){
+          hooks.backup('unassigned',save);
+          throw Error('guest_migration_review_required');
+        }
+        next=save;
+      }
     }
     if (root.VKP?.playerId !== id || root.VKP?.key !== key) throw Error('vkplay_account_changed');
+    if(next._mbSaveOwner && next._mbSaveOwner.id!==id)throw Error('vkplay_save_identity_mismatch');
     Object.assign(next, { playerId: id, cloudKey: key, authSource: 'platform', authVerified: true });
     if ((!next.name || next.name === 'Игрок') && vk.nick) next.name = sanitizeName(vk.nick);
     return next;
@@ -526,9 +572,13 @@
     try {
       const baseRev=CLOUD.rev, r = await cloudPut(save, force,!!eventSave);
       if(eventSave&&(!r?.ok||!Number.isSafeInteger(r.rev)||r.rev!==baseRev+1))throw Error('ice_unconfirmed_save');
+      if(r.owner?.id===save.playerId && (!save._mbSaveOwner || save._mbSaveOwner.id===save.playerId))save._mbSaveOwner=r.owner;
       CLOUD.rev = r.rev; CLOUD.score = r.score; CLOUD.lastOkAt = Date.now(); CLOUD.lastPushAt = Date.now(); CLOUD.state = 'ok'; CLOUD.lastError = null; CLOUD.dirty = !!(session?.isPilot() && CLOUD.changeSeq!==sentSeq);
       return true;
     } catch (e) {
+      if(['save_account_mismatch','save_owner_invalid','save_owner_mismatch','guest_migration_required','guest_already_migrated'].includes(e.code)){
+        CLOUD.state='error';CLOUD.lastError=e.code;CLOUD.dirty=false;CLOUD.started=false;return false;
+      }
       if(session?.isSessionError(e.code)){CLOUD.state='session_blocked';CLOUD.lastError=e.code;return false;}
       if (session?.isPilot() && e.status===409){CLOUD.state='conflict';session.requireResync();return false;}
       if (e.status === 409) {       // на сервере прогресс продвинутее (играли с другого устройства) — предлагаем восстановить
@@ -559,7 +609,11 @@
         CLOUD.state = 'syncing';
         const remote = await cloudGet(save.playerId, effKey(save));
         CLOUD.started = true;
-        if (remote.found) CLOUD.rev = remote.rev;
+        if (remote.found) {
+          CLOUD.rev = remote.rev;
+          const owner=remote.data?._mbSaveOwner;
+          if(owner?.id===save.playerId && (!save._mbSaveOwner || save._mbSaveOwner.id===save.playerId && !save._mbSaveOwner.token))save._mbSaveOwner=owner;
+        }
         if (remote.found && ((Number(remote.data._pikabuCreditRev)||0) > (Number(save._pikabuCreditRev)||0) || (Number(remote.data._yooCreditRev)||0) > (Number(save._yooCreditRev)||0) || (Number(remote.data._bossRev)||0) > (Number(save._bossRev)||0) || (Number(remote.data._petRev)||0) > (Number(save._petRev)||0) || (Number(remote.data._forgeRev)||0) > (Number(save._forgeRev)||0) || (Number(remote.data._newYear2027)||0) > (Number(save._newYear2027)||0) || (eventCompare(remote.data, save) > 0 || (eventCompare(remote.data, save) === 0 && (remote.score > progressScore(save) || (remote.data.ev && remote.updatedAt >= (save._ts || 0))))))) {
           CLOUD.state = 'ok'; CLOUD.score = remote.score; CLOUD.rev = remote.rev;
           if (CLOUD.hooks.onRestore) CLOUD.hooks.onRestore(remote, { reason: 'startup' });
@@ -587,6 +641,7 @@
     async createSessionSave(save){
       const r=await api('PUT','/saves/'+encodeURIComponent(save.playerId),{data:cloudBlob(save),score:progressScore(save),baseRev:0,force:false},{key:effKey(save),timeoutMs:40000,retries:0});
       if(!r?.ok||!Number.isSafeInteger(r.rev)||r.rev<1)throw Error('session_initial_save_failed');
+      if(r.owner?.id===save.playerId && (!save._mbSaveOwner || save._mbSaveOwner.id===save.playerId))save._mbSaveOwner=r.owner;
       CLOUD.rev=r.rev;CLOUD.score=r.score;CLOUD.state='ok';CLOUD.primed=true;CLOUD.lastOkAt=Date.now();
     },
     // Lock the ordinary saving pipeline BEFORE changing the attempt/reward journal.

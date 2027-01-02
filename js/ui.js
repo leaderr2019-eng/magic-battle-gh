@@ -6983,11 +6983,17 @@ cv.addEventListener('click', onCanvas); cv.addEventListener('pointerdown', onDow
           },
           readBackup:id=>{try{return normalizeLoaded(JSON.parse(localStorage.getItem(SAVE_KEY+'_vkplay_backup_'+id)));}catch(e){return null;}},
           fresh:()=>MBExperience.newGuidedSave(MB),
+          confirmGuest:()=>new Promise(resolve=>sessionNotice(
+            'Перенос гостевого прогресса',
+            'Перенести сохранённый гостевой прогресс в этот аккаунт VK Play? Перенос выполняется один раз. При отказе будет создан новый аккаунт, резервная копия останется.',
+            ()=>{sessionNoticeClear();resolve(true);},'Перенести',()=>{sessionNoticeClear();resolve(false);}
+          )),
           normalize:normalizeLoaded
         });
       }catch(e){
         vkIdentityChanged=true;
-        sessionNotice('Облачное сохранение VK Play','Не удалось безопасно загрузить аккаунт. Старое сохранение не изменено.',()=>location.reload(),'Повторить');
+        const review=/guest_migration|guest_already_migrated|invalid_guest_key|guest_save_stale/.test(e?.message||'');
+        sessionNotice('Облачное сохранение VK Play',review?'Для безопасного переноса гостевого прогресса нужна проверка. Обратитесь в поддержку, исходное сохранение не изменено.':'Не удалось безопасно загрузить аккаунт. Старое сохранение не изменено.',()=>location.reload(),'Повторить');
         return;
       }
     }
