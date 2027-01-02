@@ -13,6 +13,15 @@
 <!-- соединение с API поднимаем заранее -->
 <link rel="preconnect" href="https://magic-battle-server.onrender.com" crossorigin>
 <link rel="stylesheet" href="style.css?v=powercards-global1">
+<style>
+/* VK Play: pre-blurred, scene-coherent letterbox without a live filter layer. */
+html.vkplay-ui-safe body::before {
+  inset: 0;
+  background: linear-gradient(180deg, rgba(49,33,23,.32), rgba(47,32,24,.56)), var(--mb-vkp-letterbox, none) center/cover no-repeat;
+  filter: none;
+  transform: none;
+}
+</style>
 </head>
 <body>
 <div id="stage">
@@ -121,6 +130,7 @@
 </script>
 <!-- VK Play: единый аккаунт и платежи (работает только внутри iframe VK Play) -->
 <script>if (!window.__IS_VK) document.write('<script src="//vkplay.ru/app/52280/static/mailru.core.js"><\/script>');</script>
+<script src="js/vkplay-letterbox.js?v=1"></script>
 <script src="js/vkplay-ui.js?v=2"></script>
 <script src="js/vkplay-canvas-ui.js?v=18702"></script>
 <script src="js/vkplay.js?v=18830-account-isolation"></script>
